@@ -105,6 +105,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Native frozen Selector/Policy ablation positive/negative regressions failed' }
           python -m unittest discover -s tests -p 'test_smart_tempo_b_prospective_ablations.py' -v
           if ($LASTEXITCODE -ne 0) { throw 'Prospective synthetic selector cohort conservation regressions failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_raw_route_generator.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Decoded RAW synthetic fixture contract failed' }
           # Parse the entire original-host harness before downloading SDK/WTL
           # or spending minutes on compilation. This is syntax-only; it does
           # not run foobar, install software, or touch any user files.

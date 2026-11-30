@@ -18,7 +18,7 @@ class PilotContract(unittest.TestCase):
         self.assertEqual(header.count(".wav"), len(CASES) + len(PROSPECTIVE) + 1)
         self.assertEqual(header.count("raw_route_multitempo.wav"), 1)
         self.assertEqual(header.count("pulse_60_chill.cue"), 1)
-        self.assertEqual(header.count(".cue"), 4)
+        self.assertEqual(header.count(".cue"), 5)
         self.assertEqual(header.count("raw_route_multitempo_chill_acapella.cue"), 1)
 
         self.assertIn("runner_temp", header)
@@ -123,7 +123,9 @@ class PilotContract(unittest.TestCase):
         self.assertIn("Run-Case $installer $root $negativeCue", script)
         self.assertLess(script.index("Run-Case $installer $root $rawCue"),
                         script.index("Run-Case $installer $root $negativeCue"))
-        self.assertEqual(guard.count(".cue"), 4)
+        self.assertEqual(guard.count(".cue"), 5)
+        self.assertEqual(guard.count("raw_route_readmission_chill_acapella.cue"), 1)
+        self.assertIn("'SYNTHETIC_raw_route_readmission' -RequireRawSelectorCoverage -RequireRawReadmission", script)
 
     def test_native_raw_counts_are_disjoint_from_frozen_pilot_schema(self):
         script = self.read("tests/diagnostic_live_host_smoke.ps1")

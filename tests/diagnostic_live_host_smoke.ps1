@@ -121,7 +121,10 @@ $script:pilotScoreKeys=@('EVALUATED','REFERENCE_RHYTHMIC','ACCEPTED_RHYTHMIC',
   'HELD_RHYTHMIC','ACCEPTED_WITHIN_0_05_BPM','ACCEPTED_WITHIN_0_20_BPM',
   'ACCEPTED_OUTSIDE_0_20_BPM','NEGATIVE_TOTAL','NEGATIVE_FALSEACCEPTS',
   'HALF_DOUBLE_ALIAS','CORRECT_ABSTENTION')
-function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]$files,[int]$minimum,[string]$label,[switch]$RequireLowPulseCoverage,[switch]$RequireRawSelectorCoverage,[switch]$RequireNoRawSelectorCoverage) {
+function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]$files,[int]$minimum,[string]$label,[switch]$RequireLowPulseCoverage,[switch]$RequireRawSelectorCoverage,[switch]$RequireNoRawSelectorCoverage,[switch]$RequireRawReadmission) {
+  if ($RequireRawReadmission -and (-not $RequireRawSelectorCoverage -or $RequireNoRawSelectorCoverage)) {
+    throw 'RAW readmission requires the native RAW coverage gate'
+  }
   $hostDir=Join-Path $root ('host-'+$label)
   $install=Start-Process $installer -ArgumentList @('/S',"/D=$hostDir") -Wait -PassThru
   if ($install.ExitCode -ne 0) { throw 'Official host installer failed' }
@@ -587,11 +590,23 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
         $losses=$rawTraceEvidence['SELECTOR_COMPARE_RAW_LOSSES']
         $readmittedFinal=$rawTraceEvidence['NATIVE_RAW_READMITTED_DISPLACED_INCUMBENT_FINAL']
         if ($rawTraceEvidence['NATIVE_RAW_COMPLETE_INVOCATIONS'] -ne 1 -or
-            $readmittedFinal -gt 1 -or ($readmittedFinal -eq 1 -and $wins -lt 2) -or
+            $readmittedFinal -ne [int]$RequireRawReadmission.IsPresent -or
+            ($RequireRawReadmission -and $wins -lt 2) -or
             $rawTraceEvidence['NATIVE_RAW_OBJECT_BRIDGE_VERIFIED'] -ne 1 -or
             $wins -lt 1 -or
             $rawTraceEvidence['NATIVE_RAW_COMPARED_SOURCES'] -ne ($wins+$losses)) {
           throw 'Original WAV/CUE host did not execute a complete raw selector and native object bridge'
+        }
+        if ($RequireRawReadmission) {
+          $resource=@(Get-Content -LiteralPath $trace | ForEach-Object {
+            $event=$_ | ConvertFrom-Json
+            if ($event.stage -ceq 'resource_usage') { $event }
+          })
+          $inputHash=(Get-FileHash -LiteralPath $inputFile -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($resource.Count -ne 1 -or $resource[0].fixture_sha256 -cne $inputHash) {
+            throw 'Decoded RAW readmission trace does not match the generated CUE'
+          }
+          Write-Host ("SMART_TEMPO_NATIVE_DECODED_RAW_READMISSION_{0}=PASS" -f $Architecture)
         }
         Write-Host ("SMART_TEMPO_NATIVE_RAW_WAV_READMITTED_FINAL_{0}={1}" -f $Architecture,$readmittedFinal)
         Write-Host ("SMART_TEMPO_NATIVE_RAW_WAV_HOST_{0}=PASS" -f $Architecture)
@@ -737,6 +752,21 @@ try {
     Run-Case $installer $root $negativeCue @($rawWav,$negativeCue) 1 `
       ('SYNTHETIC_raw_route_multitempo_'+$control.Genre.ToLowerInvariant()) -RequireNoRawSelectorCoverage
   }
+  # Independent decoded positive, with the same routing and production sampler
+  # as the multitempo RAW control above. Only the PCM content differs.
+  $readmissionRoot=Join-Path (Join-Path $root 'raw-host-readmission') 'synthetic-oracle'
+  python ./tools/generate_synthetic_raw_route.py --output $readmissionRoot --readmission
+  if ($LASTEXITCODE -ne 0) { throw 'RAW readmission WAV generation failed' }
+  $readmissionWav=Join-Path $readmissionRoot 'raw_route_readmission.wav'
+  $readmissionCue=Join-Path $readmissionRoot 'raw_route_readmission_chill_acapella.cue'
+  [IO.File]::WriteAllLines($readmissionCue,@(
+    'REM GENRE "Chill; Acapella"',
+    'FILE "raw_route_readmission.wav" WAVE',
+    '  TRACK 01 AUDIO',
+    '    INDEX 01 00:00:00'
+  ),[Text.Encoding]::ASCII)
+  Run-Case $installer $root $readmissionCue @($readmissionWav,$readmissionCue) 1 `
+    'SYNTHETIC_raw_route_readmission' -RequireRawSelectorCoverage -RequireRawReadmission
   # Prospectively frozen six-case synthetic generalization set. Same original
   # foobar host and candidate boards, no production Selector/Policy mutation.
   foreach ($caseId in $script:prospectiveCases) {
