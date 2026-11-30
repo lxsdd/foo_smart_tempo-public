@@ -105,6 +105,7 @@ $script:pilotTraceKeys=@('NATIVE_SOURCE_INVENTORY_VERIFIED','RAW','COLLAPSED','W
 # Raw CUE witness belongs only to its source-path gate, not the frozen BPM pilots.
 $script:rawTraceKeys=@('NATIVE_RAW_COMPLETE_INVOCATIONS',
   'NATIVE_RAW_OBJECT_BRIDGE_VERIFIED','NATIVE_RAW_COMPARED_SOURCES',
+  'NATIVE_RAW_READMITTED_DISPLACED_INCUMBENT_FINAL',
   'SELECTOR_COMPARE_RAW_WINS','SELECTOR_COMPARE_RAW_LOSSES')
 $script:pilotShadowKeys=@('CANDIDATES','REFERENCE_PRESENT','NATIVE_PRIMARY_CORRECT',
   'NATIVE_FINAL_CORRECT','NATIVE_PRIMARY_SOURCE_INDEXED','REFERENCE_LOST_AT_PRIMARY',
@@ -575,6 +576,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
         foreach ($key in @('NATIVE_RAW_COMPLETE_INVOCATIONS',
                            'NATIVE_RAW_OBJECT_BRIDGE_VERIFIED',
                            'NATIVE_RAW_COMPARED_SOURCES',
+                           'NATIVE_RAW_READMITTED_DISPLACED_INCUMBENT_FINAL',
                            'SELECTOR_COMPARE_RAW_WINS',
                            'SELECTOR_COMPARE_RAW_LOSSES')) {
           if (-not $rawTraceEvidence.ContainsKey($key)) {
@@ -583,12 +585,15 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
         }
         $wins=$rawTraceEvidence['SELECTOR_COMPARE_RAW_WINS']
         $losses=$rawTraceEvidence['SELECTOR_COMPARE_RAW_LOSSES']
+        $readmittedFinal=$rawTraceEvidence['NATIVE_RAW_READMITTED_DISPLACED_INCUMBENT_FINAL']
         if ($rawTraceEvidence['NATIVE_RAW_COMPLETE_INVOCATIONS'] -ne 1 -or
+            $readmittedFinal -gt 1 -or ($readmittedFinal -eq 1 -and $wins -lt 2) -or
             $rawTraceEvidence['NATIVE_RAW_OBJECT_BRIDGE_VERIFIED'] -ne 1 -or
             $wins -lt 1 -or
             $rawTraceEvidence['NATIVE_RAW_COMPARED_SOURCES'] -ne ($wins+$losses)) {
           throw 'Original WAV/CUE host did not execute a complete raw selector and native object bridge'
         }
+        Write-Host ("SMART_TEMPO_NATIVE_RAW_WAV_READMITTED_FINAL_{0}={1}" -f $Architecture,$readmittedFinal)
         Write-Host ("SMART_TEMPO_NATIVE_RAW_WAV_HOST_{0}=PASS" -f $Architecture)
       } elseif ($RequireNoRawSelectorCoverage) {
         # Independent decoded-WAV negative: the same numeric board must NOT

@@ -35,6 +35,7 @@ def reconcile_native_raw(rows: list[dict]) -> dict[str, int]:
         "native_raw_support_fallback_sources": 0,
         "native_raw_compared_sources": 0,
         "native_raw_object_bridge_verified": 0,
+        "native_raw_readmitted_displaced_incumbent_final": 0,
     }
     if not native:
         # No RAW selector execution may carry a terminal winner or resolved
@@ -79,6 +80,7 @@ def reconcile_native_raw(rows: list[dict]) -> dict[str, int]:
             alias_excluded.append(cid)
         else:
             raise RawFateError("raw alias sweep skipped or reordered")
+    readmitted = set()
     if alias_winner:
         for cid in alias_excluded:
             take(cid, "raw_alias_decisive_veto", False)
@@ -88,6 +90,7 @@ def reconcile_native_raw(rows: list[dict]) -> dict[str, int]:
         for cid in ids:
             take(cid, "raw_alias_fallback_readmitted", True)
         active = ids
+        readmitted.update(active)
         result["native_raw_alias_fallback_sources"] = len(ids)
 
     support_winner, support_excluded = [], []
@@ -112,9 +115,11 @@ def reconcile_native_raw(rows: list[dict]) -> dict[str, int]:
         for cid in active:
             take(cid, "raw_support_fallback_readmitted", True)
         finalists = active
+        readmitted.update(finalists)
         result["native_raw_support_fallback_sources"] = len(active)
 
     last_winner = None
+    displaced_incumbent = False
     for cid in finalists:
         take(cid, "raw_rank_scored", True, stage="primary_rank")
         if cursor >= len(native):
@@ -122,6 +127,7 @@ def reconcile_native_raw(rows: list[dict]) -> dict[str, int]:
         reason = native[cursor]["reason_code"]
         if reason == "raw_compare_won":
             take(cid, reason, True, stage="primary_compare")
+            displaced_incumbent = last_winner is not None and last_winner != cid
             last_winner = cid
         elif reason == "raw_compare_lost":
             take(cid, reason, False, stage="primary_compare")
@@ -187,6 +193,19 @@ def reconcile_native_raw(rows: list[dict]) -> dict[str, int]:
     if (len(terminal) != 1 or terminal[0][0] <= cluster_pos or
             terminal[0][1]["candidate_id"] != resolved["candidate_id"]):
         raise RawFateError("native raw bridge did not reach lane terminal")
+    # The production selector may replace the lane choice during rescue.
+    # Credit the RAW readmission only if its exact bridged cluster survives
+    # to the final Primary choice. An equal BPM on another ID gives no credit.
+    final = [(i, row) for i, row in enumerate(rows)
+             if row["stage"] == "primary_terminal" and
+             row["reason_code"] == "terminal_final_choice"]
+    if len(final) > 1 or (final and final[0][0] <= terminal[0][0]):
+        raise RawFateError("native raw bridge final choice duplicated or out of order")
+    result["native_raw_readmitted_displaced_incumbent_final"] = int(
+        last_winner in readmitted and displaced_incumbent and bool(final)
+        and final[0][1]["candidate_id"] == resolved["candidate_id"]
+        and final[0][1]["outcome"] == "selected"
+    )
     result["native_raw_object_bridge_verified"] = 1
     result["native_raw_complete_invocations"] = 1
     return result

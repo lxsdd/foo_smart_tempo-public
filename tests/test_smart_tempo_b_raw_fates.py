@@ -107,6 +107,32 @@ class NativeRawFateTests(unittest.TestCase):
                     "native_raw_support_fallback_sources",
                     "native_raw_compared_sources")), values)
 
+    def test_readmitted_raw_displaces_incumbent_and_reaches_final_by_source(self):
+        final_reason = "terminal_final_choice"
+        metric = "native_raw_readmitted_displaced_incumbent_final"
+        for scenario in range(6):
+            with self.subTest(scenario=scenario):
+                rows = sample(scenario)
+                rows.append(row("primary_terminal", "c2", final_reason, "selected"))
+                self.assertEqual(reconcile_native_raw(rows)[metric], int(scenario == 0))
+
+        rows = sample(0)
+        rows.insert(3, row("candidate_transform", "c3", "cluster_from_raw",
+                           "observed", parents=("c0",)))
+        rows.append(row("primary_terminal", "c3", final_reason, "selected"))
+        self.assertEqual(reconcile_native_raw(rows)[metric], 0)
+        rows[-1]["candidate_id"] = "c2"
+        self.assertEqual(reconcile_native_raw(rows)[metric], 1)
+        forged = copy.deepcopy(rows)
+        for event in forged:
+            if event["candidate_id"] == "c1" and event["reason_code"] == "raw_compare_won":
+                event["candidate_id"] = "c0"
+        with self.assertRaises(RawFateError):
+            reconcile_native_raw(forged)
+        rows.insert(-1, rows.pop())
+        with self.assertRaisesRegex(RawFateError, "out of order"):
+            reconcile_native_raw(rows)
+
     def test_native_nonraw_lane_does_not_claim_raw_coverage(self):
         other = [row("candidate_create","c0","raw_topk","observed")]
         self.assertEqual(reconcile_native_raw(other)["native_raw_complete_invocations"],0)

@@ -829,10 +829,10 @@ bool write_native_rail_marker() {
     return ok;
 }
 
-// The winning raw object is the second equal-BPM alias, while first-match
-// collapse returns the single cluster at index zero. BPM equality alone
-// cannot identify the selected raw object.
-bool native_raw_duplicate_identity_contract() {
+// Two equal-BPM aliases collapse into one cluster. In the positive case the
+// winning RAW object must first survive both native fallbacks and displace the
+// incumbent. The control reaches the same BPM through the direct-alias path.
+bool native_raw_duplicate_identity_contract(bool requireReadmission) {
     using namespace smart_tempo;
     using namespace smart_tempo::mir_pipeline;
     MirCandidateBoard board{};
@@ -841,9 +841,10 @@ bool native_raw_duplicate_identity_contract() {
         MirRawCandidate raw{};
         raw.bpm = 129.0;
         raw.alias_bit = static_cast<uint16_t>(
-            i == 0 ? MirAlias::quarter : MirAlias::direct);
-        raw.alias_class = i == 0 ? "quarter" : "direct";
-        raw.synthetic_support = i == 0 ? .01 : .80;
+            i == 0 ? MirAlias::quarter :
+            requireReadmission ? MirAlias::one_third : MirAlias::direct);
+        raw.alias_class = i == 0 ? "quarter" : requireReadmission ? "one_third" : "direct";
+        raw.synthetic_support = i == 0 ? .01 : requireReadmission ? .02 : .80;
         raw.synthetic_winner_support = .01;
         raw.score_sum = i == 0 ? .10 : 3.0;
         raw.best_combined_score = i == 0 ? .10 : .90;
@@ -864,31 +865,71 @@ bool native_raw_duplicate_identity_contract() {
     const auto& collapsed = mir_ci_primary_selector_pool();
     if (collapsed.size() != 1) return false;
     const auto events = mir_ci_primary_selector_events();
-    std::size_t rawPos = events.size(), clusterPos = events.size();
-    std::size_t terminalPos = events.size();
-    std::size_t ingressCount = 0;
-    for (std::size_t i = 0; i < events.size(); ++i) {
-        if (std::strcmp(events[i].reason, "raw_ingest_measured_witness") == 0) {
-            if (!events[i].raw || events[i].source_index != ingressCount ||
-                ingressCount >= board.raw_candidates.size()) return false;
-            ++ingressCount;
-        } else if (std::strcmp(events[i].reason, "raw_terminal_selected") == 0) {
-            if (rawPos != events.size() || !events[i].raw ||
-                events[i].source_index != 1) return false;
-            rawPos = i;
-        } else if (std::strcmp(events[i].reason, "raw_cluster_resolved") == 0) {
-            if (clusterPos != events.size() || events[i].raw ||
-                events[i].source_index != 0) return false;
-            clusterPos = i;
-        } else if (std::strcmp(events[i].reason, "terminal_lane_choice") == 0) {
-            if (terminalPos != events.size() || events[i].raw ||
-                events[i].source_index != 0) return false;
-            terminalPos = i;
+    struct ExpectedEvent {
+        const char* reason;
+        std::size_t source;
+        bool raw;
+        bool included;
+    };
+    using E = ExpectedEvent;
+    constexpr std::array positive{
+        E{"raw_alias_provisional_exclusion", 0, true, false},
+        E{"raw_alias_provisional_exclusion", 1, true, false},
+        E{"raw_alias_fallback_readmitted", 0, true, true},
+        E{"raw_alias_fallback_readmitted", 1, true, true},
+        E{"raw_support_provisional_exclusion", 0, true, false},
+        E{"raw_support_provisional_exclusion", 1, true, false},
+        E{"raw_support_fallback_readmitted", 0, true, true},
+        E{"raw_support_fallback_readmitted", 1, true, true},
+        E{"raw_rank_scored", 0, true, true},
+        E{"raw_compare_won", 0, true, true},
+        E{"raw_rank_scored", 1, true, true},
+        E{"raw_compare_won", 1, true, true},
+    };
+    constexpr std::array control{
+        E{"raw_alias_provisional_exclusion", 0, true, false},
+        E{"raw_alias_allowed", 1, true, true},
+        E{"raw_alias_decisive_veto", 0, true, false},
+        E{"raw_support_allowed", 1, true, true},
+        E{"raw_rank_scored", 1, true, true},
+        E{"raw_compare_won", 1, true, true},
+    };
+    constexpr std::array terminal{
+        E{"raw_terminal_selected", 1, true, true},
+        E{"raw_cluster_resolved", 0, false, true},
+        E{"terminal_lane_choice", 0, false, true},
+        E{"terminal_residual_choice", 0, false, true},
+        E{"terminal_final_choice", 0, false, true},
+    };
+    const auto matches = [](const MirCiSelectorEvent& event, const E& expected) {
+        return event.reason != nullptr && std::strcmp(event.reason, expected.reason) == 0 &&
+            event.source_index == expected.source && event.raw == expected.raw &&
+            event.included == expected.included && event.bpm == 129.0;
+    };
+    const std::span<const E> gates = requireReadmission
+        ? std::span<const E>{positive} : std::span<const E>{control};
+    constexpr std::size_t ingressCount = 2;
+    const std::size_t rawPos = ingressCount + gates.size();
+    const std::size_t clusterPos = rawPos + 1;
+    if (events.size() != rawPos + terminal.size()) return false;
+    for (std::size_t i = 0; i < ingressCount; ++i)
+        if (!matches(events[i], E{"raw_ingest_measured_witness", i, true, true}))
+            return false;
+    for (std::size_t i = 0; i < gates.size(); ++i)
+        if (!matches(events[ingressCount + i], gates[i])) return false;
+    for (std::size_t i = 0; i < terminal.size(); ++i)
+        if (!matches(events[rawPos + i], terminal[i])) return false;
+
+    if (requireReadmission) {
+        // Swap only the winning source index, preserving the BPM and all
+        // metrics. Both the second readmission and its comparator must bind
+        // the same source as the terminal RAW pointer.
+        for (std::size_t i : {std::size_t{3}, std::size_t{7}, gates.size() - 1}) {
+            auto forged = events[ingressCount + i];
+            forged.source_index = 0;
+            if (matches(forged, gates[i])) return false;
         }
     }
-    if (ingressCount != board.raw_candidates.size() ||
-        rawPos >= events.size() || clusterPos != rawPos + 1 ||
-        terminalPos != clusterPos + 1) return false;
     const auto rawBridgeMatches = [&](const MirCiSelectorEvent& event) {
         const auto& source = board.raw_candidates[1];
         return event.raw && event.included && event.source_index == 1 &&
@@ -1408,7 +1449,8 @@ bool write_native_raw_fallback_marker() {
         !native_raw_fallback_contract(3) ||
         !native_raw_fallback_contract(4) ||
         !native_raw_fallback_contract(5) ||
-        !native_raw_duplicate_identity_contract())
+        !native_raw_duplicate_identity_contract(true) ||
+        !native_raw_duplicate_identity_contract(false))
         return false;
     const std::wstring output = g_ci_fixture + L".native-raw-fallback";
     const HANDLE handle = ::CreateFileW(
