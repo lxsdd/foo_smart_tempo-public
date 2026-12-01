@@ -322,6 +322,40 @@ class NativePipelineTraceTests(unittest.TestCase):
             local_exact_delta=0.125)
         hold["metrics"]["bpm"] = 128.125
         validate(rows)
+
+        # A real native run may select the terminal cluster without producing
+        # a local-exact measurement. The production zero/zero sentinel is valid
+        # only when the selected BPM remains that same cluster.
+        unmeasured = with_resource(trace())
+        unmeasured_primary = next(
+            r for r in unmeasured if r["stage"] == "primary_select")
+        unmeasured_hold = next(
+            r for r in unmeasured if r["stage"] == "primary_hold")
+        unmeasured_primary["metrics"].update(
+            bpm=128., cluster_bpm=128., local_exact_bpm=0.,
+            local_exact_delta=0.)
+        unmeasured_hold["metrics"]["bpm"] = 128.
+        validate(unmeasured)
+
+        # The RAW and clustered candidates deliberately share BPM 128. The
+        # primary must still retain the exact terminal cluster Source ID.
+        wrong_source = copy.deepcopy(unmeasured)
+        wrong_primary = next(
+            r for r in wrong_source if r["stage"] == "primary_select")
+        wrong_primary["parent_candidate_ids"] = ["c0"]
+        wrong_hold = next(
+            r for r in wrong_source if r["stage"] == "primary_hold")
+        wrong_hold["parent_candidate_ids"] = ["c0"]
+        with self.assertRaisesRegex(TraceError, "matching clustered witness"):
+            validate(wrong_source)
+
+        wrong_unmeasured_delta = copy.deepcopy(unmeasured)
+        next(r for r in wrong_unmeasured_delta
+             if r["stage"] == "primary_select")["metrics"]["local_exact_delta"] = .01
+        with self.assertRaisesRegex(
+                TraceError, "missing local-exact sentinel inconsistent"):
+            validate(wrong_unmeasured_delta)
+
         for kind in ("missing_witness", "wrong_cluster", "wrong_delta",
                      "outside_refinement", "wrong_exact"):
             with self.subTest(kind=kind):

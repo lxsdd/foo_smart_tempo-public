@@ -1349,15 +1349,26 @@ def validate(rows: list[dict], *, require_windows: bool = False,
             cluster, exact, delta = (pm["cluster_bpm"],
                                      pm["local_exact_bpm"],
                                      pm["local_exact_delta"])
-            if (abs(cluster - terminal_bpm) >= 0.001 or
-                    not 0 <= exact <= 2000 or
-                    abs(delta - (exact - cluster)) >= 0.001 or
-                    abs(delta) > 1.0):
-                raise TraceError("native primary cluster/local-exact lineage drift")
-            if (abs(pm["bpm"] - cluster) >= 0.001 and
-                    not (exact > 0 and abs(delta) <= 0.80 and
-                         abs(pm["bpm"] - exact) < 0.001)):
-                raise TraceError("unwitnessed local-exact primary refinement")
+            if abs(cluster - terminal_bpm) >= 0.001:
+                raise TraceError("native primary terminal cluster/source drift")
+            if not 0 <= exact <= 2000:
+                raise TraceError("native primary local-exact BPM out of range")
+            if exact == 0:
+                # The production local-exact cache uses zero/zero when it has
+                # no measured refinement. That is valid only when Primary
+                # retains the exact terminal cluster BPM unchanged.
+                if abs(delta) >= 0.001:
+                    raise TraceError("native primary missing local-exact sentinel inconsistent")
+                if abs(pm["bpm"] - cluster) >= 0.001:
+                    raise TraceError("unwitnessed local-exact primary refinement")
+            else:
+                if (abs(delta - (exact - cluster)) >= 0.001 or
+                        abs(delta) > 1.0):
+                    raise TraceError("native primary cluster/local-exact lineage drift")
+                if (abs(pm["bpm"] - cluster) >= 0.001 and
+                        not (abs(delta) <= 0.80 and
+                             abs(pm["bpm"] - exact) < 0.001)):
+                    raise TraceError("unwitnessed local-exact primary refinement")
         elif abs(terminal_bpm - pm["bpm"]) >= 0.001:
             raise TraceError("primary selected candidate is not exact terminal object")
     expected_primary_reason = {
