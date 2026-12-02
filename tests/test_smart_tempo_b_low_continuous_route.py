@@ -39,20 +39,20 @@ class LowContinuousOriginalRouteTests(unittest.TestCase):
                                   wav.getframerate(), wav.getnframes()),
                                  (1, 2, 16000, 320000))
 
-    def test_rescue_fixture_is_oracle_free_and_outside_upper_recovery(self):
+    def test_unreached_fixture_is_oracle_free_and_outside_upper_recovery(self):
         with tempfile.TemporaryDirectory() as temp:
             outputs = [Path(temp) / name for name in ("first", "second")]
             for output in outputs:
                 subprocess.run(
                     [sys.executable, str(GENERATOR), "--output", str(output),
-                     "--route", "rescue"], check=True, capture_output=True,
+                     "--route", "unreached"], check=True, capture_output=True,
                     text=True)
-            wav_paths = [output / "low_continuous_rescue.wav"
+            wav_paths = [output / "low_continuous_unreached.wav"
                          for output in outputs]
             self.assertEqual(wav_paths[0].read_bytes(), wav_paths[1].read_bytes())
             manifest = json.loads((outputs[0] / "reference.json").read_text())
             case, = manifest["cases"]
-            self.assertEqual(case["id"], "low_continuous_rescue")
+            self.assertEqual(case["id"], "low_continuous_unreached")
             self.assertIsNone(case["reference_bpm"])
             self.assertEqual(case["low_pulse_sample_positions"],
                              list(range(4000, 320000, 16000)))
@@ -80,18 +80,18 @@ class LowContinuousOriginalRouteTests(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "source.yml").read_text()
         self.assertIn('L"\\\\synthetic-oracle\\\\low_continuous_overlay.wav"', allowlist)
         self.assertIn('L"\\\\synthetic-oracle\\\\low_continuous_overlay_chill.cue"', allowlist)
-        self.assertIn('L"\\\\synthetic-oracle\\\\low_continuous_rescue.wav"', allowlist)
-        self.assertIn('L"\\\\synthetic-oracle\\\\low_continuous_rescue_chill.cue"', allowlist)
+        self.assertIn('L"\\\\synthetic-oracle\\\\low_continuous_unreached.wav"', allowlist)
+        self.assertIn('L"\\\\synthetic-oracle\\\\low_continuous_unreached_chill.cue"', allowlist)
         self.assertIn("-RequireNoLowContinuousCoverage", host)
         self.assertIn("-RequireLowUpperPreemptsContinuousCoverage", host)
         self.assertIn("NATIVE_LOW_UPPER_PREEMPTS_CONTINUOUS", host)
         pilot_keys = host.split("$script:pilotTraceKeys=@(", 1)[1].split(")\n", 1)[0]
         self.assertNotIn("NATIVE_LOW_CONTINUOUS_COMPLETE_INVOCATIONS", pilot_keys)
         self.assertIn("$script:lowRouteTraceKeys=@(", host)
-        self.assertIn("$RequireLowUpperPreemptsContinuousCoverage -or\n                     $RequireLowContinuousCoverage) -and\n                    $key -cin $script:lowRouteTraceKeys", host)
+        self.assertIn("$RequireLowUpperPreemptsContinuousCoverage -or\n                     $RequireLowContinuousUnreachedCoverage) -and\n                    $key -cin $script:lowRouteTraceKeys", host)
         self.assertIn("generate_synthetic_low_continuous_route.py", host)
-        self.assertIn("-RequireLowContinuousCoverage", host)
-        self.assertIn("low_continuous_rescue", host)
+        self.assertIn("-RequireLowContinuousUnreachedCoverage", host)
+        self.assertIn("low_continuous_unreached", host)
         self.assertIn("test_smart_tempo_b_low_continuous_route.py", workflow)
 
 

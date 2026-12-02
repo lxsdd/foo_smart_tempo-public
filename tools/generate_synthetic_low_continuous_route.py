@@ -49,7 +49,7 @@ def render_clicks(samples: list[int], bpm: float, amplitude: int,
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--route", choices=("upper_preempts", "rescue"),
+    parser.add_argument("--route", choices=("upper_preempts", "unreached"),
                         default="upper_preempts")
     args = parser.parse_args()
     output = args.output.resolve()
@@ -64,11 +64,10 @@ def main() -> None:
     low_positions = render_clicks(pcm, 60.0, 19000, 730.0)
     route = {
         "upper_preempts": (100.0, "low_continuous_overlay", 600),
-        # 96 BPM remains inside the existing continuous-rescue window but
-        # outside the independent 98..102 upper-pulse recovery window. Keep
-        # its pulse energy low so the existing low-pulse incumbent can reach
-        # the unchanged continuous-center comparison.
-        "rescue": (96.0, "low_continuous_rescue", 180),
+        # 96 BPM is inside the continuous-rescue window and outside the
+        # independent upper-pulse recovery window. Native host evidence has
+        # shown this candidate still preempts before the continuous function.
+        "unreached": (96.0, "low_continuous_unreached", 180),
     }
     continuous_bpm, case_id, amplitude = route[args.route]
     continuous_positions = render_clicks(pcm, continuous_bpm, amplitude, 1310.0)
