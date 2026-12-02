@@ -15,10 +15,10 @@ class PilotContract(unittest.TestCase):
         header = self.read("tests/ci_fixture_allowlist.h")
         for case in CASES + PROSPECTIVE:
             self.assertEqual(header.count(case + ".wav"), 1)
-        self.assertEqual(header.count(".wav"), len(CASES) + len(PROSPECTIVE) + 1)
+        self.assertEqual(header.count(".wav"), len(CASES) + len(PROSPECTIVE) + 2)
         self.assertEqual(header.count("raw_route_multitempo.wav"), 1)
         self.assertEqual(header.count("pulse_60_chill.cue"), 1)
-        self.assertEqual(header.count(".cue"), 5)
+        self.assertEqual(header.count(".cue"), 6)
         self.assertEqual(header.count("raw_route_multitempo_chill_acapella.cue"), 1)
 
         self.assertIn("runner_temp", header)
@@ -101,7 +101,7 @@ class PilotContract(unittest.TestCase):
         self.assertIn("@($rawWav,$rawCue)", script)
         self.assertIn("[STUI]::ButtonDisabled($dialog)", script)
         self.assertIn("MEDIA_WRITE_SAFETY_{0}_{1}=PASS", script)
-        self.assertIn("if (-not ($RequireRawSelectorCoverage -or $RequireNoRawSelectorCoverage))", script)
+        self.assertIn("if (-not ($RequireRawSelectorCoverage -or $RequireNoRawSelectorCoverage -or", script)
         self.assertNotIn("SMART_TEMPO_CI_ROUTE_OVERRIDE", script)
         self.assertLess(script.index("Run-Case $installer $root $rawCue"),
                         script.index("$pilotReport=Join-Path"))
@@ -123,7 +123,7 @@ class PilotContract(unittest.TestCase):
         self.assertIn("Run-Case $installer $root $negativeCue", script)
         self.assertLess(script.index("Run-Case $installer $root $rawCue"),
                         script.index("Run-Case $installer $root $negativeCue"))
-        self.assertEqual(guard.count(".cue"), 5)
+        self.assertEqual(guard.count(".cue"), 6)
         self.assertEqual(guard.count("raw_route_readmission_chill_acapella.cue"), 1)
         self.assertIn("'SYNTHETIC_raw_route_readmission' -RequireRawSelectorCoverage -RequireRawReadmission", script)
 
