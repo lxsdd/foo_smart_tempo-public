@@ -1,0 +1,66 @@
+"""Oracle-free fixture and original-host gates for Low-Continuous coverage."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+import wave
+
+ROOT = Path(__file__).resolve().parents[1]
+GENERATOR = ROOT / "tools" / "generate_synthetic_low_continuous_route.py"
+
+
+class LowContinuousOriginalRouteTests(unittest.TestCase):
+    def test_fixture_is_deterministic_composite_and_has_no_bpm_oracle(self):
+        with tempfile.TemporaryDirectory() as temp:
+            first = Path(temp) / "first"
+            second = Path(temp) / "second"
+            for output in (first, second):
+                result = subprocess.run(
+                    [sys.executable, str(GENERATOR), "--output", str(output)],
+                    check=True, capture_output=True, text=True)
+                self.assertIn("LOW_CONTINUOUS_ROUTE_FIXTURE_NO_BPM_ORACLE=PASS",
+                              result.stdout)
+            first_wav = first / "low_continuous_overlay.wav"
+            second_wav = second / "low_continuous_overlay.wav"
+            self.assertEqual(first_wav.read_bytes(), second_wav.read_bytes())
+            manifest = json.loads((first / "reference.json").read_text())
+            case, = manifest["cases"]
+            self.assertIsNone(case["reference_bpm"])
+            self.assertEqual(case["low_pulse_sample_positions"],
+                             list(range(4000, 320000, 16000)))
+            self.assertEqual(case["continuous_sample_positions"],
+                             list(range(4000, 316000, 9600)))
+            with wave.open(str(first_wav), "rb") as wav:
+                self.assertEqual((wav.getnchannels(), wav.getsampwidth(),
+                                  wav.getframerate(), wav.getnframes()),
+                                 (1, 2, 16000, 320000))
+
+    def test_generator_refuses_to_overwrite_and_host_has_paired_gates(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "existing"
+            output.mkdir()
+            sentinel = output / "sentinel"
+            sentinel.write_text("keep")
+            result = subprocess.run(
+                [sys.executable, str(GENERATOR), "--output", str(output)],
+                capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(sentinel.read_text(), "keep")
+
+        allowlist = (ROOT / "tests" / "ci_fixture_allowlist.h").read_text()
+        host = (ROOT / "tests" / "diagnostic_live_host_smoke.ps1").read_text()
+        workflow = (ROOT / ".github" / "workflows" / "source.yml").read_text()
+        self.assertIn('L"\\\\synthetic-oracle\\\\low_continuous_overlay.wav"', allowlist)
+        self.assertIn('L"\\\\synthetic-oracle\\\\low_continuous_overlay_chill.cue"', allowlist)
+        self.assertIn("-RequireLowContinuousCoverage", host)
+        self.assertIn("-RequireNoLowContinuousCoverage", host)
+        self.assertIn("generate_synthetic_low_continuous_route.py", host)
+        self.assertIn("test_smart_tempo_b_low_continuous_route.py", workflow)
+
+
+if __name__ == "__main__":
+    unittest.main()
