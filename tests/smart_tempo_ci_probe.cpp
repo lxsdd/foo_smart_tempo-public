@@ -9,11 +9,13 @@
 #include "../src/foo_smart_tempo/stdafx.h"
 #include "../src/foo_smart_tempo/guid.h"
 #include "../src/foo_smart_tempo/mir_candidate_pipeline.h"
+#include "ci_pipeline_trace.h"
 #include "foobar2000/SDK/foobar2000.h"
 #include "foobar2000/SDK/menu_helpers.h"
 #include "foobar2000/SDK/playlist_loader.h"
 
 #include <array>
+#include <algorithm>
 #include <cmath>
 #include <span>
 #include <cwchar>
@@ -125,9 +127,54 @@ bool native_continuous_selector_contract(double center,
             ++laneTerminals;
         }
     }
-    return wins == expectedWins && losses == expectedLosses &&
-           laneTerminals == 1 && branchWinners == 1 &&
-           branchVetoes == 1 && branchRankedOut == 1;
+    if (wins != expectedWins || losses != expectedLosses ||
+        laneTerminals != 1 || branchWinners != 1 ||
+        branchVetoes != 1 || branchRankedOut != 1)
+        return false;
+
+    const auto& collapsed = mir_ci_primary_selector_pool();
+    const auto nativeEvents = mir_ci_primary_selector_events();
+    std::size_t finalSource = collapsed.size();
+    std::size_t vetoSource = collapsed.size();
+    for (const auto& event : nativeEvents) {
+        if (event.raw) continue;
+        if (std::strcmp(event.reason, "terminal_final_choice") == 0)
+            finalSource = event.source_index;
+        if (std::strcmp(event.reason, "low_continuous_branch_veto") == 0)
+            vetoSource = event.source_index;
+    }
+    if (collapsed.size() != 3 || finalSource >= collapsed.size() ||
+        vetoSource >= collapsed.size())
+        return false;
+    std::vector<std::string> clusterIds;
+    clusterIds.reserve(collapsed.size());
+    for (std::size_t i = 0; i < collapsed.size(); ++i)
+        clusterIds.push_back("c" + std::to_string(i));
+
+    using smart_tempo::ci_pipeline_trace::EventWriter;
+    EventWriter written("abcdef0123456789");
+    if (!smart_tempo::ci_pipeline_trace::append_primary_veto_resolution(
+            written, clusterIds, collapsed, nativeEvents, finalSource))
+        return false;
+    const std::string expectedLine =
+        "\"stage\":\"primary_veto_resolution\",\"outcome\":\"excluded\","
+        "\"reason_code\":\"low_continuous_branch_veto\",\"candidate_id\":\"c" +
+        std::to_string(vetoSource) + "\"";
+    if (written.lines.find(expectedLine) == std::string::npos)
+        return false;
+
+    auto forgedEvents = std::vector<MirCiSelectorEvent>(
+        nativeEvents.begin(), nativeEvents.end());
+    auto forgedVeto = std::find_if(forgedEvents.begin(), forgedEvents.end(),
+        [](const MirCiSelectorEvent& event) {
+            return !event.raw && event.reason &&
+                std::strcmp(event.reason, "low_continuous_branch_veto") == 0;
+        });
+    if (forgedVeto == forgedEvents.end()) return false;
+    forgedVeto->source_index = finalSource;
+    EventWriter rejected("abcdef0123456789");
+    return !smart_tempo::ci_pipeline_trace::append_primary_veto_resolution(
+        rejected, clusterIds, collapsed, forgedEvents, finalSource);
 }
 
 

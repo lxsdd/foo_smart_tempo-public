@@ -288,6 +288,56 @@ struct EventWriter {
 
 #include "ci_manual_export_trace.h"
 
+inline bool append_primary_veto_resolution(
+    EventWriter& out,
+    const std::vector<std::string>& cluster_ids,
+    const std::vector<mir_pipeline::MirCandidate>& collapsed,
+    std::span<const mir_pipeline::MirCiSelectorEvent> selectorEvents,
+    std::size_t final_source_index) {
+  if (cluster_ids.size() != collapsed.size() ||
+      final_source_index > collapsed.size())
+    return false;
+  const auto is_branch_veto = [](const char* reason) noexcept {
+    return reason &&
+        (std::strcmp(reason, "low_upper_branch_veto") == 0 ||
+         std::strcmp(reason, "low_continuous_branch_veto") == 0 ||
+         std::strcmp(reason, "harmonic_rail_decisive_veto") == 0 ||
+         std::strcmp(reason, "general_rail_decisive_veto") == 0);
+  };
+  for (const auto& event : selectorEvents) {
+    if (!is_branch_veto(event.reason)) continue;
+    if (event.raw || event.included || event.source_index >= collapsed.size() ||
+        !std::isfinite(event.bpm) || !std::isfinite(event.score) ||
+        std::abs(event.bpm - collapsed[event.source_index].bpm) >= 0.001)
+      return false;
+  }
+  for (std::size_t i = 0; i < collapsed.size(); ++i) {
+    const mir_pipeline::MirCiSelectorEvent* firstVeto = nullptr;
+    std::size_t vetoPosition = 0;
+    for (std::size_t j = 0; j < selectorEvents.size(); ++j) {
+      const auto& event = selectorEvents[j];
+      if (event.raw || event.included || event.source_index != i ||
+          !is_branch_veto(event.reason))
+        continue;
+      if (firstVeto == nullptr) {
+        firstVeto = &event;
+        vetoPosition = j + 1;
+      }
+    }
+    const bool finallySelected = i == final_source_index;
+    out.push("primary_veto_resolution",
+             finallySelected ? "selected" :
+                 firstVeto != nullptr ? "excluded" : "observed",
+             firstVeto != nullptr ? firstVeto->reason :
+                 finallySelected ? "selected_without_native_decisive_veto" :
+                                   "no_native_decisive_veto_observed",
+             cluster_ids[i], {}, collapsed[i].bpm,
+             firstVeto != nullptr ? firstVeto->score : 0.0,
+             static_cast<double>(vetoPosition));
+  }
+  return true;
+}
+
 // CI-only failure witness: a bounded numeric source-line code, never media,
 // paths, BPM values or raw diagnostic text. CREATE_NEW prevents stale masking.
 inline bool trace_reject(const std::wstring& fixture, unsigned line) {
@@ -830,35 +880,9 @@ inline bool record(
   // Per-cluster reconciliation of native BRANCH-LOCAL decisive gates with
   // the final selected source. Residual rescue can still select a vetoed
   // branch source; this is not global candidate eligibility.
-  for (std::size_t i = 0; i < collapsed.size(); ++i) {
-    const mir_pipeline::MirCiSelectorEvent* firstVeto = nullptr;
-    std::size_t vetoPosition = 0;
-    for (std::size_t j = 0; j < selectorEvents.size(); ++j) {
-      const auto& event = selectorEvents[j];
-      if (event.raw || event.source_index != i || event.included) continue;
-      const bool branchVeto =
-          std::strcmp(event.reason, "low_upper_branch_veto") == 0 ||
-          std::strcmp(event.reason, "low_continuous_branch_veto") == 0 ||
-          std::strcmp(event.reason, "harmonic_rail_decisive_veto") == 0 ||
-          std::strcmp(event.reason, "general_rail_decisive_veto") == 0;
-      if (!branchVeto)
-        continue;
-      if (firstVeto == nullptr) {
-        firstVeto = &event;
-        vetoPosition = j + 1;
-      }
-    }
-    const bool finallySelected = i == final_source_index;
-    out.push("primary_veto_resolution",
-             finallySelected ? "selected" :
-                 firstVeto != nullptr ? "excluded" : "observed",
-             firstVeto != nullptr ? firstVeto->reason :
-                 finallySelected ? "selected_without_native_decisive_veto" :
-                                   "no_native_decisive_veto_observed",
-             cluster_ids[i], {}, collapsed[i].bpm,
-             firstVeto != nullptr ? firstVeto->score : 0.0,
-             static_cast<double>(vetoPosition));
-  }
+  if (!append_primary_veto_resolution(out, cluster_ids, collapsed,
+                                      selectorEvents, final_source_index))
+    return reject(__LINE__);
   // Complete event-indexed native veto ledger across all executed branches.
   // Vetoes are BRANCH-LOCAL; a later rescue can still select this source.
   std::size_t vetoLedgerCount = 0;
