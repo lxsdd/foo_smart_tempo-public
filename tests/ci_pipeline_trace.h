@@ -310,6 +310,10 @@ inline bool append_primary_veto_resolution(
         !std::isfinite(event.bpm) || !std::isfinite(event.score) ||
         std::abs(event.bpm - collapsed[event.source_index].bpm) >= 0.001)
       return false;
+    if (std::strcmp(event.reason, "low_continuous_branch_veto") == 0 &&
+        std::abs(event.score -
+                 collapsed[event.source_index].continuous_score_ratio) >= 0.001)
+      return false;
   }
   for (std::size_t i = 0; i < collapsed.size(); ++i) {
     const mir_pipeline::MirCiSelectorEvent* firstVeto = nullptr;

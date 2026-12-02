@@ -172,10 +172,23 @@ bool native_continuous_selector_contract(double center,
                 std::strcmp(event.reason, "low_continuous_branch_veto") == 0;
         });
     if (forgedVeto == forgedEvents.end()) return false;
+    auto sameBpmSources = collapsed;
+    if (std::abs(sameBpmSources[finalSource].continuous_score_ratio -
+                 forgedVeto->score) < 0.001)
+        return false;
+    sameBpmSources[finalSource].bpm = sameBpmSources[vetoSource].bpm;
     forgedVeto->source_index = finalSource;
-    EventWriter rejected("abcdef0123456789");
+    EventWriter rejectedSameBpm("abcdef0123456789");
+    if (smart_tempo::ci_pipeline_trace::append_primary_veto_resolution(
+            rejectedSameBpm, clusterIds, sameBpmSources, forgedEvents,
+            finalSource))
+        return false;
+
+    auto wrongBpmSources = collapsed;
+    EventWriter rejectedWrongBpm("abcdef0123456789");
     return !smart_tempo::ci_pipeline_trace::append_primary_veto_resolution(
-        rejected, clusterIds, collapsed, forgedEvents, finalSource);
+        rejectedWrongBpm, clusterIds, wrongBpmSources, forgedEvents,
+        finalSource);
 }
 
 
