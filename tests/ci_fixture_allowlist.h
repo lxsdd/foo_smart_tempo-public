@@ -26,11 +26,8 @@ inline bool permitted(const std::wstring& fixture,
       L"\\synthetic-oracle\\probe_156_half_pulse.wav",
       L"\\synthetic-oracle\\probe_90_polyrhythm.wav",
       L"\\synthetic-oracle\\probe_150_sparse.wav",
-      // Separate route-coverage-only composite stimulus, with no BPM oracle.
-      L"\\synthetic-oracle\\low_continuous_overlay.wav",
       // Only generated temporary CUEs: normal foobar genre routing controls.
       L"\\synthetic-oracle\\pulse_60_chill.cue",
-      L"\\synthetic-oracle\\low_continuous_overlay_chill.cue",
       L"\\synthetic-oracle\\raw_route_multitempo_chill_acapella.cue",
       L"\\synthetic-oracle\\raw_route_readmission_chill_acapella.cue",
       L"\\synthetic-oracle\\raw_route_multitempo_hardcore.cue",
