@@ -60,7 +60,7 @@ def main() -> None:
     # low-pulse lane remains incumbent while the weaker 100 BPM stream can
     # qualify only through its independently measured continuous evidence.
     low_positions = render_clicks(pcm, 60.0, 19000, 730.0)
-    continuous_positions = render_clicks(pcm, 100.0, 3500, 1310.0)
+    continuous_positions = render_clicks(pcm, 100.0, 600, 1310.0)
     wav_path = output / "low_continuous_overlay.wav"
     with wave.open(str(wav_path), "wb") as target:
         target.setnchannels(1)
