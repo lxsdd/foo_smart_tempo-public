@@ -12,6 +12,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from audit_smart_tempo_ci_pipeline_trace import TraceError, load, validate, SCHEMA, ENUMS
+from audit_smart_tempo_b_raw_fates import reconcile_native_raw
 
 
 def event(stage, cid, parents, bpm, outcome, reason, number):
@@ -2507,6 +2508,72 @@ class RawDecisiveVetoTests(unittest.TestCase):
                 self.assertEqual(out["selector_raw_decisive_source_ids"], 1)
                 self.assertEqual(out["selector_raw_decisive_support_vetos"], int(support))
                 self.assertEqual(out["selector_raw_decisive_alias_vetos"], int(not support))
+
+    def test_decoded_readmission_final_requires_same_cluster_source_id(self):
+        def case(final_source_id):
+            rows = [
+                event("candidate_create", "c0", [], 128., "observed", "raw_topk", 0),
+                event("candidate_create", "c1", [], 128., "observed", "raw_topk", 1),
+                event("candidate_transform", "c2", ["c0", "c1"], 128.,
+                      "observed", "cluster_from_raw", 2),
+            ]
+
+            # No alias winner means both equal-BPM raw source objects are
+            # readmitted. The second raw source wins the actual comparator,
+            # displacing the first while preserving the shared cluster ID.
+            rows.extend([
+                event("candidate_filter", "c0", [], 128., "excluded",
+                      "raw_alias_provisional_exclusion", 3),
+                event("candidate_filter", "c1", [], 128., "excluded",
+                      "raw_alias_provisional_exclusion", 4),
+                event("candidate_filter", "c0", [], 128., "included",
+                      "raw_alias_fallback_readmitted", 5),
+                event("candidate_filter", "c1", [], 128., "included",
+                      "raw_alias_fallback_readmitted", 6),
+                event("candidate_filter", "c0", [], 128., "included",
+                      "raw_support_allowed", 7),
+                event("candidate_filter", "c1", [], 128., "included",
+                      "raw_support_allowed", 8),
+                event("primary_rank", "c0", [], 128., "included",
+                      "raw_rank_scored", 9),
+                event("primary_compare", "c0", [], 128., "included",
+                      "raw_compare_won", 10),
+                event("primary_rank", "c1", [], 128., "included",
+                      "raw_rank_scored", 11),
+                event("primary_compare", "c1", [], 128., "included",
+                      "raw_compare_won", 12),
+            ])
+
+            raw_bridge = event("candidate_filter", "c1", [], 128., "included",
+                               "raw_terminal_selected", 13)
+            cluster_bridge = event("candidate_filter", "c2", [], 128., "included",
+                                   "raw_cluster_resolved", 14)
+            for item, source_id in ((raw_bridge, "c1"), (cluster_bridge, "c2")):
+                source = next(row for row in rows
+                              if row["candidate_id"] == source_id and
+                              row["stage"] in ("candidate_create", "candidate_transform"))
+                m = source["metrics"]
+                item["metrics"] = {
+                    "bpm": 128., "score": m["support"], "support": 0.,
+                    "tie_0": m["winner_support"], "tie_1": m["score"],
+                    "tie_2": m["best_combined_score"], "tie_3": m["rows"],
+                }
+            rows.extend([raw_bridge, cluster_bridge])
+            rows.append(event("primary_terminal", "c2", [], 128., "selected",
+                              "terminal_lane_choice", 15))
+            rows.append(event("primary_terminal", final_source_id, [], 128.,
+                              "selected", "terminal_final_choice", 16))
+            for index, row in enumerate(rows):
+                row["sequence"] = index
+            return rows
+
+        correct = reconcile_native_raw(case("c2"))
+        self.assertEqual(correct["native_raw_readmitted_displaced_incumbent_final"], 1)
+
+        # Same numeric BPM is insufficient: a different final cluster source
+        # receives no RAW readmission credit.
+        swapped = reconcile_native_raw(case("c3"))
+        self.assertEqual(swapped["native_raw_readmitted_displaced_incumbent_final"], 0)
 
     def test_adversarial_source_fate_corruption_rejected(self):
         for support in (False, True):
