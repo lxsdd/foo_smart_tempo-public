@@ -836,12 +836,17 @@ inline bool record(
     for (std::size_t j = 0; j < selectorEvents.size(); ++j) {
       const auto& event = selectorEvents[j];
       if (event.raw || event.source_index != i || event.included) continue;
-      if (std::strcmp(event.reason, "harmonic_rail_decisive_veto") != 0 &&
-          std::strcmp(event.reason, "general_rail_decisive_veto") != 0)
+      const bool branchVeto =
+          std::strcmp(event.reason, "low_upper_branch_veto") == 0 ||
+          std::strcmp(event.reason, "low_continuous_branch_veto") == 0 ||
+          std::strcmp(event.reason, "harmonic_rail_decisive_veto") == 0 ||
+          std::strcmp(event.reason, "general_rail_decisive_veto") == 0;
+      if (!branchVeto)
         continue;
-      if (firstVeto != nullptr) return reject(__LINE__);
-      firstVeto = &event;
-      vetoPosition = j + 1;
+      if (firstVeto == nullptr) {
+        firstVeto = &event;
+        vetoPosition = j + 1;
+      }
     }
     const bool finallySelected = i == final_source_index;
     out.push("primary_veto_resolution",

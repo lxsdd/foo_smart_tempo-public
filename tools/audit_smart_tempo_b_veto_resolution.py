@@ -6,9 +6,13 @@ A later residual rescue can select the same object. No music or labels read.
 """
 from __future__ import annotations
 
-VETO_REASONS = frozenset(("harmonic_rail_decisive_veto",
+VETO_REASONS = frozenset(("low_upper_branch_veto",
+                          "low_continuous_branch_veto",
+                          "harmonic_rail_decisive_veto",
                           "general_rail_decisive_veto"))
 PRECURSOR = {
+    "low_upper_branch_veto": "low_upper_gate_provisional_exclusion",
+    "low_continuous_branch_veto": "low_continuous_provisional_exclusion",
     "harmonic_rail_decisive_veto": "harmonic_out_of_rail",
     "general_rail_decisive_veto": "general_out_of_rail_provisional",
 }
@@ -51,8 +55,10 @@ def reconcile_native_veto_resolution(rows: list[dict], *,
                   if row["stage"] == "candidate_filter" and
                   row["candidate_id"] == cid and
                   row["reason_code"] in VETO_REASONS]
-        if len(vetoes) > 1:
+        if len({row["reason_code"] for _, row in vetoes}) != len(vetoes):
             raise VetoResolutionError("duplicate native branch veto")
+        # Multiple branch-local vetoes may be observed for one source. The
+        # native summary reports the earliest one in the original event stream.
         first = vetoes[0] if vetoes else None
         selected = cid == final_id
         if first:
