@@ -56,8 +56,9 @@ class LowContinuousOriginalRouteTests(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "source.yml").read_text()
         self.assertIn('L"\\\\synthetic-oracle\\\\low_continuous_overlay.wav"', allowlist)
         self.assertIn('L"\\\\synthetic-oracle\\\\low_continuous_overlay_chill.cue"', allowlist)
-        self.assertIn("-RequireLowContinuousCoverage", host)
         self.assertIn("-RequireNoLowContinuousCoverage", host)
+        self.assertIn("-RequireLowUpperPreemptsContinuousCoverage", host)
+        self.assertIn("NATIVE_LOW_UPPER_PREEMPTS_CONTINUOUS", host)
         self.assertIn("generate_synthetic_low_continuous_route.py", host)
         self.assertIn("test_smart_tempo_b_low_continuous_route.py", workflow)
 

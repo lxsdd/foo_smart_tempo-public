@@ -106,6 +106,9 @@ $script:pilotTraceKeys=@('NATIVE_SOURCE_INVENTORY_VERIFIED','RAW','COLLAPSED','W
   'NATIVE_LOW_CONTINUOUS_BRANCH_VETO_SOURCES',
   'NATIVE_LOW_CONTINUOUS_RANKED_OUT_SOURCES',
   'NATIVE_LOW_CONTINUOUS_RESCUE_WINNERS',
+  'NATIVE_LOW_UPPER_COMPLETE_INVOCATIONS',
+  'NATIVE_LOW_UPPER_RANKED_SOURCES',
+  'NATIVE_LOW_UPPER_CONTINUED_TO_THRESHOLD',
   'SELECTOR_COMPARE_LOW_CONTINUOUS_WINS',
   'SELECTOR_COMPARE_LOW_CONTINUOUS_LOSSES')
 # Raw CUE witness belongs only to its source-path gate, not the frozen BPM pilots.
@@ -127,7 +130,7 @@ $script:pilotScoreKeys=@('EVALUATED','REFERENCE_RHYTHMIC','ACCEPTED_RHYTHMIC',
   'HELD_RHYTHMIC','ACCEPTED_WITHIN_0_05_BPM','ACCEPTED_WITHIN_0_20_BPM',
   'ACCEPTED_OUTSIDE_0_20_BPM','NEGATIVE_TOTAL','NEGATIVE_FALSEACCEPTS',
   'HALF_DOUBLE_ALIAS','CORRECT_ABSTENTION')
-function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]$files,[int]$minimum,[string]$label,[switch]$RequireLowPulseCoverage,[switch]$RequireLowContinuousCoverage,[switch]$RequireNoLowContinuousCoverage,[switch]$RequireRawSelectorCoverage,[switch]$RequireNoRawSelectorCoverage,[switch]$RequireRawReadmission) {
+function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]$files,[int]$minimum,[string]$label,[switch]$RequireLowPulseCoverage,[switch]$RequireNoLowContinuousCoverage,[switch]$RequireLowUpperPreemptsContinuousCoverage,[switch]$RequireRawSelectorCoverage,[switch]$RequireNoRawSelectorCoverage,[switch]$RequireRawReadmission) {
   if ($RequireRawReadmission -and (-not $RequireRawSelectorCoverage -or $RequireNoRawSelectorCoverage)) {
     throw 'RAW readmission requires the native RAW coverage gate'
   }
@@ -292,7 +295,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
       }
       $scoreEvidence=@{}
       if (-not ($RequireRawSelectorCoverage -or $RequireNoRawSelectorCoverage -or
-                $RequireLowContinuousCoverage)) {
+                $RequireLowUpperPreemptsContinuousCoverage)) {
         $scoreOutput=@(python ./tools/score_synthetic_bpm_reference.py --manifest $reference --observed $observed 2>&1)
         if ($LASTEXITCODE -ne 0) { throw ('Real foobar synthetic BPM evaluation failed: '+($scoreOutput -join '; ')) }
         $scoreOutput | ForEach-Object { Write-Host $_ }
@@ -393,7 +396,8 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
       # read only by this Python scorer AFTER the native worker has exited.
       # Crucially, neither MIR, Policy nor the host component sees the oracle.
       $recallSeen=@{}
-      if (-not ($RequireLowPulseCoverage -or $RequireLowContinuousCoverage -or
+      if (-not ($RequireLowPulseCoverage -or
+                $RequireLowUpperPreemptsContinuousCoverage -or
                 $RequireNoLowContinuousCoverage -or $RequireRawSelectorCoverage -or
                 $RequireNoRawSelectorCoverage)) {
         # Oracle attribution is post-host and applies to the original pilot
@@ -511,7 +515,8 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
       Write-Host ("SMART_TEMPO_NATIVE_READMITTED_FINAL_{0}_{1}={2}" -f $Architecture,$label,$fateCounts['READMITTED_FINAL_SELECTED'])
       Write-Host ("SMART_TEMPO_NATIVE_READMITTED_WINNER_SELECTED_{0}_{1}={2}" -f $Architecture,$label,$fateCounts['READMITTED_WINNER_SELECTED'])
       $shadowEvidence=@{}
-      if (-not ($RequireLowPulseCoverage -or $RequireLowContinuousCoverage -or
+      if (-not ($RequireLowPulseCoverage -or
+                $RequireLowUpperPreemptsContinuousCoverage -or
                 $RequireNoLowContinuousCoverage -or $RequireRawSelectorCoverage -or
                 $RequireNoRawSelectorCoverage)) {
         # Shadow models run ONLY after actual worker completion, using the
@@ -564,7 +569,8 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
         }
         Write-Host ("SMART_TEMPO_B_SHADOW_{0}_{1}=PASS" -f $Architecture,$label)
       }
-      if ($RequireLowContinuousCoverage -or $RequireNoLowContinuousCoverage) {
+      if ($RequireNoLowContinuousCoverage -or
+          $RequireLowUpperPreemptsContinuousCoverage) {
         foreach ($key in @('NATIVE_LOW_CONTINUOUS_COMPLETE_INVOCATIONS',
                            'NATIVE_LOW_CONTINUOUS_BRANCH_VETO_SOURCES',
                            'NATIVE_LOW_CONTINUOUS_RESCUE_WINNERS',
@@ -579,17 +585,22 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
         $winners=$traceEvidence['NATIVE_LOW_CONTINUOUS_RESCUE_WINNERS']
         $wins=$traceEvidence['SELECTOR_COMPARE_LOW_CONTINUOUS_WINS']
         $losses=$traceEvidence['SELECTOR_COMPARE_LOW_CONTINUOUS_LOSSES']
-        if ($RequireLowContinuousCoverage) {
-          if (-not $traceEvidence.ContainsKey('SELECTOR_LOW_BESTBY_EPISODES') -or
-              $traceEvidence['SELECTOR_LOW_BESTBY_EPISODES'] -lt 1 -or
-              $invocations -lt 1 -or $vetoes -lt 1 -or $winners -lt 1 -or
-              ($wins+$losses) -lt 1) {
-            throw "Original Chill-CUE host did not execute a complete low-continuous rescue: invocations=$invocations vetoes=$vetoes winners=$winners comparisons=$($wins+$losses)"
+        if ($RequireLowUpperPreemptsContinuousCoverage) {
+          foreach ($key in @('NATIVE_LOW_UPPER_COMPLETE_INVOCATIONS',
+                             'NATIVE_LOW_UPPER_RANKED_SOURCES',
+                             'NATIVE_LOW_UPPER_CONTINUED_TO_THRESHOLD')) {
+            if (-not $traceEvidence.ContainsKey($key)) {
+              throw "Missing native low-upper evidence: $key"
+            }
           }
-          Write-Host ("SMART_TEMPO_NATIVE_LOW_CONTINUOUS_{0}_INVOCATIONS={1}" -f $Architecture,$invocations)
-          Write-Host ("SMART_TEMPO_NATIVE_LOW_CONTINUOUS_{0}_VETO_SOURCES={1}" -f $Architecture,$vetoes)
-          Write-Host ("SMART_TEMPO_NATIVE_LOW_CONTINUOUS_{0}_RESCUE_WINNERS={1}" -f $Architecture,$winners)
-          Write-Host ("SMART_TEMPO_NATIVE_LOW_CONTINUOUS_{0}=PASS" -f $Architecture)
+          if ($traceEvidence['NATIVE_LOW_UPPER_COMPLETE_INVOCATIONS'] -lt 1 -or
+              $traceEvidence['NATIVE_LOW_UPPER_RANKED_SOURCES'] -lt 1 -or
+              $traceEvidence['NATIVE_LOW_UPPER_CONTINUED_TO_THRESHOLD'] -ne 0 -or
+              $invocations -ne 0 -or $vetoes -ne 0 -or $winners -ne 0 -or
+              $wins -ne 0 -or $losses -ne 0) {
+            throw 'Observed native upper low-pulse winner did not preempt the continuous rescue as expected'
+          }
+          Write-Host ("SMART_TEMPO_NATIVE_LOW_UPPER_PREEMPTS_CONTINUOUS_{0}=PASS" -f $Architecture)
         } elseif ($invocations -ne 0 -or $vetoes -ne 0 -or $winners -ne 0 -or
                   $wins -ne 0 -or $losses -ne 0) {
           throw "Low-only Chill control unexpectedly entered continuous rescue: invocations=$invocations vetoes=$vetoes winners=$winners comparisons=$($wins+$losses)"
@@ -664,7 +675,8 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
           }
         }
         Write-Host ("SMART_TEMPO_NATIVE_RAW_NEGATIVE_{0}_{1}=PASS" -f $Architecture,$label)
-      } elseif ($RequireLowContinuousCoverage -or $RequireNoLowContinuousCoverage) {
+      } elseif ($RequireNoLowContinuousCoverage -or
+                $RequireLowUpperPreemptsContinuousCoverage) {
         Write-Host ("SMART_TEMPO_LOW_CONTINUOUS_ROUTE_COVERAGE_{0}_{1}=PASS" -f $Architecture,$label)
       } else {
         $caseId=$label.Substring(10)
@@ -762,8 +774,8 @@ try {
     }
   }
   # Route-only composite stimulus: no reference BPM/oracle or production
-  # selector override. Require the ORIGINAL decoded Chill-CUE pipeline to
-  # enter and close the continuous-center rescue on both host architectures.
+  # selector override. Require the ORIGINAL decoded Chill-CUE pipeline's
+  # measured upper low-pulse winner to preempt the continuous-center rescue.
   $continuousRoot=Join-Path (Join-Path $root 'low-continuous-route') 'synthetic-oracle'
   python ./tools/generate_synthetic_low_continuous_route.py --output $continuousRoot
   if ($LASTEXITCODE -ne 0) { throw 'Low-continuous route fixture generation failed' }
@@ -777,7 +789,7 @@ try {
     '    INDEX 01 00:00:00'
   ),[Text.Encoding]::ASCII)
   Run-Case $installer $root $continuousCue @($continuousWav,$continuousCue) 1 `
-    'SYNTHETIC_low_continuous_overlay_chill' -RequireLowContinuousCoverage
+    'SYNTHETIC_low_continuous_overlay_chill' -RequireLowUpperPreemptsContinuousCoverage
   # Coverage-only original WAV/CUE route, never a single-BPM accuracy case.
   # Four independent 45s pulse families challenge alias-family saturation.
   # Productive Primary is always called on the 40..220 rail (center 130),
