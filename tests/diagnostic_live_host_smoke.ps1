@@ -444,7 +444,8 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
           if ($key -cin $script:pilotTraceKeys) {
             $bucket=$traceEvidence
           } elseif (($RequireNoLowContinuousCoverage -or
-                     $RequireLowUpperPreemptsContinuousCoverage) -and
+                     $RequireLowUpperPreemptsContinuousCoverage -or
+                     $RequireLowContinuousCoverage) -and
                     $key -cin $script:lowRouteTraceKeys) {
             $bucket=$traceEvidence
           } elseif ($key -cin $script:rawTraceKeys) {

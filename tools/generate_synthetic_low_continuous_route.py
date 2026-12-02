@@ -63,13 +63,15 @@ def main() -> None:
     # qualified only by its independently measured audio evidence.
     low_positions = render_clicks(pcm, 60.0, 19000, 730.0)
     route = {
-        "upper_preempts": (100.0, "low_continuous_overlay"),
+        "upper_preempts": (100.0, "low_continuous_overlay", 600),
         # 96 BPM remains inside the existing continuous-rescue window but
-        # outside the independent 98..102 upper-pulse recovery window.
-        "rescue": (96.0, "low_continuous_rescue"),
+        # outside the independent 98..102 upper-pulse recovery window. Keep
+        # its pulse energy low so the existing low-pulse incumbent can reach
+        # the unchanged continuous-center comparison.
+        "rescue": (96.0, "low_continuous_rescue", 180),
     }
-    continuous_bpm, case_id = route[args.route]
-    continuous_positions = render_clicks(pcm, continuous_bpm, 600, 1310.0)
+    continuous_bpm, case_id, amplitude = route[args.route]
+    continuous_positions = render_clicks(pcm, continuous_bpm, amplitude, 1310.0)
     wav_path = output / (case_id + ".wav")
     with wave.open(str(wav_path), "wb") as target:
         target.setnchannels(1)

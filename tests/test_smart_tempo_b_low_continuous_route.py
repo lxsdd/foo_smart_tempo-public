@@ -88,6 +88,7 @@ class LowContinuousOriginalRouteTests(unittest.TestCase):
         pilot_keys = host.split("$script:pilotTraceKeys=@(", 1)[1].split(")\n", 1)[0]
         self.assertNotIn("NATIVE_LOW_CONTINUOUS_COMPLETE_INVOCATIONS", pilot_keys)
         self.assertIn("$script:lowRouteTraceKeys=@(", host)
+        self.assertIn("$RequireLowUpperPreemptsContinuousCoverage -or\n                     $RequireLowContinuousCoverage) -and\n                    $key -cin $script:lowRouteTraceKeys", host)
         self.assertIn("generate_synthetic_low_continuous_route.py", host)
         self.assertIn("-RequireLowContinuousCoverage", host)
         self.assertIn("low_continuous_rescue", host)
