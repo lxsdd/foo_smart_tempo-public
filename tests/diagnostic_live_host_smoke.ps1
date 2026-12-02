@@ -525,7 +525,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
       if (-not ($RequireLowPulseCoverage -or
                 $RequireLowUpperPreemptsContinuousCoverage -or
                 $RequireNoLowContinuousCoverage -or $RequireRawSelectorCoverage -or
-                $RequireNoRawSelectorCoverage)) {
+                $RequireNoRawSelectorCoverage -or $RequireLowContinuousCoverage)) {
         # Shadow models run ONLY after actual worker completion, using the
         # frozen case oracle solely to SCORE predictions after selection.
         $shadowOutput=@(python ./tools/audit_smart_tempo_b_shadow_rank.py --manifest $reference --observed $observed --trace $trace --case $label.Substring(10) 2>&1)
@@ -577,7 +577,8 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
         Write-Host ("SMART_TEMPO_B_SHADOW_{0}_{1}=PASS" -f $Architecture,$label)
       }
       if ($RequireNoLowContinuousCoverage -or
-          $RequireLowUpperPreemptsContinuousCoverage) {
+          $RequireLowUpperPreemptsContinuousCoverage -or
+          $RequireLowContinuousCoverage) {
         foreach ($key in @('NATIVE_LOW_CONTINUOUS_COMPLETE_INVOCATIONS',
                            'NATIVE_LOW_CONTINUOUS_BRANCH_VETO_SOURCES',
                            'NATIVE_LOW_CONTINUOUS_RESCUE_WINNERS',
