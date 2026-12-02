@@ -8,6 +8,7 @@
 #endif
 #include "../src/foo_smart_tempo/stdafx.h"
 #include "../src/foo_smart_tempo/guid.h"
+#include "../src/foo_smart_tempo/ibpm_analyzer.h"
 #include "../src/foo_smart_tempo/mir_candidate_pipeline.h"
 #include "ci_pipeline_trace.h"
 #include "foobar2000/SDK/foobar2000.h"
