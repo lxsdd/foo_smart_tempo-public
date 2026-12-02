@@ -49,6 +49,7 @@ def reconcile(rows: list[dict]) -> dict[str, int]:
     first_excluded = {}
     readmitted = set()
     wins_after_readmission = set()
+    readmitted_final_selected = 0
     readmitted_winner_selected = 0
     comparator_count = 0
     for index, row in enumerate(rows):
@@ -57,6 +58,7 @@ def reconcile(rows: list[dict]) -> dict[str, int]:
         if stage == "primary_terminal" and cid in source_set:
             observations[cid].add("terminal")
             if row["reason_code"] == "terminal_final_choice":
+                readmitted_final_selected = int(cid in readmitted)
                 readmitted_winner_selected = int(cid in wins_after_readmission)
         if stage == "candidate_filter" and cid in source_set:
             observations[cid].add("gate")
@@ -137,7 +139,6 @@ def reconcile(rows: list[dict]) -> dict[str, int]:
     # Joint source identity is essential: independent readmission and final
     # counters cannot establish that the *same* native object survived.
     # This remains an observed fate, not proof of first-decisive-veto coverage.
-    readmitted_selected = int(selected is not None and selected in readmitted)
     readmitted_ranked = sum(cid in ranked for cid in readmitted)
     readmitted_won = sum(cid in ever_won for cid in readmitted)
     live_winners = {value[2] for value in best.values()}
@@ -176,7 +177,7 @@ def reconcile(rows: list[dict]) -> dict[str, int]:
         "readmitted_sources": len(readmitted),
         "readmitted_ranked_sources": readmitted_ranked,
         "readmitted_comparator_winners": readmitted_won,
-        "readmitted_final_selected": readmitted_selected,
+        "readmitted_final_selected": readmitted_final_selected,
         "readmitted_winner_selected": readmitted_winner_selected,
         "first_decisive_veto_unproven": len(sources),
     }

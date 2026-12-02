@@ -103,6 +103,21 @@ class CandidateFateLedgerTests(unittest.TestCase):
         late = unranked[:at + 1] + rows[at:at + 2] + unranked[at + 1:]
         self.assertEqual(reconcile(late)["readmitted_winner_selected"], 0)
 
+        # A readmission recorded after terminal selection must not be joined
+        # backward to make the earlier final choice look readmission-backed.
+        delayed = copy.deepcopy(rows)
+        readmission = next(i for i, r in enumerate(delayed)
+                           if r["stage"] == "candidate_filter" and
+                           r["reason_code"] ==
+                           "low_threshold_fallback_readmitted")
+        event = delayed.pop(readmission)
+        terminal = next(i for i, r in enumerate(delayed)
+                        if r["stage"] == "primary_terminal")
+        delayed.insert(terminal + 1, event)
+        delayed_result = reconcile(delayed)
+        self.assertEqual(delayed_result["readmitted_final_selected"], 0)
+        self.assertEqual(delayed_result["readmitted_winner_selected"], 0)
+
         # A same-BPM source swap at the decisive native comparison must fail
         # even when the score and verdict are otherwise unchanged.
         swapped = copy.deepcopy(rows)
