@@ -39,6 +39,30 @@ class LowContinuousOriginalRouteTests(unittest.TestCase):
                                   wav.getframerate(), wav.getnframes()),
                                  (1, 2, 16000, 320000))
 
+    def test_rescue_fixture_is_oracle_free_and_outside_upper_recovery(self):
+        with tempfile.TemporaryDirectory() as temp:
+            outputs = [Path(temp) / name for name in ("first", "second")]
+            for output in outputs:
+                subprocess.run(
+                    [sys.executable, str(GENERATOR), "--output", str(output),
+                     "--route", "rescue"], check=True, capture_output=True,
+                    text=True)
+            wav_paths = [output / "low_continuous_rescue.wav"
+                         for output in outputs]
+            self.assertEqual(wav_paths[0].read_bytes(), wav_paths[1].read_bytes())
+            manifest = json.loads((outputs[0] / "reference.json").read_text())
+            case, = manifest["cases"]
+            self.assertEqual(case["id"], "low_continuous_rescue")
+            self.assertIsNone(case["reference_bpm"])
+            self.assertEqual(case["low_pulse_sample_positions"],
+                             list(range(4000, 320000, 16000)))
+            self.assertEqual(case["continuous_sample_positions"],
+                             list(range(4000, 320000, 10000)))
+            with wave.open(str(wav_paths[0]), "rb") as wav:
+                self.assertEqual((wav.getnchannels(), wav.getsampwidth(),
+                                  wav.getframerate(), wav.getnframes()),
+                                 (1, 2, 16000, 320000))
+
     def test_generator_refuses_to_overwrite_and_host_has_paired_gates(self):
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp) / "existing"
@@ -56,6 +80,8 @@ class LowContinuousOriginalRouteTests(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "source.yml").read_text()
         self.assertIn('L"\\\\synthetic-oracle\\\\low_continuous_overlay.wav"', allowlist)
         self.assertIn('L"\\\\synthetic-oracle\\\\low_continuous_overlay_chill.cue"', allowlist)
+        self.assertIn('L"\\\\synthetic-oracle\\\\low_continuous_rescue.wav"', allowlist)
+        self.assertIn('L"\\\\synthetic-oracle\\\\low_continuous_rescue_chill.cue"', allowlist)
         self.assertIn("-RequireNoLowContinuousCoverage", host)
         self.assertIn("-RequireLowUpperPreemptsContinuousCoverage", host)
         self.assertIn("NATIVE_LOW_UPPER_PREEMPTS_CONTINUOUS", host)
@@ -63,6 +89,8 @@ class LowContinuousOriginalRouteTests(unittest.TestCase):
         self.assertNotIn("NATIVE_LOW_CONTINUOUS_COMPLETE_INVOCATIONS", pilot_keys)
         self.assertIn("$script:lowRouteTraceKeys=@(", host)
         self.assertIn("generate_synthetic_low_continuous_route.py", host)
+        self.assertIn("-RequireLowContinuousCoverage", host)
+        self.assertIn("low_continuous_rescue", host)
         self.assertIn("test_smart_tempo_b_low_continuous_route.py", workflow)
 
 

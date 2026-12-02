@@ -49,6 +49,8 @@ def render_clicks(samples: list[int], bpm: float, amplitude: int,
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--route", choices=("upper_preempts", "rescue"),
+                        default="upper_preempts")
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -57,11 +59,18 @@ def main() -> None:
 
     pcm = [0] * (SAMPLE_RATE * DURATION_SECONDS)
     # Keep the low pulse as the strongest audible beat train so the original
-    # low-pulse lane remains incumbent while the weaker 100 BPM stream can
-    # qualify only through its independently measured continuous evidence.
+    # low-pulse lane remains incumbent while the weaker continuous stream is
+    # qualified only by its independently measured audio evidence.
     low_positions = render_clicks(pcm, 60.0, 19000, 730.0)
-    continuous_positions = render_clicks(pcm, 100.0, 600, 1310.0)
-    wav_path = output / "low_continuous_overlay.wav"
+    route = {
+        "upper_preempts": (100.0, "low_continuous_overlay"),
+        # 96 BPM remains inside the existing continuous-rescue window but
+        # outside the independent 98..102 upper-pulse recovery window.
+        "rescue": (96.0, "low_continuous_rescue"),
+    }
+    continuous_bpm, case_id = route[args.route]
+    continuous_positions = render_clicks(pcm, continuous_bpm, 600, 1310.0)
+    wav_path = output / (case_id + ".wav")
     with wave.open(str(wav_path), "wb") as target:
         target.setnchannels(1)
         target.setsampwidth(2)
@@ -71,7 +80,7 @@ def main() -> None:
             for sample in pcm))
 
     case = {
-        "id": "low_continuous_overlay",
+        "id": case_id,
         "reference_bpm": None,
         "style": "route_coverage_only_two_independent_click_trains",
         "duration_sec": DURATION_SECONDS,
