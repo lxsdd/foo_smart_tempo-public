@@ -101,7 +101,9 @@ $script:pilotTraceKeys=@('NATIVE_SOURCE_INVENTORY_VERIFIED','RAW','COLLAPSED','W
   'INDEXED_NATIVE_FINAL_WITNESS','UNINDEXED_SUPPLEMENTAL_FINAL_WITNESS',
   'SUPPLEMENTAL_SELECTED_SOURCES','POLICY_SUPPLEMENTAL_POINTER_IDENTITY_COMPLETE',
   'NEGATIVE_NO_CANDIDATE_TRACE','SELECTOR_LOW_BESTBY_EPISODES',
-  'SELECTOR_COMPARE_LOW_WINS','SELECTOR_COMPARE_LOW_LOSSES',
+  'SELECTOR_COMPARE_LOW_WINS','SELECTOR_COMPARE_LOW_LOSSES')
+# Keep route-only keys outside the frozen Phase-B pilot report schema.
+$script:lowRouteTraceKeys=@(
   'NATIVE_LOW_CONTINUOUS_COMPLETE_INVOCATIONS',
   'NATIVE_LOW_CONTINUOUS_BRANCH_VETO_SOURCES',
   'NATIVE_LOW_CONTINUOUS_RANKED_OUT_SOURCES',
@@ -439,6 +441,10 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
         if ([string]$line -cmatch '^SMART_TEMPO_TRACE_([A-Z0-9_]+)=([A-Za-z0-9_.]+)$') {
           $key=$Matches[1]; $value=$Matches[2]
           if ($key -cin $script:pilotTraceKeys) {
+            $bucket=$traceEvidence
+          } elseif (($RequireNoLowContinuousCoverage -or
+                     $RequireLowUpperPreemptsContinuousCoverage) -and
+                    $key -cin $script:lowRouteTraceKeys) {
             $bucket=$traceEvidence
           } elseif ($key -cin $script:rawTraceKeys) {
             $bucket=$rawTraceEvidence
