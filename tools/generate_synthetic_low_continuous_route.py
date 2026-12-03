@@ -56,7 +56,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--route", choices=("upper_preempts", "unreached",
-                                             "continuous_positive"),
+                                             "jittered_unreached"),
                         default="upper_preempts")
     args = parser.parse_args()
     output = args.output.resolve()
@@ -71,14 +71,13 @@ def main() -> None:
     low_positions = render_clicks(pcm, 60.0, 19000, 730.0)
     route = {
         "upper_preempts": (100.0, "low_continuous_overlay", 600, ()),
-        # 96 BPM is inside the continuous-rescue window and outside the
-        # independent upper-pulse recovery window. Native host evidence has
-        # shown this candidate still preempts before the continuous function.
+        # 96 BPM lies inside the continuous-center BPM range. The original
+        # host actually selects it from the 95..125 upper-pulse pool first;
+        # preserve that observed preemption as a negative control.
         "unreached": (96.0, "low_continuous_unreached", 180, ()),
-        # A small deterministic onset jitter separates the continuous-phase
-        # rescue evidence from the upper pulse eligibility gate. It is a
-        # route stimulus only, not a BPM scoring fixture.
-        "continuous_positive": (96.0, "low_continuous_positive", 180,
+        # Same route with deterministic onset jitter tests that the upper
+        # preemption remains visible under a second oracle-free stimulus.
+        "jittered_unreached": (96.0, "low_continuous_jittered_unreached", 180,
                                 (0, 20, -20, 35, -35, 10)),
     }
     continuous_bpm, case_id, amplitude, jitter = route.get(

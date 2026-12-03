@@ -132,7 +132,7 @@ $script:pilotScoreKeys=@('EVALUATED','REFERENCE_RHYTHMIC','ACCEPTED_RHYTHMIC',
   'HELD_RHYTHMIC','ACCEPTED_WITHIN_0_05_BPM','ACCEPTED_WITHIN_0_20_BPM',
   'ACCEPTED_OUTSIDE_0_20_BPM','NEGATIVE_TOTAL','NEGATIVE_FALSEACCEPTS',
   'HALF_DOUBLE_ALIAS','CORRECT_ABSTENTION')
-function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]$files,[int]$minimum,[string]$label,[switch]$RequireLowPulseCoverage,[switch]$RequireNoLowContinuousCoverage,[switch]$RequireLowUpperPreemptsContinuousCoverage,[switch]$RequireLowContinuousUnreachedCoverage,[switch]$RequireLowContinuousPositiveCoverage,[switch]$RequireRawSelectorCoverage,[switch]$RequireNoRawSelectorCoverage,[switch]$RequireRawReadmission) {
+function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]$files,[int]$minimum,[string]$label,[switch]$RequireLowPulseCoverage,[switch]$RequireNoLowContinuousCoverage,[switch]$RequireLowUpperPreemptsContinuousCoverage,[switch]$RequireLowContinuousUnreachedCoverage,[switch]$RequireLowContinuousJitteredUnreachedCoverage,[switch]$RequireRawSelectorCoverage,[switch]$RequireNoRawSelectorCoverage,[switch]$RequireRawReadmission) {
   if ($RequireRawReadmission -and (-not $RequireRawSelectorCoverage -or $RequireNoRawSelectorCoverage)) {
     throw 'RAW readmission requires the native RAW coverage gate'
   }
@@ -299,7 +299,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
       if (-not ($RequireRawSelectorCoverage -or $RequireNoRawSelectorCoverage -or
                 $RequireLowUpperPreemptsContinuousCoverage -or
                 $RequireLowContinuousUnreachedCoverage -or
-                $RequireLowContinuousPositiveCoverage)) {
+                $RequireLowContinuousJitteredUnreachedCoverage)) {
         $scoreOutput=@(python ./tools/score_synthetic_bpm_reference.py --manifest $reference --observed $observed 2>&1)
         if ($LASTEXITCODE -ne 0) { throw ('Real foobar synthetic BPM evaluation failed: '+($scoreOutput -join '; ')) }
         $scoreOutput | ForEach-Object { Write-Host $_ }
@@ -404,7 +404,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
                 $RequireLowUpperPreemptsContinuousCoverage -or
                 $RequireNoLowContinuousCoverage -or $RequireRawSelectorCoverage -or
                 $RequireNoRawSelectorCoverage -or $RequireLowContinuousUnreachedCoverage -or
-                $RequireLowContinuousPositiveCoverage)) {
+                $RequireLowContinuousJitteredUnreachedCoverage)) {
         # Oracle attribution is post-host and applies to the original pilot
         # and prospective six-case board, never to live DSP/Policy selection.
         $recallOutput=@(python ./tools/audit_smart_tempo_b_candidate_recall.py --manifest $reference --observed $observed --trace $trace --case $label.Substring(10) 2>&1)
@@ -448,7 +448,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
           } elseif (($RequireNoLowContinuousCoverage -or
                      $RequireLowUpperPreemptsContinuousCoverage -or
                      $RequireLowContinuousUnreachedCoverage -or
-                     $RequireLowContinuousPositiveCoverage) -and
+                     $RequireLowContinuousJitteredUnreachedCoverage) -and
                     $key -cin $script:lowRouteTraceKeys) {
             $bucket=$traceEvidence
           } elseif ($key -cin $script:rawTraceKeys) {
@@ -530,7 +530,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
                 $RequireLowUpperPreemptsContinuousCoverage -or
                 $RequireNoLowContinuousCoverage -or $RequireRawSelectorCoverage -or
                 $RequireNoRawSelectorCoverage -or $RequireLowContinuousUnreachedCoverage -or
-                $RequireLowContinuousPositiveCoverage)) {
+                $RequireLowContinuousJitteredUnreachedCoverage)) {
         # Shadow models run ONLY after actual worker completion, using the
         # frozen case oracle solely to SCORE predictions after selection.
         $shadowOutput=@(python ./tools/audit_smart_tempo_b_shadow_rank.py --manifest $reference --observed $observed --trace $trace --case $label.Substring(10) 2>&1)
@@ -584,7 +584,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
       if ($RequireNoLowContinuousCoverage -or
           $RequireLowUpperPreemptsContinuousCoverage -or
           $RequireLowContinuousUnreachedCoverage -or
-          $RequireLowContinuousPositiveCoverage) {
+          $RequireLowContinuousJitteredUnreachedCoverage) {
         foreach ($key in @('NATIVE_LOW_CONTINUOUS_COMPLETE_INVOCATIONS',
                            'NATIVE_LOW_CONTINUOUS_BRANCH_VETO_SOURCES',
                            'NATIVE_LOW_CONTINUOUS_RESCUE_WINNERS',
@@ -599,7 +599,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
         $winners=$traceEvidence['NATIVE_LOW_CONTINUOUS_RESCUE_WINNERS']
         $wins=$traceEvidence['SELECTOR_COMPARE_LOW_CONTINUOUS_WINS']
         $losses=$traceEvidence['SELECTOR_COMPARE_LOW_CONTINUOUS_LOSSES']
-        if ($RequireLowContinuousPositiveCoverage) {
+        if ($RequireLowContinuousJitteredUnreachedCoverage) {
           foreach ($key in @('NATIVE_LOW_UPPER_COMPLETE_INVOCATIONS',
                              'NATIVE_LOW_UPPER_RANKED_SOURCES',
                              'NATIVE_LOW_UPPER_CONTINUED_TO_THRESHOLD')) {
@@ -608,12 +608,13 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
             }
           }
           if ($traceEvidence['NATIVE_LOW_UPPER_COMPLETE_INVOCATIONS'] -lt 1 -or
-              $traceEvidence['NATIVE_LOW_UPPER_RANKED_SOURCES'] -ne 0 -or
-              $traceEvidence['NATIVE_LOW_UPPER_CONTINUED_TO_THRESHOLD'] -ne 1 -or
-              $invocations -lt 1 -or $winners -lt 1 -or $wins -lt 1) {
-            throw "Decoded WAV did not reach a continuous rescue winner after the empty upper pool: upper=$($traceEvidence['NATIVE_LOW_UPPER_RANKED_SOURCES']) continued=$($traceEvidence['NATIVE_LOW_UPPER_CONTINUED_TO_THRESHOLD']) invocations=$invocations winners=$winners wins=$wins losses=$losses"
+              $traceEvidence['NATIVE_LOW_UPPER_RANKED_SOURCES'] -lt 1 -or
+              $traceEvidence['NATIVE_LOW_UPPER_CONTINUED_TO_THRESHOLD'] -ne 0 -or
+              $invocations -ne 0 -or $vetoes -ne 0 -or $winners -ne 0 -or
+              $wins -ne 0 -or $losses -ne 0) {
+            throw "Jittered decoded WAV did not preserve the observed upper-pool preemption: upper=$($traceEvidence['NATIVE_LOW_UPPER_RANKED_SOURCES']) continued=$($traceEvidence['NATIVE_LOW_UPPER_CONTINUED_TO_THRESHOLD']) invocations=$invocations winners=$winners wins=$wins losses=$losses"
           }
-          Write-Host ("SMART_TEMPO_NATIVE_LOW_CONTINUOUS_POSITIVE_{0}=PASS" -f $Architecture)
+          Write-Host ("SMART_TEMPO_NATIVE_LOW_CONTINUOUS_JITTERED_UNREACHED_{0}=PASS" -f $Architecture)
         } elseif ($RequireLowContinuousUnreachedCoverage) {
           if ($invocations -ne 0 -or $vetoes -ne 0 -or $winners -ne 0 -or
               $wins -ne 0 -or $losses -ne 0) {
@@ -712,7 +713,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
         Write-Host ("SMART_TEMPO_NATIVE_RAW_NEGATIVE_{0}_{1}=PASS" -f $Architecture,$label)
       } elseif ($RequireLowContinuousUnreachedCoverage) {
         Write-Host ("SMART_TEMPO_LOW_CONTINUOUS_ROUTE_COVERAGE_{0}_{1}=PASS" -f $Architecture,$label)
-      } elseif ($RequireLowContinuousPositiveCoverage) {
+      } elseif ($RequireLowContinuousJitteredUnreachedCoverage) {
         Write-Host ("SMART_TEMPO_LOW_CONTINUOUS_ROUTE_COVERAGE_{0}_{1}=PASS" -f $Architecture,$label)
       } elseif ($RequireNoLowContinuousCoverage -or
                 $RequireLowUpperPreemptsContinuousCoverage) {
@@ -829,8 +830,9 @@ try {
   ),[Text.Encoding]::ASCII)
   Run-Case $installer $root $continuousCue @($continuousWav,$continuousCue) 1 `
     'SYNTHETIC_low_continuous_overlay_chill' -RequireLowUpperPreemptsContinuousCoverage
-  # Positive decoded-audio route: 96 BPM stays in the unchanged continuous
-  # rescue window but cannot enter the 98..102 upper-pulse recovery lane.
+  # 96 BPM lies inside the continuous center window, but native evidence
+  # confirms the original 95..125 upper-pulse pool preempts it. Preserve this
+  # as a negative control; do not relabel the unreachable rescue as positive.
   $continuousUnreachedRoot=Join-Path (Join-Path $root 'low-continuous-unreached') 'synthetic-oracle'
   python ./tools/generate_synthetic_low_continuous_route.py --output $continuousUnreachedRoot --route unreached
   if ($LASTEXITCODE -ne 0) { throw 'Low-continuous unreached fixture generation failed' }
@@ -845,20 +847,20 @@ try {
   ),[Text.Encoding]::ASCII)
   Run-Case $installer $root $continuousUnreachedCue @($continuousUnreachedWav,$continuousUnreachedCue) 1 `
     'SYNTHETIC_low_continuous_unreached_chill' -RequireLowContinuousUnreachedCoverage
-  $continuousPositiveRoot=Join-Path (Join-Path $root 'low-continuous-positive') 'synthetic-oracle'
-  python ./tools/generate_synthetic_low_continuous_route.py --output $continuousPositiveRoot --route continuous_positive
-  if ($LASTEXITCODE -ne 0) { throw 'Low-continuous positive WAV generation failed' }
-  $continuousPositiveWav=Join-Path $continuousPositiveRoot 'low_continuous_positive.wav'
-  $continuousPositiveCue=Join-Path $continuousPositiveRoot 'low_continuous_positive_chill.cue'
-  if (Test-Path -LiteralPath $continuousPositiveCue) { throw 'Stale low-continuous positive CUE' }
-  [IO.File]::WriteAllLines($continuousPositiveCue,@(
+  $continuousJitteredRoot=Join-Path (Join-Path $root 'low-continuous-jittered-unreached') 'synthetic-oracle'
+  python ./tools/generate_synthetic_low_continuous_route.py --output $continuousJitteredRoot --route jittered_unreached
+  if ($LASTEXITCODE -ne 0) { throw 'Low-continuous jittered-unreached WAV generation failed' }
+  $continuousJitteredWav=Join-Path $continuousJitteredRoot 'low_continuous_jittered_unreached.wav'
+  $continuousJitteredCue=Join-Path $continuousJitteredRoot 'low_continuous_jittered_unreached_chill.cue'
+  if (Test-Path -LiteralPath $continuousJitteredCue) { throw 'Stale low-continuous jittered-unreached CUE' }
+  [IO.File]::WriteAllLines($continuousJitteredCue,@(
     'REM GENRE "Chill"',
-    'FILE "low_continuous_positive.wav" WAVE',
+    'FILE "low_continuous_jittered_unreached.wav" WAVE',
     '  TRACK 01 AUDIO',
     '    INDEX 01 00:00:00'
   ),[Text.Encoding]::ASCII)
-  Run-Case $installer $root $continuousPositiveCue @($continuousPositiveWav,$continuousPositiveCue) 1 `
-    'SYNTHETIC_low_continuous_positive_chill' -RequireLowContinuousPositiveCoverage
+  Run-Case $installer $root $continuousJitteredCue @($continuousJitteredWav,$continuousJitteredCue) 1 `
+    'SYNTHETIC_low_continuous_jittered_unreached_chill' -RequireLowContinuousJitteredUnreachedCoverage
   # Coverage-only original WAV/CUE route, never a single-BPM accuracy case.
   # Four independent 45s pulse families challenge alias-family saturation.
   # Productive Primary is always called on the 40..220 rail (center 130),
