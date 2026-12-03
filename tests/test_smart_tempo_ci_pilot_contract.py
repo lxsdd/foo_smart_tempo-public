@@ -15,10 +15,10 @@ class PilotContract(unittest.TestCase):
         header = self.read("tests/ci_fixture_allowlist.h")
         for case in CASES + PROSPECTIVE:
             self.assertEqual(header.count(case + ".wav"), 1)
-        self.assertEqual(header.count(".wav"), len(CASES) + len(PROSPECTIVE) + 3)
+        self.assertEqual(header.count(".wav"), len(CASES) + len(PROSPECTIVE) + 4)
         self.assertEqual(header.count("raw_route_multitempo.wav"), 1)
         self.assertEqual(header.count("pulse_60_chill.cue"), 1)
-        self.assertEqual(header.count(".cue"), 7)
+        self.assertEqual(header.count(".cue"), 8)
         self.assertEqual(header.count("raw_route_multitempo_chill_acapella.cue"), 1)
 
         self.assertIn("runner_temp", header)
@@ -123,7 +123,7 @@ class PilotContract(unittest.TestCase):
         self.assertIn("Run-Case $installer $root $negativeCue", script)
         self.assertLess(script.index("Run-Case $installer $root $rawCue"),
                         script.index("Run-Case $installer $root $negativeCue"))
-        self.assertEqual(guard.count(".cue"), 7)
+        self.assertEqual(guard.count(".cue"), 8)
         self.assertEqual(guard.count("raw_route_readmission_chill_acapella.cue"), 1)
         self.assertIn("'SYNTHETIC_raw_route_readmission' -RequireRawSelectorCoverage -RequireRawReadmission", script)
 

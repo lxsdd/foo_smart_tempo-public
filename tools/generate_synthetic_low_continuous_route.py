@@ -34,22 +34,29 @@ def beat_positions(bpm: float) -> list[int]:
 
 
 def render_clicks(samples: list[int], bpm: float, amplitude: int,
-                  frequency: float) -> list[int]:
+                  frequency: float,
+                  jitter_ms: tuple[int, ...] = ()) -> list[int]:
     positions = beat_positions(bpm)
-    for start in positions:
+    rendered_positions = []
+    for beat_index, nominal_start in enumerate(positions):
+        jitter = (jitter_ms[beat_index % len(jitter_ms)]
+                  if jitter_ms else 0)
+        start = nominal_start + round(jitter * SAMPLE_RATE / 1000)
+        rendered_positions.append(start)
         for offset in range(CLICK_SAMPLES):
             envelope = (CLICK_SAMPLES - offset) / CLICK_SAMPLES
             sample = amplitude * envelope * math.sin(
                 2.0 * math.pi * frequency * offset / SAMPLE_RATE)
             index = start + offset
             samples[index] += round(sample)
-    return positions
+    return rendered_positions
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--route", choices=("upper_preempts", "unreached"),
+    parser.add_argument("--route", choices=("upper_preempts", "unreached",
+                                             "continuous_positive"),
                         default="upper_preempts")
     args = parser.parse_args()
     output = args.output.resolve()
@@ -63,14 +70,21 @@ def main() -> None:
     # qualified only by its independently measured audio evidence.
     low_positions = render_clicks(pcm, 60.0, 19000, 730.0)
     route = {
-        "upper_preempts": (100.0, "low_continuous_overlay", 600),
+        "upper_preempts": (100.0, "low_continuous_overlay", 600, ()),
         # 96 BPM is inside the continuous-rescue window and outside the
         # independent upper-pulse recovery window. Native host evidence has
         # shown this candidate still preempts before the continuous function.
-        "unreached": (96.0, "low_continuous_unreached", 180),
+        "unreached": (96.0, "low_continuous_unreached", 180, ()),
+        # A small deterministic onset jitter separates the continuous-phase
+        # rescue evidence from the upper pulse eligibility gate. It is a
+        # route stimulus only, not a BPM scoring fixture.
+        "continuous_positive": (96.0, "low_continuous_positive", 180,
+                                (0, 20, -20, 35, -35, 10)),
     }
-    continuous_bpm, case_id, amplitude = route[args.route]
-    continuous_positions = render_clicks(pcm, continuous_bpm, amplitude, 1310.0)
+    continuous_bpm, case_id, amplitude, jitter = route.get(
+        args.route, (100.0, "low_continuous_overlay", 600, ()))
+    continuous_positions = render_clicks(
+        pcm, continuous_bpm, amplitude, 1310.0, jitter)
     wav_path = output / (case_id + ".wav")
     with wave.open(str(wav_path), "wb") as target:
         target.setnchannels(1)

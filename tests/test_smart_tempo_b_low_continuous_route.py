@@ -63,6 +63,34 @@ class LowContinuousOriginalRouteTests(unittest.TestCase):
                                   wav.getframerate(), wav.getnframes()),
                                  (1, 2, 16000, 320000))
 
+    def test_jittered_positive_fixture_is_deterministic_and_oracle_free(self):
+        with tempfile.TemporaryDirectory() as temp:
+            outputs = [Path(temp) / name for name in ("first", "second")]
+            for output in outputs:
+                result = subprocess.run(
+                    [sys.executable, str(GENERATOR), "--output", str(output),
+                     "--route", "continuous_positive"], check=True,
+                    capture_output=True, text=True)
+                self.assertIn("LOW_CONTINUOUS_ROUTE_FIXTURE_NO_BPM_ORACLE=PASS",
+                              result.stdout)
+            wav_paths = [output / "low_continuous_positive.wav"
+                         for output in outputs]
+            self.assertEqual(wav_paths[0].read_bytes(), wav_paths[1].read_bytes())
+            manifest = json.loads((outputs[0] / "reference.json").read_text())
+            case, = manifest["cases"]
+            self.assertEqual(case["id"], "low_continuous_positive")
+            self.assertIsNone(case["reference_bpm"])
+            nominal = list(range(4000, 316000, 10000))
+            self.assertEqual(len(case["continuous_sample_positions"]), len(nominal))
+            self.assertNotEqual(case["continuous_sample_positions"], nominal)
+            self.assertTrue(all(abs(actual - expected) <= 560
+                                for actual, expected in zip(
+                                    case["continuous_sample_positions"], nominal)))
+            with wave.open(str(wav_paths[0]), "rb") as wav:
+                self.assertEqual((wav.getnchannels(), wav.getsampwidth(),
+                                  wav.getframerate(), wav.getnframes()),
+                                 (1, 2, 16000, 320000))
+
     def test_generator_refuses_to_overwrite_and_host_has_paired_gates(self):
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp) / "existing"
@@ -81,16 +109,19 @@ class LowContinuousOriginalRouteTests(unittest.TestCase):
         self.assertIn('L"\\\\synthetic-oracle\\\\low_continuous_overlay.wav"', allowlist)
         self.assertIn('L"\\\\synthetic-oracle\\\\low_continuous_overlay_chill.cue"', allowlist)
         self.assertIn('L"\\\\synthetic-oracle\\\\low_continuous_unreached.wav"', allowlist)
+        self.assertIn('L"\\\\synthetic-oracle\\\\low_continuous_positive.wav"', allowlist)
         self.assertIn('L"\\\\synthetic-oracle\\\\low_continuous_unreached_chill.cue"', allowlist)
+        self.assertIn('L"\\\\synthetic-oracle\\\\low_continuous_positive_chill.cue"', allowlist)
         self.assertIn("-RequireNoLowContinuousCoverage", host)
         self.assertIn("-RequireLowUpperPreemptsContinuousCoverage", host)
         self.assertIn("NATIVE_LOW_UPPER_PREEMPTS_CONTINUOUS", host)
         pilot_keys = host.split("$script:pilotTraceKeys=@(", 1)[1].split(")\n", 1)[0]
         self.assertNotIn("NATIVE_LOW_CONTINUOUS_COMPLETE_INVOCATIONS", pilot_keys)
         self.assertIn("$script:lowRouteTraceKeys=@(", host)
-        self.assertIn("$RequireLowUpperPreemptsContinuousCoverage -or\n                     $RequireLowContinuousUnreachedCoverage) -and\n                    $key -cin $script:lowRouteTraceKeys", host)
+        self.assertIn("$RequireLowUpperPreemptsContinuousCoverage -or\n                     $RequireLowContinuousUnreachedCoverage -or\n                     $RequireLowContinuousPositiveCoverage) -and\n                    $key -cin $script:lowRouteTraceKeys", host)
         self.assertIn("generate_synthetic_low_continuous_route.py", host)
         self.assertIn("-RequireLowContinuousUnreachedCoverage", host)
+        self.assertIn("-RequireLowContinuousPositiveCoverage", host)
         self.assertIn("low_continuous_unreached", host)
         self.assertIn("test_smart_tempo_b_low_continuous_route.py", workflow)
 
