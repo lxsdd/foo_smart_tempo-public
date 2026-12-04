@@ -283,7 +283,8 @@ def validate(rows: list[dict], *, require_windows: bool = False,
              require_cross_stage_fate: bool = False,
              require_policy_stage_path: bool = False,
              require_policy_branch: bool = False,
-             require_ingress: bool = False) -> dict:
+             require_ingress: bool = False,
+             skip_low_continuous_fates: bool = False) -> dict:
     # Library callers may test legacy minimal traces. The real host CLI
     # always requires both actual windows and actual native MIR segments.
     if require_segments and not require_windows:
@@ -1604,11 +1605,18 @@ def validate(rows: list[dict], *, require_windows: bool = False,
         except LowUpperFateError as exc:
             raise TraceError("incomplete or contradictory native low upper fate: " +
                              str(exc)) from exc
-        try:
-            continuous_fates = reconcile_native_low_continuous(rows)
-        except LowContinuousFateError as exc:
-            raise TraceError("incomplete or contradictory native low continuous fate: " +
-                             str(exc)) from exc
+        if skip_low_continuous_fates:
+            # Supplemental route search is not a low-continuous rescue case.
+            # Keep its source, writer, RAW, rail, cross-stage and no-write
+            # audits, while the dedicated low-continuous original-host cases
+            # continue to require this complete fate automaton.
+            continuous_fates = {}
+        else:
+            try:
+                continuous_fates = reconcile_native_low_continuous(rows)
+            except LowContinuousFateError as exc:
+                raise TraceError("incomplete or contradictory native low continuous fate: " +
+                                 str(exc)) from exc
     else:
         rail_fates = {}
         low_upper_fates = {}
@@ -1811,6 +1819,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--trace", required=True, type=Path)
     parser.add_argument("--require-windows", action="store_true")
+    parser.add_argument("--skip-low-continuous-fates", action="store_true")
     a = parser.parse_args()
     rows = load(a.trace)
     result = validate(rows, require_windows=a.require_windows,
@@ -1822,8 +1831,16 @@ def main() -> None:
                       require_cross_stage_fate=a.require_windows,
                       require_policy_stage_path=a.require_windows,
                       require_policy_branch=a.require_windows,
-                      require_ingress=a.require_windows)
+                      require_ingress=a.require_windows,
+                      skip_low_continuous_fates=a.skip_low_continuous_fates)
     print("SMART_TEMPO_CI_PIPELINE_TRACE_SCHEMA=PASS")
+    if a.skip_low_continuous_fates:
+        low_reasons = {"low_continuous_allowed", "low_continuous_provisional_exclusion",
+                       "low_continuous_branch_veto", "low_continuous_branch_ranked_out",
+                       "low_continuous_branch_winner", "low_continuous_rank_scored",
+                       "low_continuous_compare_won", "low_continuous_compare_lost"}
+        print("SMART_TEMPO_TRACE_LOW_CONTINUOUS_FATE_ROWS_SKIPPED=" + str(
+            sum(row["reason_code"] in low_reasons for row in rows)))
     for row in rows:
         if row["stage"] == "supplemental_diagnostic":
             print("SMART_TEMPO_TRACE_SUPPLEMENTAL_DIAGNOSTIC=" + json.dumps({

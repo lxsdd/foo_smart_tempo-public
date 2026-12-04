@@ -83,6 +83,8 @@ class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
                 "$case.wav_sha256",
                 "-RequireDecodedPolicySourceIdentity",
                 "-RequireNoSupplementalPolicyReadmission",
+                "--skip-low-continuous-fates",
+                "SYNTHETIC_supplemental_policy_*",
                 "'REM GENRE \"Chill\"'",
                 "'REM GENRE \"Acapella\"'",
                 "SUPPLEMENTAL_SELECTED_SOURCES",
@@ -96,6 +98,8 @@ class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
         self.assertIn("test_smart_tempo_b_supplemental_policy_route.py", workflow)
         self.assertIn("actualSupplementalObject", trace)
         self.assertIn("applied_writer_source = selected_policy_pointer", trace)
+        auditor = (ROOT / "tools" / "audit_smart_tempo_ci_pipeline_trace.py").read_text()
+        self.assertIn("--skip-low-continuous-fates", auditor)
 
 
 if __name__ == "__main__":

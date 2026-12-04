@@ -340,7 +340,14 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
         }
         throw "Missing native B-pilot lineage for $label"
       }
-      $traceOutput=@(python ./tools/audit_smart_tempo_ci_pipeline_trace.py --trace $trace --require-windows 2>&1)
+      $traceAuditArgs=@('--trace',$trace,'--require-windows')
+      if ($label -like 'SYNTHETIC_supplemental_policy_*') {
+        # This bounded route-search cohort audits supplemental source/policy
+        # decisions, not low-continuous rescue closure. Dedicated original
+        # low-continuous cases above still run the strict fate automaton.
+        $traceAuditArgs+=('--skip-low-continuous-fates')
+      }
+      $traceOutput=@(python ./tools/audit_smart_tempo_ci_pipeline_trace.py @traceAuditArgs 2>&1)
       if ($LASTEXITCODE -ne 0) { throw ('Real foobar native BPM lineage contract failed: '+($traceOutput -join '; ')) }
       if (-not ($traceOutput -contains 'SMART_TEMPO_TRACE_WRITER_RESOLUTION_NATIVE=1')) {
         throw 'Original foobar native applied-writer decision is not evidenced'

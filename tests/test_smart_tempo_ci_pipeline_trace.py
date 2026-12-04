@@ -2231,7 +2231,7 @@ class NativePipelineTraceTests(unittest.TestCase):
                         "terminal_lane_choice", "terminal_residual_choice",
                         "terminal_final_choice"):
             self.assertIn(snippet, selector)
-        self.assertIn("audit_smart_tempo_ci_pipeline_trace.py --trace", host)
+        self.assertIn("audit_smart_tempo_ci_pipeline_trace.py @traceAuditArgs", host)
         self.assertIn("test_smart_tempo_ci_pipeline_trace.py", workflow)
         self.assertNotRegex(workflow, r"(?m)^\s*uses:\s*actions/upload-artifact@")
 
