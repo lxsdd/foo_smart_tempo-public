@@ -248,12 +248,9 @@ bool native_supplemental_policy_contract() {
     };
     const std::string policySourceId = sourceId(selected.object);
     const double finalWriterBpm = effective_mir_policy_output_bpm(decision);
-    const std::string finalWriterSourceId =
-        !decision.output_would_review_hold && decision.output_would_write &&
-        decision.writer_override_candidate ? sourceId(selected.object) : "";
-    if (policySourceId != "topk_1" || finalWriterSourceId != policySourceId ||
-        finalWriterBpm != selected.bpm || rows[0].local_exact_bpm !=
-        rows[1].local_exact_bpm || sourceId(&rows[0]) == finalWriterSourceId)
+    if (policySourceId != "topk_1" || finalWriterBpm != selected.bpm ||
+        rows[0].local_exact_bpm != rows[1].local_exact_bpm ||
+        sourceId(&rows[0]) == policySourceId)
         return false;
 
     // Exercise the actual same-run measured-candidate writer guard with no
@@ -264,6 +261,27 @@ bool native_supplemental_policy_contract() {
             144.0, noFullboard, primary, nullptr, nullptr, candidates) ||
         !enforce_mir_measured_candidate_invariant(
             decision, noFullboard, primary, nullptr, nullptr, candidates))
+        return false;
+
+    // Read the native CI pointer witness again at the post-guard writer
+    // boundary. Never derive the writer ID from final BPM or reuse the local
+    // selection variable: an equal-BPM object swap must be rejected.
+    const auto finalPolicyPointer = mir_ci_policy_pointer_source();
+    const std::string finalWriterSourceId =
+        !decision.output_would_review_hold && decision.output_would_write &&
+        decision.writer_override_candidate && finalPolicyPointer.observed
+            ? sourceId(finalPolicyPointer.object) : "";
+    const auto sameSourceObject = [](const void* policyObject,
+                                     const void* writerObject) {
+        return policyObject != nullptr && writerObject != nullptr &&
+               policyObject == writerObject;
+    };
+    const void* swappedEqualBpmObject = &rows[0];
+    if (!sameSourceObject(selected.object, finalPolicyPointer.object) ||
+        finalWriterSourceId != policySourceId ||
+        rows[0].local_exact_bpm != rows[1].local_exact_bpm ||
+        sameSourceObject(selected.object, swappedEqualBpmObject) ||
+        sourceId(swappedEqualBpmObject) == finalWriterSourceId)
         return false;
 
     // Adversarial output substitution must fail closed to ReviewHold, not
