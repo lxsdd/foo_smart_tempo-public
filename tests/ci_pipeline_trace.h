@@ -684,6 +684,7 @@ inline bool record(
       const char* reason, const void* object, double coarseBpm,
       double localBpm, double localScore, double support,
       double rank1Support, double top5Support, double segmentSupport,
+      std::size_t top5Hits, std::size_t totalSegments,
       double runnerRatio, double fullboardBpm, double familyRatio,
       double familyScoreRatio) {
     if (!finite_bpm(localBpm) || localBpm <= 0.0 ||
@@ -705,6 +706,8 @@ inline bool record(
         {"family_score_ratio", familyScoreRatio},
         {"comparison_gain", localScore - policy.current_local_exact_score},
         {"exact_coarse_delta", std::abs(localBpm - coarseBpm)},
+        {"family_exact_coarse_delta_threshold",
+         mir_pipeline::kMirPolicyPartialBarMaxExactCoarseDelta},
         {"family_runner_threshold", mir_pipeline::kMirPolicyPartialBarMaxRunnerRatio},
         {"family_center_z_threshold", mir_pipeline::kMirPolicyPartialBarMaxCenterZ},
         {"family_score_threshold", mir_pipeline::kMirPolicyPartialBarMinLocalExactScore},
@@ -716,9 +719,66 @@ inline bool record(
         {"topk_exact_score_threshold", mir_pipeline::kMirPolicyPartialBarTopKRationalMinExactScore},
         {"topk_score_ratio_threshold", mir_pipeline::kMirPolicyPartialBarTopKRationalMinScoreRatio},
         {"topk_exact_to_max_threshold", mir_pipeline::kMirPolicyPartialBarTopKRationalMinExactToMax},
+        {"topk_candidate", std::strcmp(reason, "partial_bar_topk_source") == 0 ? 1.0 : 0.0},
+        {"topk_relation_error",
+         std::strcmp(reason, "partial_bar_topk_source") == 0 ? familyRatio : 0.0},
+        {"topk_top5_hits", static_cast<double>(top5Hits)},
+        {"topk_min_top5_hits_threshold",
+         static_cast<double>(mir_pipeline::kMirPolicyPartialBarTopKMinTop5Hits)},
+        {"topk_segment_threshold", mir_pipeline::kMirPolicyPartialBarTopKMinSegmentSupport},
+        {"topk_center_path_center_threshold", mir_pipeline::kMirPolicyPartialBarTopKCenterMaxCenterZ},
+        {"topk_center_path_exact_score_threshold", mir_pipeline::kMirPolicyPartialBarTopKCenterMinExactScore},
+        {"topk_center_path_score_ratio_threshold", mir_pipeline::kMirPolicyPartialBarTopKCenterMinScoreRatio},
+        {"topk_center_path_exact_to_max_threshold", mir_pipeline::kMirPolicyPartialBarTopKCenterMinExactToMax},
+        {"topk_rational_gate", (std::strcmp(reason, "partial_bar_topk_source") == 0 &&
+          policy.route_matched && !policy.generic_route &&
+          policy.prior_center_bpm > 0.0 && policy.prior_spread_bpm > 0.0 &&
+          totalSegments > 0 &&
+          top5Hits >= mir_pipeline::kMirPolicyPartialBarTopKMinTop5Hits &&
+          segmentSupport >= mir_pipeline::kMirPolicyPartialBarTopKMinSegmentSupport &&
+          (std::strcmp(reason, "partial_bar_topk_source") == 0 ? familyRatio : 0.0) <= mir_pipeline::kMirPolicyPartialBarTopKRelationTolerance &&
+          centerZ <= mir_pipeline::kMirPolicyPartialBarTopKRationalMaxCenterZ &&
+          localScore >= mir_pipeline::kMirPolicyPartialBarTopKRationalMinExactScore &&
+          support >= mir_pipeline::kMirPolicyPartialBarTopKRationalMinScoreRatio &&
+          familyScoreRatio >= mir_pipeline::kMirPolicyPartialBarTopKRationalMinExactToMax)
+              ? 1.0 : 0.0},
+        {"topk_center_gate", (std::strcmp(reason, "partial_bar_topk_source") == 0 &&
+          policy.route_matched && !policy.generic_route &&
+          policy.prior_center_bpm > 0.0 && policy.prior_spread_bpm > 0.0 &&
+          totalSegments > 0 &&
+          top5Hits >= mir_pipeline::kMirPolicyPartialBarTopKMinTop5Hits &&
+          segmentSupport >= mir_pipeline::kMirPolicyPartialBarTopKMinSegmentSupport &&
+          centerZ <= mir_pipeline::kMirPolicyPartialBarTopKCenterMaxCenterZ &&
+          localScore >= mir_pipeline::kMirPolicyPartialBarTopKCenterMinExactScore &&
+          support >= mir_pipeline::kMirPolicyPartialBarTopKCenterMinScoreRatio &&
+          familyScoreRatio >= mir_pipeline::kMirPolicyPartialBarTopKCenterMinExactToMax)
+              ? 1.0 : 0.0},
+        {"topk_gate", (std::strcmp(reason, "partial_bar_topk_source") == 0 &&
+          ((policy.route_matched && !policy.generic_route &&
+            policy.prior_center_bpm > 0.0 && policy.prior_spread_bpm > 0.0 &&
+            totalSegments > 0 &&
+            top5Hits >= mir_pipeline::kMirPolicyPartialBarTopKMinTop5Hits &&
+            segmentSupport >= mir_pipeline::kMirPolicyPartialBarTopKMinSegmentSupport &&
+            familyRatio <= mir_pipeline::kMirPolicyPartialBarTopKRelationTolerance &&
+            centerZ <= mir_pipeline::kMirPolicyPartialBarTopKRationalMaxCenterZ &&
+            localScore >= mir_pipeline::kMirPolicyPartialBarTopKRationalMinExactScore &&
+            support >= mir_pipeline::kMirPolicyPartialBarTopKRationalMinScoreRatio &&
+            familyScoreRatio >= mir_pipeline::kMirPolicyPartialBarTopKRationalMinExactToMax) ||
+           (policy.route_matched && !policy.generic_route &&
+            policy.prior_center_bpm > 0.0 && policy.prior_spread_bpm > 0.0 &&
+            totalSegments > 0 &&
+            top5Hits >= mir_pipeline::kMirPolicyPartialBarTopKMinTop5Hits &&
+            segmentSupport >= mir_pipeline::kMirPolicyPartialBarTopKMinSegmentSupport &&
+            centerZ <= mir_pipeline::kMirPolicyPartialBarTopKCenterMaxCenterZ &&
+            localScore >= mir_pipeline::kMirPolicyPartialBarTopKCenterMinExactScore &&
+            support >= mir_pipeline::kMirPolicyPartialBarTopKCenterMinScoreRatio &&
+            familyScoreRatio >= mir_pipeline::kMirPolicyPartialBarTopKCenterMinExactToMax)))
+              ? 1.0 : 0.0},
         {"exact_half_current_threshold", mir_pipeline::kMirPolicyPartialBarExactHalfMinCurrentBpm},
         {"exact_half_runner_threshold", mir_pipeline::kMirPolicyPartialBarExactHalfMaxRunnerRatio},
         {"exact_half_score_threshold", mir_pipeline::kMirPolicyPartialBarExactHalfMinLocalExactScore},
+        {"exact_half_relation_delta_threshold",
+         (std::max)(0.75, policy.current_bpm * 0.01)},
         {"family_gate", (policy.route_matched && !policy.generic_route &&
           policy.prior_center_bpm > 0.0 && policy.prior_spread_bpm > 0.0 &&
           segmentSupport > 0.0 &&
@@ -730,16 +790,6 @@ inline bool record(
           centerZ <= mir_pipeline::kMirPolicyPartialBarMaxCenterZ &&
           runnerRatio <= mir_pipeline::kMirPolicyPartialBarMaxRunnerRatio &&
           localScore >= mir_pipeline::kMirPolicyPartialBarMinLocalExactScore)
-              ? 1.0 : 0.0},
-        {"topk_gate", (policy.route_matched && !policy.generic_route &&
-          policy.prior_center_bpm > 0.0 && policy.prior_spread_bpm > 0.0 &&
-          segmentSupport >= mir_pipeline::kMirPolicyPartialBarTopKMinSegmentSupport &&
-          top5Support > 0.0 &&
-          familyRatio <= mir_pipeline::kMirPolicyPartialBarTopKRelationTolerance &&
-          centerZ <= mir_pipeline::kMirPolicyPartialBarTopKRationalMaxCenterZ &&
-          localScore >= mir_pipeline::kMirPolicyPartialBarTopKRationalMinExactScore &&
-          support >= mir_pipeline::kMirPolicyPartialBarTopKRationalMinScoreRatio &&
-          familyScoreRatio >= mir_pipeline::kMirPolicyPartialBarTopKRationalMinExactToMax)
               ? 1.0 : 0.0},
         {"exact_half_current_gate", policy.current_bpm >=
               mir_pipeline::kMirPolicyPartialBarExactHalfMinCurrentBpm ? 1.0 : 0.0},
@@ -770,6 +820,7 @@ inline bool record(
         static_cast<double>(partial->rank1_hits) / total,
         static_cast<double>(partial->rank1_hits) / total,
         static_cast<double>(partial->top5_hits) / total, segment,
+        partial->top5_hits, partial->total_segment_count,
         partial->runner_up_score_ratio, 0.0,
         partial->runner_up_score_ratio,
         partial->local_exact_score / (std::max)(partial->score_sum, 1e-12));
@@ -786,7 +837,11 @@ inline bool record(
     }();
     double relationError = 0.0;
     if (candidate.local_exact_bpm > 0.0 && candidate.fullboard_bpm > 0.0) {
-      const double ratio = candidate.local_exact_bpm / candidate.fullboard_bpm;
+      const double low = (std::min)(candidate.local_exact_bpm,
+                                    candidate.fullboard_bpm);
+      const double high = (std::max)(candidate.local_exact_bpm,
+                                     candidate.fullboard_bpm);
+      const double ratio = high / low;
       relationError = (std::min)({
           std::abs(ratio / (4.0 / 3.0) - 1.0),
           std::abs(ratio / 1.5 - 1.0), std::abs(ratio / 2.0 - 1.0)});
@@ -797,6 +852,7 @@ inline bool record(
         static_cast<double>(candidate.rank1_hits) / total,
         static_cast<double>(candidate.top5_hits) / total,
         static_cast<double>(candidate.segment_count) / total,
+        candidate.top5_hits, candidate.total_segment_count,
         candidate.score_ratio_to_top, candidate.fullboard_bpm,
         relationError,
         maximum > 0.0 ? candidate.local_exact_score / maximum : 0.0);

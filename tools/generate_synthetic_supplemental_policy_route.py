@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate a bounded, oracle-free decoded-audio Policy route batch.
+"""Generate one oracle-free decoded-audio Policy route stimulus.
 
 Each WAV is a real synthetic PCM stimulus for the original host path.  The
 manifest records generator inputs and hashes, but no reference BPM.  It is
@@ -19,154 +19,27 @@ import wave
 SAMPLE_RATE = 16000
 CLICK_SAMPLES = 120
 
-# The cases are a small deterministic search around observed native gate
-# failures: half-pulse candidates with stronger accents/longer segments, plus
-# targeted variants around the segmented candidate whose exact-score gain
-# passed but rank-1/runner gates did not. One three-to-one overlay probes an
-# existing non-half family path. Periods are signal inputs only; no BPM labels
-# or references are emitted.
+# One causal probe starts from the previously observed pair_base behavior:
+# two independent trains, now at signal periods near the calibrated route
+# center and the competing FullBoard pulse. Accents and amplitudes differ so
+# the trains remain distinguishable in the actual decoder. Periods are only
+# synthetic waveform construction inputs; no BPM labels or references exist.
 CASES = (
     {
-        "id": "pair_base",
+        "id": "pair_85_route_vs_fullboard",
         "duration_seconds": 20,
-        "low_period_samples": 16842,
+        "low_period_samples": 11294,
         "high_period_samples": 8421,
-        "low_amplitude": 2400,
-        "high_amplitude": 19000,
+        "low_amplitude": 7200,
+        "high_amplitude": 8200,
         "segments_seconds": [[0, 20]],
-        "low_accent_every": 0,
-        "low_accent_scale": 1.0,
-        "high_accent_every": 0,
-        "high_accent_scale": 1.0,
+        "low_accent_every": 4,
+        "low_accent_scale": 1.7,
+        "high_accent_every": 2,
+        "high_accent_scale": 1.2,
         "low_jitter_samples": 0,
-        "high_jitter_samples": 0,
-        "seed": 4100,
-        "overlay_period_samples": 0,
-        "overlay_amplitude": 0,
-    },
-    {
-        "id": "pair_accented",
-        "duration_seconds": 24,
-        "low_period_samples": 10667,
-        "high_period_samples": 5333,
-        "low_amplitude": 6500,
-        "high_amplitude": 18000,
-        "segments_seconds": [[0, 24]],
-        "low_accent_every": 4,
-        "low_accent_scale": 1.65,
-        "high_accent_every": 8,
-        "high_accent_scale": 1.2,
-        "low_jitter_samples": 240,
-        "high_jitter_samples": 120,
-        "seed": 4101,
-        "overlay_period_samples": 0,
-        "overlay_amplitude": 0,
-    },
-    {
-        "id": "pair_segmented",
-        "duration_seconds": 32,
-        "low_period_samples": 11429,
-        "high_period_samples": 5714,
-        "low_amplitude": 5600,
-        "high_amplitude": 19000,
-        "segments_seconds": [[0, 13], [16, 32]],
-        "low_accent_every": 3,
-        "low_accent_scale": 1.45,
-        "high_accent_every": 4,
-        "high_accent_scale": 1.15,
-        "low_jitter_samples": 160,
-        "high_jitter_samples": 80,
-        "seed": 4102,
-        "overlay_period_samples": 0,
-        "overlay_amplitude": 0,
-    },
-    {
-        "id": "triple_overlay",
-        "duration_seconds": 24,
-        "low_period_samples": 16000,
-        "high_period_samples": 5333,
-        "low_amplitude": 6500,
-        "high_amplitude": 17000,
-        "segments_seconds": [[0, 24]],
-        "low_accent_every": 4,
-        "low_accent_scale": 1.4,
-        "high_accent_every": 4,
-        "high_accent_scale": 1.2,
-        "low_jitter_samples": 120,
-        "high_jitter_samples": 60,
-        "seed": 4103,
-        "overlay_period_samples": 8000,
-        "overlay_amplitude": 1200,
-    },
-    {
-        "id": "pair_long_segmented",
-        "duration_seconds": 36,
-        "low_period_samples": 10667,
-        "high_period_samples": 5333,
-        "low_amplitude": 5200,
-        "high_amplitude": 18000,
-        "segments_seconds": [[0, 17], [19, 36]],
-        "low_accent_every": 2,
-        "low_accent_scale": 1.55,
-        "high_accent_every": 8,
-        "high_accent_scale": 1.1,
-        "low_jitter_samples": 320,
-        "high_jitter_samples": 160,
-        "seed": 4104,
-        "overlay_period_samples": 0,
-        "overlay_amplitude": 0,
-    },
-    {
-        "id": "pair_segmented_high_accent",
-        "duration_seconds": 32,
-        "low_period_samples": 11429,
-        "high_period_samples": 5714,
-        "low_amplitude": 3000,
-        "high_amplitude": 19000,
-        "segments_seconds": [[0, 13], [16, 32]],
-        "low_accent_every": 3,
-        "low_accent_scale": 1.2,
-        "high_accent_every": 2,
-        "high_accent_scale": 1.65,
-        "low_jitter_samples": 100,
         "high_jitter_samples": 40,
-        "seed": 4105,
-        "overlay_period_samples": 0,
-        "overlay_amplitude": 0,
-    },
-    {
-        "id": "pair_segmented_high_dominant",
-        "duration_seconds": 32,
-        "low_period_samples": 11429,
-        "high_period_samples": 5714,
-        "low_amplitude": 2200,
-        "high_amplitude": 24000,
-        "segments_seconds": [[0, 13], [16, 32]],
-        "low_accent_every": 4,
-        "low_accent_scale": 1.1,
-        "high_accent_every": 2,
-        "high_accent_scale": 1.8,
-        "low_jitter_samples": 80,
-        "high_jitter_samples": 20,
-        "seed": 4106,
-        "overlay_period_samples": 0,
-        "overlay_amplitude": 0,
-    },
-    {
-        "id": "pair_segmented_shifted_boundary",
-        "duration_seconds": 32,
-        "low_period_samples": 11429,
-        "high_period_samples": 5714,
-        "low_amplitude": 4000,
-        "high_amplitude": 22000,
-        "segments_seconds": [[0, 11], [14, 32]],
-        "low_accent_every": 3,
-        "low_accent_scale": 1.25,
-        "high_accent_every": 3,
-        "high_accent_scale": 1.5,
-        "low_jitter_samples": 80,
-        "high_jitter_samples": 30,
-        "seed": 4107,
+        "seed": 4110,
         "overlay_period_samples": 0,
         "overlay_amplitude": 0,
     },
@@ -253,7 +126,7 @@ def main() -> None:
     if any(output.iterdir()):
         parser.error("output directory must be empty (fail closed)")
     cases = [make_case(output, config) for config in CASES]
-    manifest = {"schema": "supplemental_policy_route_batch_v1",
+    manifest = {"schema": "supplemental_policy_route_probe_v1",
                 "selection_oracle": None,
                 "cases": cases}
     (output / "manifest.json").write_text(

@@ -51,6 +51,11 @@ def scenario(center=99., eligible=True):
         rows.append(evt("candidate_filter", cid, reason,
                         "included" if cid == best and eligible else "excluded",
                         bpm, 2. if eligible and i else 0.))
+        if reason == "low_continuous_branch_veto":
+            # The original host emits a second, cross-stage summary row for
+            # the same veto. It must not be mistaken for a second branch fate.
+            rows.append(evt("primary_veto_resolution", cid, reason,
+                            "excluded", bpm, 0., tie=None))
     rows.append(evt("primary_terminal", best or "c1", "terminal_lane_choice",
                     "selected", bpms[int(best[1:])-1] if best else 60.))
     return rows
@@ -75,6 +80,16 @@ class ContinuousClosureTests(unittest.TestCase):
     def test_absent_branch_is_not_fabricated(self):
         self.assertEqual(reconcile_native_low_continuous([])[
             "native_low_continuous_complete_invocations"], 0)
+
+    def test_cross_stage_veto_summary_is_not_counted_as_branch_closure(self):
+        rows = scenario()
+        summaries = [row for row in rows
+                     if row["stage"] == "primary_veto_resolution" and
+                     row["reason_code"] == "low_continuous_branch_veto"]
+        self.assertEqual(len(summaries), 1)
+        result = reconcile_native_low_continuous(rows)
+        self.assertEqual(result["native_low_continuous_branch_veto_sources"], 1)
+        self.assertEqual(result["native_low_continuous_complete_invocations"], 1)
 
     def test_adversarial_mutations_fail_closed(self):
         base = scenario()

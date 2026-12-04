@@ -52,8 +52,17 @@ SUPPLEMENTAL_DIAGNOSTIC_METRICS = METRICS | frozenset((
     "family_score_threshold", "rank1_threshold", "top5_threshold",
     "segment_threshold", "topk_relation_threshold", "topk_center_threshold",
     "topk_exact_score_threshold", "topk_score_ratio_threshold",
-    "topk_exact_to_max_threshold", "exact_half_current_threshold",
+    "topk_exact_to_max_threshold", "topk_candidate", "topk_relation_error",
+    "topk_top5_hits",
+    "topk_min_top5_hits_threshold", "topk_segment_threshold",
+    "topk_center_path_center_threshold",
+    "topk_center_path_exact_score_threshold",
+    "topk_center_path_score_ratio_threshold",
+    "topk_center_path_exact_to_max_threshold", "topk_rational_gate",
+    "topk_center_gate", "exact_half_current_threshold",
     "exact_half_runner_threshold", "exact_half_score_threshold",
+    "family_exact_coarse_delta_threshold",
+    "exact_half_relation_delta_threshold",
     "topk_gate", "exact_half_current_gate", "exact_half_delta",
     "exact_half_relation_gate", "exact_half_rank1_gate",
     "exact_half_top5_gate", "exact_half_segment_gate",
@@ -283,8 +292,7 @@ def validate(rows: list[dict], *, require_windows: bool = False,
              require_cross_stage_fate: bool = False,
              require_policy_stage_path: bool = False,
              require_policy_branch: bool = False,
-             require_ingress: bool = False,
-             skip_low_continuous_fates: bool = False) -> dict:
+             require_ingress: bool = False) -> dict:
     # Library callers may test legacy minimal traces. The real host CLI
     # always requires both actual windows and actual native MIR segments.
     if require_segments and not require_windows:
@@ -412,11 +420,108 @@ def validate(rows: list[dict], *, require_windows: bool = False,
                     not 0 <= m["segment_support"] <= 1 or
                     any(m[k] not in (0, 1) for k in (
                         "route_matched", "generic_route", "family_gate",
+                        "topk_candidate", "topk_rational_gate",
+                        "topk_center_gate",
                         "topk_gate", "exact_half_current_gate",
                         "exact_half_relation_gate", "exact_half_rank1_gate",
                         "exact_half_top5_gate", "exact_half_segment_gate",
                         "exact_half_runner_gate", "exact_half_score_gate"))):
                 raise TraceError("invalid measured supplemental gate telemetry")
+            if (m["topk_gate"] != max(m["topk_rational_gate"],
+                                      m["topk_center_gate"]) or
+                    (not m["topk_candidate"] and
+                     any(m[k] for k in ("topk_gate", "topk_rational_gate",
+                                        "topk_center_gate"))) or
+                    m["topk_candidate"] != int(
+                        item["reason_code"] == "partial_bar_topk_source") or
+                    m["topk_top5_hits"] < 0 or
+                    m["topk_top5_hits"] != int(m["topk_top5_hits"]) or
+                    m["topk_min_top5_hits_threshold"] < 1 or
+                    m["family_exact_coarse_delta_threshold"] <= 0 or
+                    m["exact_half_relation_delta_threshold"] <= 0 or
+                    m["bpm"] <= 0):
+                raise TraceError("inconsistent supplemental route-specific gate telemetry")
+            if m["topk_candidate"]:
+                fullboard_bpm = m["fullboard_bpm"]
+                if fullboard_bpm <= 0:
+                    raise TraceError("TopK diagnostic lacks the compared FullBoard source")
+                ratio = max(m["bpm"], fullboard_bpm) / min(m["bpm"], fullboard_bpm)
+                expected_relation_error = min(
+                    abs(ratio / relation - 1.0)
+                    for relation in (4.0 / 3.0, 1.5, 2.0))
+                if abs(m["topk_relation_error"] - expected_relation_error) > 1e-9:
+                    raise TraceError("TopK relation telemetry differs from native FullBoard comparison")
+            elif m["topk_relation_error"] != 0:
+                raise TraceError("non-TopK source contains a TopK relation value")
+            route_ok = (m["route_matched"] == 1 and
+                        m["generic_route"] == 0 and
+                        m["prior_center_bpm"] > 0 and
+                        m["prior_spread_bpm"] > 0)
+            expected_family = int(
+                route_ok and m["segment_support"] > 0 and
+                m["exact_coarse_delta"] <=
+                m["family_exact_coarse_delta_threshold"] and
+                m["rank1_support"] >= m["rank1_threshold"] and
+                m["top5_support"] >= m["top5_threshold"] and
+                m["segment_support"] >= m["segment_threshold"] and
+                m["center_z"] <= m["family_center_z_threshold"] and
+                m["runner_up_ratio"] <= m["family_runner_threshold"] and
+                m["score"] >= m["family_score_threshold"])
+            expected_half = int(
+                m["current_bpm"] >= m["exact_half_current_threshold"] and
+                m["exact_coarse_delta"] <=
+                m["family_exact_coarse_delta_threshold"] and
+                m["exact_half_delta"] <=
+                m["exact_half_relation_delta_threshold"] and
+                m["rank1_support"] >= m["rank1_threshold"] and
+                m["top5_support"] >= m["top5_threshold"] and
+                m["segment_support"] >= m["segment_threshold"] and
+                m["runner_up_ratio"] <= m["exact_half_runner_threshold"] and
+                m["score"] >= m["exact_half_score_threshold"])
+            topk_common = (m["topk_candidate"] == 1 and route_ok and
+                           m["topk_top5_hits"] >=
+                           m["topk_min_top5_hits_threshold"] and
+                           m["segment_support"] >=
+                           m["topk_segment_threshold"])
+            expected_topk_rational = int(
+                topk_common and
+                m["topk_relation_error"] <= m["topk_relation_threshold"] and
+                m["center_z"] <= m["topk_center_threshold"] and
+                m["score"] >= m["topk_exact_score_threshold"] and
+                m["support"] >= m["topk_score_ratio_threshold"] and
+                m["family_score_ratio"] >=
+                m["topk_exact_to_max_threshold"])
+            expected_topk_center = int(
+                topk_common and
+                m["center_z"] <=
+                m["topk_center_path_center_threshold"] and
+                m["score"] >=
+                m["topk_center_path_exact_score_threshold"] and
+                m["support"] >=
+                m["topk_center_path_score_ratio_threshold"] and
+                m["family_score_ratio"] >=
+                m["topk_center_path_exact_to_max_threshold"])
+            if (m["family_gate"] != expected_family or
+                    m["exact_half_current_gate"] != int(
+                        m["current_bpm"] >=
+                        m["exact_half_current_threshold"]) or
+                    m["exact_half_relation_gate"] != int(
+                        m["exact_half_delta"] <=
+                        m["exact_half_relation_delta_threshold"]) or
+                    m["exact_half_rank1_gate"] != int(
+                        m["rank1_support"] >= m["rank1_threshold"]) or
+                    m["exact_half_top5_gate"] != int(
+                        m["top5_support"] >= m["top5_threshold"]) or
+                    m["exact_half_segment_gate"] != int(
+                        m["segment_support"] >= m["segment_threshold"]) or
+                    m["exact_half_runner_gate"] != int(
+                        m["runner_up_ratio"] <=
+                        m["exact_half_runner_threshold"]) or
+                    m["exact_half_score_gate"] != int(
+                        m["score"] >= m["exact_half_score_threshold"]) or
+                    m["topk_rational_gate"] != expected_topk_rational or
+                    m["topk_center_gate"] != expected_topk_center):
+                raise TraceError("supplemental gate flags do not match measured values and native thresholds")
         if low_episode and (item["metrics"]["low_pool_epoch"] !=
                             int(item["metrics"]["low_pool_epoch"]) or
                             not 1 <= item["metrics"]["low_pool_epoch"] <= 128):
@@ -1605,18 +1710,11 @@ def validate(rows: list[dict], *, require_windows: bool = False,
         except LowUpperFateError as exc:
             raise TraceError("incomplete or contradictory native low upper fate: " +
                              str(exc)) from exc
-        if skip_low_continuous_fates:
-            # Supplemental route search is not a low-continuous rescue case.
-            # Keep its source, writer, RAW, rail, cross-stage and no-write
-            # audits, while the dedicated low-continuous original-host cases
-            # continue to require this complete fate automaton.
-            continuous_fates = {}
-        else:
-            try:
-                continuous_fates = reconcile_native_low_continuous(rows)
-            except LowContinuousFateError as exc:
-                raise TraceError("incomplete or contradictory native low continuous fate: " +
-                                 str(exc)) from exc
+        try:
+            continuous_fates = reconcile_native_low_continuous(rows)
+        except LowContinuousFateError as exc:
+            raise TraceError("incomplete or contradictory native low continuous fate: " +
+                             str(exc)) from exc
     else:
         rail_fates = {}
         low_upper_fates = {}
@@ -1819,7 +1917,6 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--trace", required=True, type=Path)
     parser.add_argument("--require-windows", action="store_true")
-    parser.add_argument("--skip-low-continuous-fates", action="store_true")
     a = parser.parse_args()
     rows = load(a.trace)
     result = validate(rows, require_windows=a.require_windows,
@@ -1831,16 +1928,8 @@ def main() -> None:
                       require_cross_stage_fate=a.require_windows,
                       require_policy_stage_path=a.require_windows,
                       require_policy_branch=a.require_windows,
-                      require_ingress=a.require_windows,
-                      skip_low_continuous_fates=a.skip_low_continuous_fates)
+                      require_ingress=a.require_windows)
     print("SMART_TEMPO_CI_PIPELINE_TRACE_SCHEMA=PASS")
-    if a.skip_low_continuous_fates:
-        low_reasons = {"low_continuous_allowed", "low_continuous_provisional_exclusion",
-                       "low_continuous_branch_veto", "low_continuous_branch_ranked_out",
-                       "low_continuous_branch_winner", "low_continuous_rank_scored",
-                       "low_continuous_compare_won", "low_continuous_compare_lost"}
-        print("SMART_TEMPO_TRACE_LOW_CONTINUOUS_FATE_ROWS_SKIPPED=" + str(
-            sum(row["reason_code"] in low_reasons for row in rows)))
     for row in rows:
         if row["stage"] == "supplemental_diagnostic":
             print("SMART_TEMPO_TRACE_SUPPLEMENTAL_DIAGNOSTIC=" + json.dumps({

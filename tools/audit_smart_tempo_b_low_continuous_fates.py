@@ -22,8 +22,18 @@ def reconcile_native_low_continuous(rows: list[dict]) -> dict[str, int]:
     sources = [r for r in rows if r["stage"] == "candidate_transform"]
     ids = [r["candidate_id"] for r in sources]
     bpms = {r["candidate_id"]: r["metrics"]["bpm"] for r in sources}
+    # A branch veto is also summarized later as a primary_veto_resolution.
+    # That second row is a separate cross-stage witness, not another event in
+    # the selector's gate/rank/compare/closure chronology. Keep this automaton
+    # tied to the exact native stages that execute the low-continuous branch.
+    expected_stages = {
+        **{reason: "candidate_filter" for reason in GATE | CLOSURE},
+        RANK: "primary_rank",
+        **{reason: "primary_compare" for reason in COMPARE},
+    }
     interesting = [(i, r) for i, r in enumerate(rows)
-                   if r["reason_code"] in GATE | CLOSURE | COMPARE | {RANK}]
+                   if r["reason_code"] in expected_stages and
+                   r["stage"] == expected_stages[r["reason_code"]]]
     if not interesting:
         return result
     if not ids:

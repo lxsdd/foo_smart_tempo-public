@@ -438,13 +438,7 @@ def mutations(rows: list[dict]) -> list[tuple[str, list[dict]]]:
 
 def audit(rows: list[dict], *, native_comparator: bool,
           native_policy_rail: bool = False,
-          require_seek: bool = False,
-          skip_low_continuous_fates: bool = False) -> tuple[int, int]:
-    if skip_low_continuous_fates and not any(
-            row.get("stage") in ("supplemental_candidate",
-                                 "supplemental_diagnostic")
-            for row in rows):
-        raise TraceError("low-continuous skip requires supplemental route evidence")
+          require_seek: bool = False) -> tuple[int, int]:
     native_policy_branch = any(row["stage"] == "policy_branch" for row in rows)
     validate(rows, require_windows=True, require_segments=True,
              require_seek=require_seek,
@@ -453,8 +447,7 @@ def audit(rows: list[dict], *, native_comparator: bool,
              require_writer_resolution=native_policy_rail,
              require_cross_stage_fate=native_policy_rail,
              require_policy_stage_path=native_policy_rail,
-             require_policy_branch=native_policy_branch,
-             skip_low_continuous_fates=skip_low_continuous_fates)
+             require_policy_branch=native_policy_branch)
     reconcile(rows)
     mutated = mutations(rows)
     for name, altered in mutated:
@@ -466,8 +459,7 @@ def audit(rows: list[dict], *, native_comparator: bool,
              require_writer_resolution=native_policy_rail,
                      require_cross_stage_fate=native_policy_rail,
                      require_policy_stage_path=native_policy_rail,
-                     require_policy_branch=native_policy_branch,
-                     skip_low_continuous_fates=skip_low_continuous_fates)
+                     require_policy_branch=native_policy_branch)
             reconcile(altered)
         except TraceError:
             continue
@@ -479,23 +471,14 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--trace", type=Path, required=True)
     p.add_argument("--require-windows", action="store_true")
-    p.add_argument("--skip-low-continuous-fates", action="store_true")
     args = p.parse_args()
     if not args.require_windows:
         raise TraceError("native adversarial audit requires original-host mode")
     rows = load(args.trace)
     rejected, extra = audit(rows, native_comparator=True,
-                            native_policy_rail=True, require_seek=True,
-                            skip_low_continuous_fates=args.skip_low_continuous_fates)
+                            native_policy_rail=True, require_seek=True)
     print("SMART_TEMPO_NATIVE_MUTATION_GATE=PASS")
-    low_reasons = {"low_continuous_allowed", "low_continuous_provisional_exclusion",
-                   "low_continuous_branch_veto", "low_continuous_branch_ranked_out",
-                   "low_continuous_branch_winner", "low_continuous_rank_scored",
-                   "low_continuous_compare_won", "low_continuous_compare_lost"}
-    skipped = (sum(row["reason_code"] in low_reasons for row in rows)
-               if args.skip_low_continuous_fates else 0)
-    print("SMART_TEMPO_NATIVE_MUTATION_LOW_CONTINUOUS_FATE_ROWS_SKIPPED=" +
-          str(skipped))
+    print("SMART_TEMPO_NATIVE_MUTATION_LOW_CONTINUOUS_FATE_ROWS_SKIPPED=0")
     print(f"SMART_TEMPO_NATIVE_MUTATIONS_REJECTED={rejected}")
     print(f"SMART_TEMPO_NATIVE_MUTATIONS_ADDITIONAL={extra}")
 

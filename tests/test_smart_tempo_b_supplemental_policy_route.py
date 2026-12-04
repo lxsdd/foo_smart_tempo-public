@@ -32,32 +32,29 @@ class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
             for row in manifest["cases"]]
         return payloads, manifest
 
-    def test_bounded_decoded_route_batch_is_deterministic_and_unlabeled(self):
+    def test_single_causal_decoded_route_probe_is_deterministic_and_unlabeled(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             first, manifest1 = self.generate(root / "first")
             second, manifest2 = self.generate(root / "second")
         self.assertEqual(first, second)
         self.assertEqual(manifest1, manifest2)
-        self.assertEqual(manifest1["schema"], "supplemental_policy_route_batch_v1")
+        self.assertEqual(manifest1["schema"], "supplemental_policy_route_probe_v1")
         self.assertIsNone(manifest1["selection_oracle"])
         rows = manifest1["cases"]
         self.assertEqual([row["id"] for row in rows], [
-            "pair_base", "pair_accented", "pair_segmented",
-            "triple_overlay", "pair_long_segmented",
-            "pair_segmented_high_accent", "pair_segmented_high_dominant",
-            "pair_segmented_shifted_boundary"])
-        self.assertEqual(len({row["seed"] for row in rows}), len(rows))
-        targeted = rows[-3:]
-        self.assertEqual({row["low_period_samples"] for row in targeted}, {11429})
-        self.assertEqual({row["high_period_samples"] for row in targeted}, {5714})
-        self.assertGreater(len({row["high_accent_scale"] for row in targeted}), 1)
-        self.assertGreater(len({tuple(map(tuple, row["segments_seconds"]))
-                                for row in targeted}), 1)
-        self.assertGreater(len({row["duration_seconds"] for row in rows}), 1)
-        self.assertGreater(len({row["low_period_samples"] for row in rows}), 1)
-        self.assertTrue(any(row["overlay_sample_positions"] for row in rows))
-        self.assertTrue(any(row["low_accent_every"] for row in rows))
+            "pair_85_route_vs_fullboard"])
+        row = rows[0]
+        self.assertEqual(row["seed"], 4110)
+        self.assertEqual(row["low_period_samples"], 11294)
+        self.assertEqual(row["high_period_samples"], 8421)
+        self.assertNotEqual(row["low_amplitude"], row["high_amplitude"])
+        self.assertNotEqual(row["low_accent_scale"], row["high_accent_scale"])
+        self.assertNotEqual(row["low_accent_every"], row["high_accent_every"])
+        self.assertEqual(row["segments_seconds"], [[0, 20]])
+        self.assertFalse(row["overlay_sample_positions"])
+        self.assertGreater(len(row["low_family_sample_positions"]), 1)
+        self.assertGreater(len(row["high_family_sample_positions"]), 1)
         for row, payload in zip(rows, first, strict=True):
             self.assertIsNone(row["reference_bpm"])
             self.assertEqual(row["style"],
@@ -96,13 +93,16 @@ class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
                 "supplementalManifest.cases",
                 "$case.wav_sha256",
                 "-RequireDecodedPolicySourceIdentity",
+                "-RequireSupplementalPolicyReadmission",
                 "-RequireNoSupplementalPolicyReadmission",
-                "--skip-low-continuous-fates",
-                "$mutationArgs+=('--skip-low-continuous-fates')",
+                "INDEXED_SUPPLEMENTAL_FINAL_WITNESS",
+                "comparison_gain -le 0",
+                "pointer_native_supplemental_consistent",
+                "mir_writer_override",
+                "Decoded supplemental readmission lacks route, measured gain, or same-source terminal identity",
                 "audit_smart_tempo_native_mutations.py @mutationArgs",
-                "$fateArgs+=('--skip-low-continuous-fates')",
                 "audit_smart_tempo_b_candidate_fates.py @fateArgs",
-                "SYNTHETIC_supplemental_policy_*",
+                "('SYNTHETIC_supplemental_policy_'+$case.id)",
                 "'REM GENRE \"Chill\"'",
                 "'REM GENRE \"Acapella\"'",
                 "SUPPLEMENTAL_SELECTED_SOURCES",
@@ -110,6 +110,8 @@ class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
                 "INDEXED_NATIVE_FINAL_WITNESS",
                 "'mir_primary'"):
             self.assertIn(token, host)
+        self.assertIn("supplementalManifest.cases.Count -ne 1", host)
+        self.assertIn("supplemental_policy_unmatched' -RequireDecodedPolicySourceIdentity -RequireNoSupplementalPolicyReadmission", host)
         self.assertIn("supplemental_policy_pair.wav", allowlist)
         self.assertIn("supplemental_policy_chill.cue", allowlist)
         self.assertIn("supplemental_policy_unmatched.cue", allowlist)
@@ -117,9 +119,13 @@ class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
         self.assertIn("actualSupplementalObject", trace)
         self.assertIn("applied_writer_source = selected_policy_pointer", trace)
         auditor = (ROOT / "tools" / "audit_smart_tempo_ci_pipeline_trace.py").read_text()
-        self.assertIn("--skip-low-continuous-fates", auditor)
+        candidate_auditor = (ROOT / "tools" / "audit_smart_tempo_b_candidate_fates.py").read_text()
+        mutation_auditor = (ROOT / "tools" / "audit_smart_tempo_native_mutations.py").read_text()
+        for text in (host, auditor, candidate_auditor, mutation_auditor):
+            self.assertNotIn("skip-low-continuous-fates", text)
+            self.assertNotIn("skip_low_continuous_fates", text)
 
-    def test_mutation_audit_skip_is_scoped_and_propagated_to_both_passes(self):
+    def test_mutation_audit_keeps_strict_low_continuous_validation_on_both_passes(self):
         rows = [{"stage": "supplemental_diagnostic", "reason_code": "none"}]
         expected_rejection = native_mutations.TraceError("mutated evidence rejected")
         with (mock.patch.object(native_mutations, "validate",
@@ -127,10 +133,9 @@ class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
               mock.patch.object(native_mutations, "reconcile"),
               mock.patch.object(native_mutations, "mutations",
                                 return_value=[("fixture", rows)])):
-            native_mutations.audit(rows, native_comparator=True,
-                                   skip_low_continuous_fates=True)
+            native_mutations.audit(rows, native_comparator=True)
         self.assertEqual(validate.call_count, 2)
-        self.assertTrue(all(call.kwargs["skip_low_continuous_fates"]
+        self.assertTrue(all("skip_low_continuous_fates" not in call.kwargs
                             for call in validate.call_args_list))
 
         with (mock.patch.object(native_mutations, "validate",
@@ -140,35 +145,23 @@ class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
                                 return_value=[("fixture", rows)])):
             native_mutations.audit(rows, native_comparator=True)
         self.assertEqual(validate.call_count, 2)
-        self.assertTrue(all(not call.kwargs["skip_low_continuous_fates"]
+        self.assertTrue(all("skip_low_continuous_fates" not in call.kwargs
                             for call in validate.call_args_list))
 
-    def test_mutation_audit_cannot_skip_low_continuous_without_supplemental_route(self):
-        with self.assertRaisesRegex(native_mutations.TraceError,
-                                    "skip requires supplemental route evidence"):
-            native_mutations.audit([{"stage": "primary_rank"}],
-                                   native_comparator=True,
-                                   skip_low_continuous_fates=True)
-
-    def test_candidate_fate_skip_is_scoped_and_keeps_source_id_reconciliation(self):
+    def test_candidate_fate_audit_keeps_strict_low_continuous_validation(self):
         rows = [{"stage": "supplemental_diagnostic"}]
         expected = candidate_fates.TraceError("native validation completed")
         with mock.patch.object(candidate_fates, "validate",
                                 side_effect=[None, expected]) as validate, \
              mock.patch.object(candidate_fates, "reconcile", return_value={"ok": 1}):
-            self.assertEqual(candidate_fates.audit(
-                rows, skip_low_continuous_fates=True), {"ok": 1})
+            self.assertEqual(candidate_fates.audit(rows), {"ok": 1})
         self.assertEqual(validate.call_count, 1)
-        self.assertTrue(validate.call_args.kwargs["skip_low_continuous_fates"])
+        self.assertNotIn("skip_low_continuous_fates", validate.call_args.kwargs)
 
         with mock.patch.object(candidate_fates, "validate") as validate, \
              mock.patch.object(candidate_fates, "reconcile", return_value={"ok": 1}):
             candidate_fates.audit(rows)
-        self.assertFalse(validate.call_args.kwargs["skip_low_continuous_fates"])
-        with self.assertRaisesRegex(candidate_fates.TraceError,
-                                    "skip requires supplemental route evidence"):
-            candidate_fates.audit([{"stage": "primary_rank"}],
-                                  skip_low_continuous_fates=True)
+        self.assertNotIn("skip_low_continuous_fates", validate.call_args.kwargs)
 
 
 if __name__ == "__main__":

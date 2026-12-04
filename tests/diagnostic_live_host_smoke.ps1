@@ -98,7 +98,8 @@ $script:pilotTraceKeys=@('NATIVE_SOURCE_INVENTORY_VERIFIED','RAW','COLLAPSED','W
   'FINAL_ACCEPT','PROCESS_CPU_SECONDS','PROCESS_PEAK_RSS_BYTES','PRIMARY_VETO_REASON_UNKNOWN',
   'WRITER_RESOLUTION_NATIVE','WRITER_SOURCE_INDEXED','WRITER_SOURCE_UNINDEXED',
   'WRITER_POLICY_APPLIED','WRITER_REASON',
-  'INDEXED_NATIVE_FINAL_WITNESS','UNINDEXED_SUPPLEMENTAL_FINAL_WITNESS',
+  'INDEXED_NATIVE_FINAL_WITNESS','INDEXED_SUPPLEMENTAL_FINAL_WITNESS',
+  'UNINDEXED_SUPPLEMENTAL_FINAL_WITNESS',
   'SUPPLEMENTAL_SELECTED_SOURCES','POLICY_SUPPLEMENTAL_POINTER_IDENTITY_COMPLETE',
   'NEGATIVE_NO_CANDIDATE_TRACE','SELECTOR_LOW_BESTBY_EPISODES',
   'SELECTOR_COMPARE_LOW_WINS','SELECTOR_COMPARE_LOW_LOSSES')
@@ -136,9 +137,10 @@ $script:pilotScoreKeys=@('EVALUATED','REFERENCE_RHYTHMIC','ACCEPTED_RHYTHMIC',
   'HELD_RHYTHMIC','ACCEPTED_WITHIN_0_05_BPM','ACCEPTED_WITHIN_0_20_BPM',
   'ACCEPTED_OUTSIDE_0_20_BPM','NEGATIVE_TOTAL','NEGATIVE_FALSEACCEPTS',
   'HALF_DOUBLE_ALIAS','CORRECT_ABSTENTION')
-function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]$files,[int]$minimum,[string]$label,[switch]$RequireLowPulseCoverage,[switch]$RequireNoLowContinuousCoverage,[switch]$RequireLowUpperPreemptsContinuousCoverage,[switch]$RequireLowContinuousUnreachedCoverage,[switch]$RequireLowContinuousJitteredUnreachedCoverage,[switch]$RequireDecodedPolicySourceIdentity,[switch]$RequireNoSupplementalPolicyReadmission,[switch]$RequireRawSelectorCoverage,[switch]$RequireNoRawSelectorCoverage,[switch]$RequireRawReadmission) {
-  if ($RequireDecodedPolicySourceIdentity -and $RequireNoSupplementalPolicyReadmission) {
-    throw 'Decoded Policy source identity and unmatched supplemental negative gates are mutually exclusive'
+function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]$files,[int]$minimum,[string]$label,[switch]$RequireLowPulseCoverage,[switch]$RequireNoLowContinuousCoverage,[switch]$RequireLowUpperPreemptsContinuousCoverage,[switch]$RequireLowContinuousUnreachedCoverage,[switch]$RequireLowContinuousJitteredUnreachedCoverage,[switch]$RequireDecodedPolicySourceIdentity,[switch]$RequireSupplementalPolicyReadmission,[switch]$RequireNoSupplementalPolicyReadmission,[switch]$RequireRawSelectorCoverage,[switch]$RequireNoRawSelectorCoverage,[switch]$RequireRawReadmission) {
+  if ($RequireSupplementalPolicyReadmission -and
+      ($RequireDecodedPolicySourceIdentity -or $RequireNoSupplementalPolicyReadmission)) {
+    throw 'Positive supplemental readmission cannot be combined with a negative gate'
   }
   if ($RequireRawReadmission -and (-not $RequireRawSelectorCoverage -or $RequireNoRawSelectorCoverage)) {
     throw 'RAW readmission requires the native RAW coverage gate'
@@ -341,12 +343,6 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
         throw "Missing native B-pilot lineage for $label"
       }
       $traceAuditArgs=@('--trace',$trace,'--require-windows')
-      if ($label -like 'SYNTHETIC_supplemental_policy_*') {
-        # This bounded route-search cohort audits supplemental source/policy
-        # decisions, not low-continuous rescue closure. Dedicated original
-        # low-continuous cases above still run the strict fate automaton.
-        $traceAuditArgs+=('--skip-low-continuous-fates')
-      }
       $traceOutput=@(python ./tools/audit_smart_tempo_ci_pipeline_trace.py @traceAuditArgs 2>&1)
       if ($LASTEXITCODE -ne 0) { throw ('Real foobar native BPM lineage contract failed: '+($traceOutput -join '; ')) }
       if (-not ($traceOutput -contains 'SMART_TEMPO_TRACE_WRITER_RESOLUTION_NATIVE=1')) {
@@ -400,11 +396,6 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
       # on a fabricated unit-test event list. It must reject corrupted
       # source IDs, decoder windows, policy/witness and write-guard evidence.
       $mutationArgs=@('--trace',$trace,'--require-windows')
-      if ($label -like 'SYNTHETIC_supplemental_policy_*') {
-        # Match the route-only scope used by the main trace auditor. The
-        # dedicated low-continuous host fixtures above remain strict.
-        $mutationArgs+=('--skip-low-continuous-fates')
-      }
       $mutationOutput=@(python ./tools/audit_smart_tempo_native_mutations.py @mutationArgs 2>&1)
       $mutationMarker=@($mutationOutput | Where-Object {
         $_ -ceq 'SMART_TEMPO_NATIVE_MUTATION_GATE=PASS'
@@ -505,12 +496,14 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
         throw 'Applied writer identity conservation failed'
       }
       if ($RequireDecodedPolicySourceIdentity -or
+          $RequireSupplementalPolicyReadmission -or
           $RequireNoSupplementalPolicyReadmission) {
         foreach ($key in @('SUPPLEMENTAL_SELECTED_SOURCES',
                            'POLICY_SUPPLEMENTAL_POINTER_IDENTITY_COMPLETE',
                            'WRITER_SOURCE_INDEXED','WRITER_SOURCE_UNINDEXED',
                            'WRITER_POLICY_APPLIED','WRITER_REASON',
                            'INDEXED_NATIVE_FINAL_WITNESS',
+                           'INDEXED_SUPPLEMENTAL_FINAL_WITNESS',
                            'UNINDEXED_SUPPLEMENTAL_FINAL_WITNESS')) {
           if (-not $traceEvidence.ContainsKey($key)) {
             throw "Missing native supplemental source evidence: $key"
@@ -524,17 +517,70 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
               $traceEvidence['WRITER_POLICY_APPLIED'] -ne 0 -or
               $traceEvidence['WRITER_REASON'] -cne 'mir_primary' -or
               $traceEvidence['INDEXED_NATIVE_FINAL_WITNESS'] -ne 1 -or
+              $traceEvidence['INDEXED_SUPPLEMENTAL_FINAL_WITNESS'] -ne 0 -or
               $traceEvidence['UNINDEXED_SUPPLEMENTAL_FINAL_WITNESS'] -ne 0) {
             throw 'Decoded original host did not preserve the indexed native primary source without inventing supplemental Policy provenance'
           }
           Write-Host ("SMART_TEMPO_NATIVE_POLICY_SOURCE_IDENTITY_{0}=PASS" -f $Architecture)
-        } else {
+        }
+        if ($RequireNoSupplementalPolicyReadmission) {
           if ($traceEvidence['SUPPLEMENTAL_SELECTED_SOURCES'] -ne 0 -or
               $traceEvidence['POLICY_SUPPLEMENTAL_POINTER_IDENTITY_COMPLETE'] -ne 0 -or
+              $traceEvidence['INDEXED_SUPPLEMENTAL_FINAL_WITNESS'] -ne 0 -or
               $traceEvidence['WRITER_REASON'] -ceq 'mir_writer_override') {
             throw 'Unmatched decoded route unexpectedly selected a supplemental Policy writer'
           }
           Write-Host ("SMART_TEMPO_NATIVE_SUPPLEMENTAL_POLICY_NEGATIVE_{0}=PASS" -f $Architecture)
+        }
+        if ($RequireSupplementalPolicyReadmission) {
+          if ($traceEvidence['SUPPLEMENTAL_SELECTED_SOURCES'] -ne 1 -or
+              $traceEvidence['POLICY_SUPPLEMENTAL_POINTER_IDENTITY_COMPLETE'] -ne 1 -or
+              $traceEvidence['WRITER_SOURCE_INDEXED'] -lt 1 -or
+              $traceEvidence['WRITER_SOURCE_UNINDEXED'] -ne 0 -or
+              $traceEvidence['WRITER_POLICY_APPLIED'] -ne 1 -or
+              $traceEvidence['WRITER_REASON'] -cne 'mir_writer_override' -or
+              $traceEvidence['INDEXED_NATIVE_FINAL_WITNESS'] -ne 1 -or
+              $traceEvidence['INDEXED_SUPPLEMENTAL_FINAL_WITNESS'] -ne 1 -or
+              $traceEvidence['UNINDEXED_SUPPLEMENTAL_FINAL_WITNESS'] -ne 0) {
+            throw 'Decoded host did not prove a selected supplemental source through the indexed terminal writer'
+          }
+          $nativeRows=@(Get-Content -LiteralPath $trace | ForEach-Object { $_ | ConvertFrom-Json })
+          $selected=@($nativeRows | Where-Object stage -CEQ 'supplemental_candidate')
+          if ($selected.Count -ne 1 -or $selected[0].candidate_id -notmatch '^c[0-9]+$' -or
+              $selected[0].parent_candidate_ids.Count -ne 1) {
+            throw 'Positive supplemental trace lacks one selected native candidate/source parent'
+          }
+          $sourceId=[string]$selected[0].candidate_id
+          $diagnosticId=[string]$selected[0].parent_candidate_ids[0]
+          $diagnostics=@($nativeRows | Where-Object {
+            $_.stage -CEQ 'supplemental_diagnostic' -and $_.candidate_id -CEQ $diagnosticId
+          })
+          $pointer=@($nativeRows | Where-Object stage -CEQ 'policy_pointer')
+          $terminal=@($nativeRows | Where-Object stage -CEQ 'policy_terminal')
+          $writer=@($nativeRows | Where-Object stage -CEQ 'writer_resolution')
+          $witness=@($nativeRows | Where-Object stage -CEQ 'measured_witness')
+          if ($diagnostics.Count -ne 1 -or
+              $diagnostics[0].reason_code -cnotin @('partial_bar_aggregate_source','partial_bar_topk_source') -or
+              $diagnostics[0].metrics.route_matched -ne 1 -or
+              $diagnostics[0].metrics.generic_route -ne 0 -or
+              $diagnostics[0].metrics.comparison_gain -le 0 -or
+              $pointer.Count -ne 1 -or
+              $pointer[0].reason_code -cne 'pointer_native_supplemental_consistent' -or
+              $pointer[0].parent_candidate_ids.Count -ne 1 -or
+              $pointer[0].parent_candidate_ids[0] -cne $sourceId -or
+              $terminal.Count -ne 1 -or $terminal[0].reason_code -cne 'writer_override' -or
+              $terminal[0].parent_candidate_ids.Count -ne 1 -or
+              $terminal[0].parent_candidate_ids[0] -cne $sourceId -or
+              $writer.Count -ne 1 -or $writer[0].reason_code -cne 'mir_writer_override' -or
+              $writer[0].parent_candidate_ids.Count -ne 1 -or
+              $writer[0].parent_candidate_ids[0] -cne $sourceId -or
+              $witness.Count -ne 1 -or
+              $witness[0].reason_code -cne 'indexed_native_witness' -or
+              $witness[0].parent_candidate_ids -cnotcontains $sourceId) {
+            throw 'Decoded supplemental readmission lacks route, measured gain, or same-source terminal identity'
+          }
+          Write-Host ("SMART_TEMPO_NATIVE_SUPPLEMENTAL_POLICY_POSITIVE_{0}_{1}=PASS;SOURCE={2};GAIN={3}" -f `
+            $Architecture,$label,$sourceId,$diagnostics[0].metrics.comparison_gain)
         }
       }
       Write-Host ("SMART_TEMPO_NATIVE_WRITER_RESOLUTION_{0}_{1}=PASS" -f $Architecture,$label)
@@ -542,11 +588,6 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
       # The per-source partition must reconcile with the native inventory.
       # This does NOT claim first-decisive-veto completeness.
       $fateArgs=@('--trace',$trace,'--require-windows')
-      if ($label -like 'SYNTHETIC_supplemental_policy_*') {
-        # Candidate-ID lineage remains audited; only the unrelated low-branch
-        # closure is omitted for these supplemental-route search cases.
-        $fateArgs+=('--skip-low-continuous-fates')
-      }
       $fateOutput=@(python ./tools/audit_smart_tempo_b_candidate_fates.py @fateArgs 2>&1)
       if ($LASTEXITCODE -ne 0 -or
           @($fateOutput | Where-Object { $_ -ceq 'SMART_TEMPO_B_FATES_LEDGER=PASS' }).Count -ne 1) {
@@ -938,18 +979,22 @@ try {
   ),[Text.Encoding]::ASCII)
   Run-Case $installer $root $continuousJitteredCue @($continuousJitteredWav,$continuousJitteredCue) 1 `
     'SYNTHETIC_low_continuous_jittered_unreached_chill' -RequireLowContinuousJitteredUnreachedCoverage
-  # Route-only decoded host stimulus: the unmatched CUE is a negative control
-  # over the baseline PCM. The matched CUE batch varies pulse relation,
-  # accents, segmented duration, jitter and overlay using actual decoded WAVs.
-  # Neither the manifest nor any reference BPM is passed to the selector.
+  # One causal decoded-host probe uses two independent pulse trains near the
+  # specific route center and the competing FullBoard pulse, with distinct
+  # accent/energy distributions. Reuse its exact PCM for matched and
+  # unmatched CUE outcomes. No reference BPM is passed to the selector.
   $supplementalRoot=Join-Path (Join-Path $root 'supplemental-policy-route') 'synthetic-oracle'
   python ./tools/generate_synthetic_supplemental_policy_route.py --output $supplementalRoot
   if ($LASTEXITCODE -ne 0) { throw 'Supplemental Policy synthetic WAV generation failed' }
   $supplementalManifestPath=Join-Path $supplementalRoot 'manifest.json'
   $supplementalManifest=Get-Content -LiteralPath $supplementalManifestPath -Raw | ConvertFrom-Json
-  if ($supplementalManifest.selection_oracle -ne $null -or
-      $supplementalManifest.cases.Count -ne 8) {
-    throw 'Supplemental Policy batch manifest is not the fixed oracle-free eight-case set'
+  if ($supplementalManifest.schema -cne 'supplemental_policy_route_probe_v1' -or
+      $supplementalManifest.selection_oracle -ne $null -or
+      $supplementalManifest.cases.Count -ne 1 -or
+      $supplementalManifest.cases[0].id -cne 'pair_85_route_vs_fullboard' -or
+      $supplementalManifest.cases[0].low_period_samples -ne 11294 -or
+      $supplementalManifest.cases[0].high_period_samples -ne 8421) {
+    throw 'Supplemental Policy manifest is not the single fixed oracle-free route probe'
   }
   $supplementalGeneratorHash=(Get-FileHash -LiteralPath './tools/generate_synthetic_supplemental_policy_route.py' -Algorithm SHA256).Hash.ToLowerInvariant()
   $supplementalManifestHash=(Get-FileHash -LiteralPath $supplementalManifestPath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -975,7 +1020,7 @@ try {
     Write-Host ("SUPPLEMENTAL_POLICY_NATIVE_CASE={0};SHA256={1};SEED={2}" -f `
       $case.id,$case.wav_sha256,$case.seed)
     Run-Case $installer $root $supplementalChillCue @($supplementalWav,$supplementalChillCue) 1 `
-      ('SYNTHETIC_supplemental_policy_'+$case.id) -RequireDecodedPolicySourceIdentity
+      ('SYNTHETIC_supplemental_policy_'+$case.id) -RequireSupplementalPolicyReadmission
     if ($case.id -eq 'pair_base') {
       $supplementalUnmatchedCue=Join-Path $caseRoot 'supplemental_policy_unmatched.cue'
       if (Test-Path -LiteralPath $supplementalUnmatchedCue) {
@@ -988,7 +1033,7 @@ try {
         '    INDEX 01 00:00:00'
       ),[Text.Encoding]::ASCII)
       Run-Case $installer $root $supplementalUnmatchedCue @($supplementalWav,$supplementalUnmatchedCue) 1 `
-        'SYNTHETIC_supplemental_policy_unmatched' -RequireNoSupplementalPolicyReadmission
+        'SYNTHETIC_supplemental_policy_unmatched' -RequireDecodedPolicySourceIdentity -RequireNoSupplementalPolicyReadmission
     }
   }
   # Coverage-only original WAV/CUE route, never a single-BPM accuracy case.
