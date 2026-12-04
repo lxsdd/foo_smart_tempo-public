@@ -686,6 +686,8 @@ inline bool record(
       double rank1Support, double top5Support, double segmentSupport,
       double runnerRatio, double fullboardBpm, double familyRatio,
       double familyScoreRatio) {
+    if (!finite_bpm(localBpm) || localBpm <= 0.0 ||
+        !std::isfinite(localScore) || !std::isfinite(support)) return;
     const auto id = out.create_id();
     const double centerZ = policy.prior_spread_bpm > 0.0
         ? std::abs(localBpm - policy.prior_center_bpm) /
@@ -758,7 +760,8 @@ inline bool record(
     out.push_supplemental_gate(reason, id, localBpm, localScore, support, {}, metrics);
     supplemental_diagnostics.emplace_back(object, id);
   };
-  if (partial != nullptr && partial->candidate && partial->total_segment_count > 0) {
+  if (partial != nullptr && partial->candidate && partial->total_segment_count > 0 &&
+      finite_bpm(partial->local_exact_bpm) && partial->local_exact_bpm > 0.0) {
     const double total = static_cast<double>(partial->total_segment_count);
     const double segment = static_cast<double>(partial->segment_count) / total;
     emit_partial_diagnostic("partial_bar_aggregate_source", partial,
@@ -772,7 +775,9 @@ inline bool record(
         partial->local_exact_score / (std::max)(partial->score_sum, 1e-12));
   }
   for (const auto& candidate : topK) {
-    if (candidate.total_segment_count == 0) continue;
+    if (candidate.total_segment_count == 0 ||
+        !finite_bpm(candidate.local_exact_bpm) || candidate.local_exact_bpm <= 0.0)
+      continue;
     const double total = static_cast<double>(candidate.total_segment_count);
     const double maximum = [&]() {
       double value = 0.0;
