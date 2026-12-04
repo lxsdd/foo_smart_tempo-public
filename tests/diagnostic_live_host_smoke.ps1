@@ -541,7 +541,13 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
       # Independently replay source-ID comparator fates without oracle labels.
       # The per-source partition must reconcile with the native inventory.
       # This does NOT claim first-decisive-veto completeness.
-      $fateOutput=@(python ./tools/audit_smart_tempo_b_candidate_fates.py --trace $trace --require-windows 2>&1)
+      $fateArgs=@('--trace',$trace,'--require-windows')
+      if ($label -like 'SYNTHETIC_supplemental_policy_*') {
+        # Candidate-ID lineage remains audited; only the unrelated low-branch
+        # closure is omitted for these supplemental-route search cases.
+        $fateArgs+=('--skip-low-continuous-fates')
+      }
+      $fateOutput=@(python ./tools/audit_smart_tempo_b_candidate_fates.py @fateArgs 2>&1)
       if ($LASTEXITCODE -ne 0 -or
           @($fateOutput | Where-Object { $_ -ceq 'SMART_TEMPO_B_FATES_LEDGER=PASS' }).Count -ne 1) {
         throw ('Original-host source-ID candidate-fate ledger failed: '+($fateOutput -join '; '))

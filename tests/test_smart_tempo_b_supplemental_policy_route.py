@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GENERATOR = ROOT / "tools" / "generate_synthetic_supplemental_policy_route.py"
 sys.path.insert(0, str(ROOT / "tools"))
 import audit_smart_tempo_native_mutations as native_mutations  # noqa: E402
+import audit_smart_tempo_b_candidate_fates as candidate_fates  # noqa: E402
 
 
 class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
@@ -89,6 +90,8 @@ class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
                 "--skip-low-continuous-fates",
                 "$mutationArgs+=('--skip-low-continuous-fates')",
                 "audit_smart_tempo_native_mutations.py @mutationArgs",
+                "$fateArgs+=('--skip-low-continuous-fates')",
+                "audit_smart_tempo_b_candidate_fates.py @fateArgs",
                 "SYNTHETIC_supplemental_policy_*",
                 "'REM GENRE \"Chill\"'",
                 "'REM GENRE \"Acapella\"'",
@@ -136,6 +139,26 @@ class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
             native_mutations.audit([{"stage": "primary_rank"}],
                                    native_comparator=True,
                                    skip_low_continuous_fates=True)
+
+    def test_candidate_fate_skip_is_scoped_and_keeps_source_id_reconciliation(self):
+        rows = [{"stage": "supplemental_diagnostic"}]
+        expected = candidate_fates.TraceError("native validation completed")
+        with mock.patch.object(candidate_fates, "validate",
+                                side_effect=[None, expected]) as validate, \
+             mock.patch.object(candidate_fates, "reconcile", return_value={"ok": 1}):
+            self.assertEqual(candidate_fates.audit(
+                rows, skip_low_continuous_fates=True), {"ok": 1})
+        self.assertEqual(validate.call_count, 1)
+        self.assertTrue(validate.call_args.kwargs["skip_low_continuous_fates"])
+
+        with mock.patch.object(candidate_fates, "validate") as validate, \
+             mock.patch.object(candidate_fates, "reconcile", return_value={"ok": 1}):
+            candidate_fates.audit(rows)
+        self.assertFalse(validate.call_args.kwargs["skip_low_continuous_fates"])
+        with self.assertRaisesRegex(candidate_fates.TraceError,
+                                    "skip requires supplemental route evidence"):
+            candidate_fates.audit([{"stage": "primary_rank"}],
+                                  skip_low_continuous_fates=True)
 
 
 if __name__ == "__main__":

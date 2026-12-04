@@ -183,20 +183,38 @@ def reconcile(rows: list[dict]) -> dict[str, int]:
     }
 
 
+def audit(rows: list[dict], *, skip_low_continuous_fates: bool = False) -> dict[str, int]:
+    if skip_low_continuous_fates and not any(
+            row.get("stage") in ("supplemental_candidate",
+                                 "supplemental_diagnostic")
+            for row in rows):
+        raise TraceError("low-continuous skip requires supplemental route evidence")
+    validate(rows, require_windows=True, require_segments=True,
+             require_native_comparator=True,
+             skip_low_continuous_fates=skip_low_continuous_fates)
+    return reconcile(rows)
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--trace", required=True, type=Path)
     p.add_argument("--require-windows", action="store_true")
+    p.add_argument("--skip-low-continuous-fates", action="store_true")
     args = p.parse_args()
     if not args.require_windows:
         raise TraceError("fate ledger requires strict original-host provenance")
     rows = load(args.trace)
-    validate(rows, require_windows=True, require_segments=True,
-             require_native_comparator=True)
-    result = reconcile(rows)
+    result = audit(rows, skip_low_continuous_fates=args.skip_low_continuous_fates)
     print("SMART_TEMPO_B_FATES_LEDGER=PASS")
     for key, value in result.items():
         print("SMART_TEMPO_B_FATES_" + key.upper() + "=" + str(value))
+    low_reasons = {"low_continuous_allowed", "low_continuous_provisional_exclusion",
+                   "low_continuous_branch_veto", "low_continuous_branch_ranked_out",
+                   "low_continuous_branch_winner", "low_continuous_rank_scored",
+                   "low_continuous_compare_won", "low_continuous_compare_lost"}
+    skipped = (sum(row["reason_code"] in low_reasons for row in rows)
+               if args.skip_low_continuous_fates else 0)
+    print("SMART_TEMPO_B_FATES_LOW_CONTINUOUS_FATE_ROWS_SKIPPED=" + str(skipped))
     print("SMART_TEMPO_B_FATES_CAUSAL_STATUS=EXECUTED_COMPARATOR_ONLY")
 
 
