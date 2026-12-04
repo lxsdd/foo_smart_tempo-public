@@ -112,6 +112,7 @@ class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
             self.assertIn(token, host)
         self.assertIn("supplementalManifest.cases.Count -ne 1", host)
         self.assertIn("supplemental_policy_unmatched' -RequireDecodedPolicySourceIdentity -RequireNoSupplementalPolicyReadmission", host)
+        self.assertEqual(host.count("-or\n                $RequireSupplementalPolicyReadmission -or"), 2)
         self.assertIn("supplemental_policy_pair.wav", allowlist)
         self.assertIn("supplemental_policy_chill.cue", allowlist)
         self.assertIn("supplemental_policy_unmatched.cue", allowlist)

@@ -310,6 +310,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
                 $RequireLowContinuousUnreachedCoverage -or
                 $RequireLowContinuousJitteredUnreachedCoverage -or
                 $RequireDecodedPolicySourceIdentity -or
+                $RequireSupplementalPolicyReadmission -or
                 $RequireNoSupplementalPolicyReadmission)) {
         $scoreOutput=@(python ./tools/score_synthetic_bpm_reference.py --manifest $reference --observed $observed 2>&1)
         if ($LASTEXITCODE -ne 0) { throw ('Real foobar synthetic BPM evaluation failed: '+($scoreOutput -join '; ')) }
@@ -419,6 +420,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
                 $RequireNoRawSelectorCoverage -or $RequireLowContinuousUnreachedCoverage -or
                 $RequireLowContinuousJitteredUnreachedCoverage -or
                 $RequireDecodedPolicySourceIdentity -or
+                $RequireSupplementalPolicyReadmission -or
                 $RequireNoSupplementalPolicyReadmission)) {
         # Oracle attribution is post-host and applies to the original pilot
         # and prospective six-case board, never to live DSP/Policy selection.
