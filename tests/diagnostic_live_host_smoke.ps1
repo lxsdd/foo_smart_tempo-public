@@ -1021,22 +1021,23 @@ try {
     ),[Text.Encoding]::ASCII)
     Write-Host ("SUPPLEMENTAL_POLICY_NATIVE_CASE={0};SHA256={1};SEED={2}" -f `
       $case.id,$case.wav_sha256,$case.seed)
+    # Run the same decoded PCM through the unmatched negative CUE first, so
+    # its original-host source-identity/no-readmission control remains
+    # observable even when the matched positive gate correctly fails.
+    $supplementalUnmatchedCue=Join-Path $caseRoot 'supplemental_policy_unmatched.cue'
+    if (Test-Path -LiteralPath $supplementalUnmatchedCue) {
+      throw 'Stale Supplemental Policy negative route CUE'
+    }
+    [IO.File]::WriteAllLines($supplementalUnmatchedCue,@(
+      'REM GENRE "Acapella"',
+      'FILE "supplemental_policy_pair.wav" WAVE',
+      '  TRACK 01 AUDIO',
+      '    INDEX 01 00:00:00'
+    ),[Text.Encoding]::ASCII)
+    Run-Case $installer $root $supplementalUnmatchedCue @($supplementalWav,$supplementalUnmatchedCue) 1 `
+      'SYNTHETIC_supplemental_policy_unmatched' -RequireDecodedPolicySourceIdentity -RequireNoSupplementalPolicyReadmission
     Run-Case $installer $root $supplementalChillCue @($supplementalWav,$supplementalChillCue) 1 `
       ('SYNTHETIC_supplemental_policy_'+$case.id) -RequireSupplementalPolicyReadmission
-    if ($case.id -eq 'pair_base') {
-      $supplementalUnmatchedCue=Join-Path $caseRoot 'supplemental_policy_unmatched.cue'
-      if (Test-Path -LiteralPath $supplementalUnmatchedCue) {
-        throw 'Stale Supplemental Policy negative route CUE'
-      }
-      [IO.File]::WriteAllLines($supplementalUnmatchedCue,@(
-        'REM GENRE "Acapella"',
-        'FILE "supplemental_policy_pair.wav" WAVE',
-        '  TRACK 01 AUDIO',
-        '    INDEX 01 00:00:00'
-      ),[Text.Encoding]::ASCII)
-      Run-Case $installer $root $supplementalUnmatchedCue @($supplementalWav,$supplementalUnmatchedCue) 1 `
-        'SYNTHETIC_supplemental_policy_unmatched' -RequireDecodedPolicySourceIdentity -RequireNoSupplementalPolicyReadmission
-    }
   }
   # Coverage-only original WAV/CUE route, never a single-BPM accuracy case.
   # Four independent 45s pulse families challenge alias-family saturation.
