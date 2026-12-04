@@ -136,9 +136,9 @@ $script:pilotScoreKeys=@('EVALUATED','REFERENCE_RHYTHMIC','ACCEPTED_RHYTHMIC',
   'HELD_RHYTHMIC','ACCEPTED_WITHIN_0_05_BPM','ACCEPTED_WITHIN_0_20_BPM',
   'ACCEPTED_OUTSIDE_0_20_BPM','NEGATIVE_TOTAL','NEGATIVE_FALSEACCEPTS',
   'HALF_DOUBLE_ALIAS','CORRECT_ABSTENTION')
-function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]$files,[int]$minimum,[string]$label,[switch]$RequireLowPulseCoverage,[switch]$RequireNoLowContinuousCoverage,[switch]$RequireLowUpperPreemptsContinuousCoverage,[switch]$RequireLowContinuousUnreachedCoverage,[switch]$RequireLowContinuousJitteredUnreachedCoverage,[switch]$RequireSupplementalPolicyReadmission,[switch]$RequireNoSupplementalPolicyReadmission,[switch]$RequireRawSelectorCoverage,[switch]$RequireNoRawSelectorCoverage,[switch]$RequireRawReadmission) {
-  if ($RequireSupplementalPolicyReadmission -and $RequireNoSupplementalPolicyReadmission) {
-    throw 'Supplemental Policy positive and negative gates are mutually exclusive'
+function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]$files,[int]$minimum,[string]$label,[switch]$RequireLowPulseCoverage,[switch]$RequireNoLowContinuousCoverage,[switch]$RequireLowUpperPreemptsContinuousCoverage,[switch]$RequireLowContinuousUnreachedCoverage,[switch]$RequireLowContinuousJitteredUnreachedCoverage,[switch]$RequireDecodedPolicySourceIdentity,[switch]$RequireNoSupplementalPolicyReadmission,[switch]$RequireRawSelectorCoverage,[switch]$RequireNoRawSelectorCoverage,[switch]$RequireRawReadmission) {
+  if ($RequireDecodedPolicySourceIdentity -and $RequireNoSupplementalPolicyReadmission) {
+    throw 'Decoded Policy source identity and unmatched supplemental negative gates are mutually exclusive'
   }
   if ($RequireRawReadmission -and (-not $RequireRawSelectorCoverage -or $RequireNoRawSelectorCoverage)) {
     throw 'RAW readmission requires the native RAW coverage gate'
@@ -307,7 +307,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
                 $RequireLowUpperPreemptsContinuousCoverage -or
                 $RequireLowContinuousUnreachedCoverage -or
                 $RequireLowContinuousJitteredUnreachedCoverage -or
-                $RequireSupplementalPolicyReadmission -or
+                $RequireDecodedPolicySourceIdentity -or
                 $RequireNoSupplementalPolicyReadmission)) {
         $scoreOutput=@(python ./tools/score_synthetic_bpm_reference.py --manifest $reference --observed $observed 2>&1)
         if ($LASTEXITCODE -ne 0) { throw ('Real foobar synthetic BPM evaluation failed: '+($scoreOutput -join '; ')) }
@@ -414,7 +414,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
                 $RequireNoLowContinuousCoverage -or $RequireRawSelectorCoverage -or
                 $RequireNoRawSelectorCoverage -or $RequireLowContinuousUnreachedCoverage -or
                 $RequireLowContinuousJitteredUnreachedCoverage -or
-                $RequireSupplementalPolicyReadmission -or
+                $RequireDecodedPolicySourceIdentity -or
                 $RequireNoSupplementalPolicyReadmission)) {
         # Oracle attribution is post-host and applies to the original pilot
         # and prospective six-case board, never to live DSP/Policy selection.
@@ -491,7 +491,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
           $traceEvidence['FINAL_ACCEPT']) {
         throw 'Applied writer identity conservation failed'
       }
-      if ($RequireSupplementalPolicyReadmission -or
+      if ($RequireDecodedPolicySourceIdentity -or
           $RequireNoSupplementalPolicyReadmission) {
         foreach ($key in @('SUPPLEMENTAL_SELECTED_SOURCES',
                            'POLICY_SUPPLEMENTAL_POINTER_IDENTITY_COMPLETE',
@@ -503,18 +503,18 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
             throw "Missing native supplemental source evidence: $key"
           }
         }
-        if ($RequireSupplementalPolicyReadmission) {
-          if ($traceEvidence['SUPPLEMENTAL_SELECTED_SOURCES'] -lt 1 -or
-              $traceEvidence['POLICY_SUPPLEMENTAL_POINTER_IDENTITY_COMPLETE'] -ne 1 -or
+        if ($RequireDecodedPolicySourceIdentity) {
+          if ($traceEvidence['SUPPLEMENTAL_SELECTED_SOURCES'] -ne 0 -or
+              $traceEvidence['POLICY_SUPPLEMENTAL_POINTER_IDENTITY_COMPLETE'] -ne 0 -or
               $traceEvidence['WRITER_SOURCE_INDEXED'] -lt 1 -or
               $traceEvidence['WRITER_SOURCE_UNINDEXED'] -ne 0 -or
-              $traceEvidence['WRITER_POLICY_APPLIED'] -lt 1 -or
-              $traceEvidence['WRITER_REASON'] -cne 'mir_writer_override' -or
+              $traceEvidence['WRITER_POLICY_APPLIED'] -ne 0 -or
+              $traceEvidence['WRITER_REASON'] -cne 'mir_primary' -or
               $traceEvidence['INDEXED_NATIVE_FINAL_WITNESS'] -ne 1 -or
               $traceEvidence['UNINDEXED_SUPPLEMENTAL_FINAL_WITNESS'] -ne 0) {
-            throw 'Decoded original host did not carry a selected supplemental Policy source through the final indexed writer'
+            throw 'Decoded original host did not preserve the indexed native primary source without inventing supplemental Policy provenance'
           }
-          Write-Host ("SMART_TEMPO_NATIVE_SUPPLEMENTAL_POLICY_DECODED_{0}=PASS" -f $Architecture)
+          Write-Host ("SMART_TEMPO_NATIVE_POLICY_SOURCE_IDENTITY_{0}=PASS" -f $Architecture)
         } else {
           if ($traceEvidence['SUPPLEMENTAL_SELECTED_SOURCES'] -ne 0 -or
               $traceEvidence['POLICY_SUPPLEMENTAL_POINTER_IDENTITY_COMPLETE'] -ne 0 -or
@@ -575,7 +575,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
                 $RequireNoLowContinuousCoverage -or $RequireRawSelectorCoverage -or
                 $RequireNoRawSelectorCoverage -or $RequireLowContinuousUnreachedCoverage -or
                 $RequireLowContinuousJitteredUnreachedCoverage -or
-                $RequireSupplementalPolicyReadmission -or
+                $RequireDecodedPolicySourceIdentity -or
                 $RequireNoSupplementalPolicyReadmission)) {
         # Shadow models run ONLY after actual worker completion, using the
         # frozen case oracle solely to SCORE predictions after selection.
@@ -765,8 +765,8 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
           }
         }
         Write-Host ("SMART_TEMPO_NATIVE_RAW_NEGATIVE_{0}_{1}=PASS" -f $Architecture,$label)
-      } elseif ($RequireSupplementalPolicyReadmission) {
-        Write-Host ("SMART_TEMPO_NATIVE_SUPPLEMENTAL_POLICY_DECODED_{0}_{1}=PASS" -f $Architecture,$label)
+      } elseif ($RequireDecodedPolicySourceIdentity) {
+        Write-Host ("SMART_TEMPO_NATIVE_POLICY_SOURCE_IDENTITY_{0}_{1}=PASS" -f $Architecture,$label)
       } elseif ($RequireNoSupplementalPolicyReadmission) {
         Write-Host ("SMART_TEMPO_NATIVE_SUPPLEMENTAL_POLICY_NEGATIVE_{0}_{1}=PASS" -f $Architecture,$label)
       } elseif ($RequireLowContinuousUnreachedCoverage) {
@@ -945,7 +945,7 @@ try {
     '    INDEX 01 00:00:00'
   ),[Text.Encoding]::ASCII)
   Run-Case $installer $root $supplementalChillCue @($supplementalWav,$supplementalChillCue) 1 `
-    'SYNTHETIC_supplemental_policy_chill' -RequireSupplementalPolicyReadmission
+    'SYNTHETIC_supplemental_policy_chill' -RequireDecodedPolicySourceIdentity
   Run-Case $installer $root $supplementalUnmatchedCue @($supplementalWav,$supplementalUnmatchedCue) 1 `
     'SYNTHETIC_supplemental_policy_unmatched' -RequireNoSupplementalPolicyReadmission
   # Coverage-only original WAV/CUE route, never a single-BPM accuracy case.

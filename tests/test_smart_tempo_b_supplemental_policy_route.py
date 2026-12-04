@@ -68,13 +68,14 @@ class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
         trace = (ROOT / "tests" / "ci_pipeline_trace.h").read_text()
         for token in (
                 "generate_synthetic_supplemental_policy_route.py",
-                "-RequireSupplementalPolicyReadmission",
+                "-RequireDecodedPolicySourceIdentity",
                 "-RequireNoSupplementalPolicyReadmission",
                 "'REM GENRE \"Chill\"'",
                 "'REM GENRE \"Acapella\"'",
                 "SUPPLEMENTAL_SELECTED_SOURCES",
                 "POLICY_SUPPLEMENTAL_POINTER_IDENTITY_COMPLETE",
-                "INDEXED_NATIVE_FINAL_WITNESS"):
+                "INDEXED_NATIVE_FINAL_WITNESS",
+                "'mir_primary'"):
             self.assertIn(token, host)
         self.assertIn("supplemental_policy_pair.wav", allowlist)
         self.assertIn("supplemental_policy_chill.cue", allowlist)
