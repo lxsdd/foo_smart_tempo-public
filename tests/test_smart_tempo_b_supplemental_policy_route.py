@@ -7,10 +7,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import wave
 
 ROOT = Path(__file__).resolve().parents[1]
 GENERATOR = ROOT / "tools" / "generate_synthetic_supplemental_policy_route.py"
+sys.path.insert(0, str(ROOT / "tools"))
+import audit_smart_tempo_native_mutations as native_mutations  # noqa: E402
 
 
 class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
@@ -84,6 +87,8 @@ class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
                 "-RequireDecodedPolicySourceIdentity",
                 "-RequireNoSupplementalPolicyReadmission",
                 "--skip-low-continuous-fates",
+                "$mutationArgs+=('--skip-low-continuous-fates')",
+                "audit_smart_tempo_native_mutations.py @mutationArgs",
                 "SYNTHETIC_supplemental_policy_*",
                 "'REM GENRE \"Chill\"'",
                 "'REM GENRE \"Acapella\"'",
@@ -100,6 +105,37 @@ class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
         self.assertIn("applied_writer_source = selected_policy_pointer", trace)
         auditor = (ROOT / "tools" / "audit_smart_tempo_ci_pipeline_trace.py").read_text()
         self.assertIn("--skip-low-continuous-fates", auditor)
+
+    def test_mutation_audit_skip_is_scoped_and_propagated_to_both_passes(self):
+        rows = [{"stage": "supplemental_diagnostic", "reason_code": "none"}]
+        expected_rejection = native_mutations.TraceError("mutated evidence rejected")
+        with (mock.patch.object(native_mutations, "validate",
+                                side_effect=[None, expected_rejection]) as validate,
+              mock.patch.object(native_mutations, "reconcile"),
+              mock.patch.object(native_mutations, "mutations",
+                                return_value=[("fixture", rows)])):
+            native_mutations.audit(rows, native_comparator=True,
+                                   skip_low_continuous_fates=True)
+        self.assertEqual(validate.call_count, 2)
+        self.assertTrue(all(call.kwargs["skip_low_continuous_fates"]
+                            for call in validate.call_args_list))
+
+        with (mock.patch.object(native_mutations, "validate",
+                                side_effect=[None, expected_rejection]) as validate,
+              mock.patch.object(native_mutations, "reconcile"),
+              mock.patch.object(native_mutations, "mutations",
+                                return_value=[("fixture", rows)])):
+            native_mutations.audit(rows, native_comparator=True)
+        self.assertEqual(validate.call_count, 2)
+        self.assertTrue(all(not call.kwargs["skip_low_continuous_fates"]
+                            for call in validate.call_args_list))
+
+    def test_mutation_audit_cannot_skip_low_continuous_without_supplemental_route(self):
+        with self.assertRaisesRegex(native_mutations.TraceError,
+                                    "skip requires supplemental route evidence"):
+            native_mutations.audit([{"stage": "primary_rank"}],
+                                   native_comparator=True,
+                                   skip_low_continuous_fates=True)
 
 
 if __name__ == "__main__":

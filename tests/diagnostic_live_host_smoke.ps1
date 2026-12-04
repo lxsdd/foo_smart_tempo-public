@@ -399,7 +399,13 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
       # Mutation battery runs on the *actual* native-host trace, not only
       # on a fabricated unit-test event list. It must reject corrupted
       # source IDs, decoder windows, policy/witness and write-guard evidence.
-      $mutationOutput=@(python ./tools/audit_smart_tempo_native_mutations.py --trace $trace --require-windows 2>&1)
+      $mutationArgs=@('--trace',$trace,'--require-windows')
+      if ($label -like 'SYNTHETIC_supplemental_policy_*') {
+        # Match the route-only scope used by the main trace auditor. The
+        # dedicated low-continuous host fixtures above remain strict.
+        $mutationArgs+=('--skip-low-continuous-fates')
+      }
+      $mutationOutput=@(python ./tools/audit_smart_tempo_native_mutations.py @mutationArgs 2>&1)
       $mutationMarker=@($mutationOutput | Where-Object {
         $_ -ceq 'SMART_TEMPO_NATIVE_MUTATION_GATE=PASS'
       })
