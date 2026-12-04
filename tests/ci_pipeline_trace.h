@@ -1470,7 +1470,8 @@ inline bool record(
   if (out.sequence != windows.size() + supply.segments.size() +
                       board.raw_candidates.size() + 5 * collapsed.size() +
                       fullboard.size() + selectorEvents.size() +
-                      supplemental_id.size() + 2 * collapsed.size() + vetoLedgerCount + 13 +
+                      supplemental_diagnostics.size() + supplemental_id.size() +
+                      2 * collapsed.size() + vetoLedgerCount + 13 +
                        manual_source_count + manual.size() + policyStages.size() + 1 ||
       out.lines.size() > 2 * 1024 * 1024) return reject(__LINE__);
   const std::wstring output = fixture + L".pipeline.jsonl";
