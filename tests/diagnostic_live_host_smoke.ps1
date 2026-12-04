@@ -136,7 +136,10 @@ $script:pilotScoreKeys=@('EVALUATED','REFERENCE_RHYTHMIC','ACCEPTED_RHYTHMIC',
   'HELD_RHYTHMIC','ACCEPTED_WITHIN_0_05_BPM','ACCEPTED_WITHIN_0_20_BPM',
   'ACCEPTED_OUTSIDE_0_20_BPM','NEGATIVE_TOTAL','NEGATIVE_FALSEACCEPTS',
   'HALF_DOUBLE_ALIAS','CORRECT_ABSTENTION')
-function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]$files,[int]$minimum,[string]$label,[switch]$RequireLowPulseCoverage,[switch]$RequireNoLowContinuousCoverage,[switch]$RequireLowUpperPreemptsContinuousCoverage,[switch]$RequireLowContinuousUnreachedCoverage,[switch]$RequireLowContinuousJitteredUnreachedCoverage,[switch]$RequireRawSelectorCoverage,[switch]$RequireNoRawSelectorCoverage,[switch]$RequireRawReadmission) {
+function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]$files,[int]$minimum,[string]$label,[switch]$RequireLowPulseCoverage,[switch]$RequireNoLowContinuousCoverage,[switch]$RequireLowUpperPreemptsContinuousCoverage,[switch]$RequireLowContinuousUnreachedCoverage,[switch]$RequireLowContinuousJitteredUnreachedCoverage,[switch]$RequireSupplementalPolicyReadmission,[switch]$RequireNoSupplementalPolicyReadmission,[switch]$RequireRawSelectorCoverage,[switch]$RequireNoRawSelectorCoverage,[switch]$RequireRawReadmission) {
+  if ($RequireSupplementalPolicyReadmission -and $RequireNoSupplementalPolicyReadmission) {
+    throw 'Supplemental Policy positive and negative gates are mutually exclusive'
+  }
   if ($RequireRawReadmission -and (-not $RequireRawSelectorCoverage -or $RequireNoRawSelectorCoverage)) {
     throw 'RAW readmission requires the native RAW coverage gate'
   }
@@ -303,7 +306,9 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
       if (-not ($RequireRawSelectorCoverage -or $RequireNoRawSelectorCoverage -or
                 $RequireLowUpperPreemptsContinuousCoverage -or
                 $RequireLowContinuousUnreachedCoverage -or
-                $RequireLowContinuousJitteredUnreachedCoverage)) {
+                $RequireLowContinuousJitteredUnreachedCoverage -or
+                $RequireSupplementalPolicyReadmission -or
+                $RequireNoSupplementalPolicyReadmission)) {
         $scoreOutput=@(python ./tools/score_synthetic_bpm_reference.py --manifest $reference --observed $observed 2>&1)
         if ($LASTEXITCODE -ne 0) { throw ('Real foobar synthetic BPM evaluation failed: '+($scoreOutput -join '; ')) }
         $scoreOutput | ForEach-Object { Write-Host $_ }
@@ -408,7 +413,9 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
                 $RequireLowUpperPreemptsContinuousCoverage -or
                 $RequireNoLowContinuousCoverage -or $RequireRawSelectorCoverage -or
                 $RequireNoRawSelectorCoverage -or $RequireLowContinuousUnreachedCoverage -or
-                $RequireLowContinuousJitteredUnreachedCoverage)) {
+                $RequireLowContinuousJitteredUnreachedCoverage -or
+                $RequireSupplementalPolicyReadmission -or
+                $RequireNoSupplementalPolicyReadmission)) {
         # Oracle attribution is post-host and applies to the original pilot
         # and prospective six-case board, never to live DSP/Policy selection.
         $recallOutput=@(python ./tools/audit_smart_tempo_b_candidate_recall.py --manifest $reference --observed $observed --trace $trace --case $label.Substring(10) 2>&1)
@@ -484,6 +491,39 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
           $traceEvidence['FINAL_ACCEPT']) {
         throw 'Applied writer identity conservation failed'
       }
+      if ($RequireSupplementalPolicyReadmission -or
+          $RequireNoSupplementalPolicyReadmission) {
+        foreach ($key in @('SUPPLEMENTAL_SELECTED_SOURCES',
+                           'POLICY_SUPPLEMENTAL_POINTER_IDENTITY_COMPLETE',
+                           'WRITER_SOURCE_INDEXED','WRITER_SOURCE_UNINDEXED',
+                           'WRITER_POLICY_APPLIED','WRITER_REASON',
+                           'INDEXED_NATIVE_FINAL_WITNESS',
+                           'UNINDEXED_SUPPLEMENTAL_FINAL_WITNESS')) {
+          if (-not $traceEvidence.ContainsKey($key)) {
+            throw "Missing native supplemental source evidence: $key"
+          }
+        }
+        if ($RequireSupplementalPolicyReadmission) {
+          if ($traceEvidence['SUPPLEMENTAL_SELECTED_SOURCES'] -lt 1 -or
+              $traceEvidence['POLICY_SUPPLEMENTAL_POINTER_IDENTITY_COMPLETE'] -ne 1 -or
+              $traceEvidence['WRITER_SOURCE_INDEXED'] -lt 1 -or
+              $traceEvidence['WRITER_SOURCE_UNINDEXED'] -ne 0 -or
+              $traceEvidence['WRITER_POLICY_APPLIED'] -lt 1 -or
+              $traceEvidence['WRITER_REASON'] -cne 'mir_writer_override' -or
+              $traceEvidence['INDEXED_NATIVE_FINAL_WITNESS'] -ne 1 -or
+              $traceEvidence['UNINDEXED_SUPPLEMENTAL_FINAL_WITNESS'] -ne 0) {
+            throw 'Decoded original host did not carry a selected supplemental Policy source through the final indexed writer'
+          }
+          Write-Host ("SMART_TEMPO_NATIVE_SUPPLEMENTAL_POLICY_DECODED_{0}=PASS" -f $Architecture)
+        } else {
+          if ($traceEvidence['SUPPLEMENTAL_SELECTED_SOURCES'] -ne 0 -or
+              $traceEvidence['POLICY_SUPPLEMENTAL_POINTER_IDENTITY_COMPLETE'] -ne 0 -or
+              $traceEvidence['WRITER_REASON'] -ceq 'mir_writer_override') {
+            throw 'Unmatched decoded route unexpectedly selected a supplemental Policy writer'
+          }
+          Write-Host ("SMART_TEMPO_NATIVE_SUPPLEMENTAL_POLICY_NEGATIVE_{0}=PASS" -f $Architecture)
+        }
+      }
       Write-Host ("SMART_TEMPO_NATIVE_WRITER_RESOLUTION_{0}_{1}=PASS" -f $Architecture,$label)
       # Independently replay source-ID comparator fates without oracle labels.
       # The per-source partition must reconcile with the native inventory.
@@ -534,7 +574,9 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
                 $RequireLowUpperPreemptsContinuousCoverage -or
                 $RequireNoLowContinuousCoverage -or $RequireRawSelectorCoverage -or
                 $RequireNoRawSelectorCoverage -or $RequireLowContinuousUnreachedCoverage -or
-                $RequireLowContinuousJitteredUnreachedCoverage)) {
+                $RequireLowContinuousJitteredUnreachedCoverage -or
+                $RequireSupplementalPolicyReadmission -or
+                $RequireNoSupplementalPolicyReadmission)) {
         # Shadow models run ONLY after actual worker completion, using the
         # frozen case oracle solely to SCORE predictions after selection.
         $shadowOutput=@(python ./tools/audit_smart_tempo_b_shadow_rank.py --manifest $reference --observed $observed --trace $trace --case $label.Substring(10) 2>&1)
@@ -723,6 +765,10 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
           }
         }
         Write-Host ("SMART_TEMPO_NATIVE_RAW_NEGATIVE_{0}_{1}=PASS" -f $Architecture,$label)
+      } elseif ($RequireSupplementalPolicyReadmission) {
+        Write-Host ("SMART_TEMPO_NATIVE_SUPPLEMENTAL_POLICY_DECODED_{0}_{1}=PASS" -f $Architecture,$label)
+      } elseif ($RequireNoSupplementalPolicyReadmission) {
+        Write-Host ("SMART_TEMPO_NATIVE_SUPPLEMENTAL_POLICY_NEGATIVE_{0}_{1}=PASS" -f $Architecture,$label)
       } elseif ($RequireLowContinuousUnreachedCoverage) {
         Write-Host ("SMART_TEMPO_LOW_CONTINUOUS_ROUTE_COVERAGE_{0}_{1}=PASS" -f $Architecture,$label)
       } elseif ($RequireLowContinuousJitteredUnreachedCoverage) {
@@ -873,6 +919,35 @@ try {
   ),[Text.Encoding]::ASCII)
   Run-Case $installer $root $continuousJitteredCue @($continuousJitteredWav,$continuousJitteredCue) 1 `
     'SYNTHETIC_low_continuous_jittered_unreached_chill' -RequireLowContinuousJitteredUnreachedCoverage
+  # Route-only decoded host stimulus: the unmatched CUE is a negative control
+  # over the exact same PCM, while the Chill CUE may exercise Policy's
+  # measured partial-bar TopK release. Neither case carries an accuracy BPM.
+  $supplementalRoot=Join-Path (Join-Path $root 'supplemental-policy-route') 'synthetic-oracle'
+  python ./tools/generate_synthetic_supplemental_policy_route.py --output $supplementalRoot
+  if ($LASTEXITCODE -ne 0) { throw 'Supplemental Policy synthetic WAV generation failed' }
+  $supplementalWav=Join-Path $supplementalRoot 'supplemental_policy_pair.wav'
+  $supplementalChillCue=Join-Path $supplementalRoot 'supplemental_policy_chill.cue'
+  $supplementalUnmatchedCue=Join-Path $supplementalRoot 'supplemental_policy_unmatched.cue'
+  if ((Test-Path -LiteralPath $supplementalChillCue) -or
+      (Test-Path -LiteralPath $supplementalUnmatchedCue)) {
+    throw 'Stale Supplemental Policy route CUE'
+  }
+  [IO.File]::WriteAllLines($supplementalChillCue,@(
+    'REM GENRE "Chill"',
+    'FILE "supplemental_policy_pair.wav" WAVE',
+    '  TRACK 01 AUDIO',
+    '    INDEX 01 00:00:00'
+  ),[Text.Encoding]::ASCII)
+  [IO.File]::WriteAllLines($supplementalUnmatchedCue,@(
+    'REM GENRE "Acapella"',
+    'FILE "supplemental_policy_pair.wav" WAVE',
+    '  TRACK 01 AUDIO',
+    '    INDEX 01 00:00:00'
+  ),[Text.Encoding]::ASCII)
+  Run-Case $installer $root $supplementalChillCue @($supplementalWav,$supplementalChillCue) 1 `
+    'SYNTHETIC_supplemental_policy_chill' -RequireSupplementalPolicyReadmission
+  Run-Case $installer $root $supplementalUnmatchedCue @($supplementalWav,$supplementalUnmatchedCue) 1 `
+    'SYNTHETIC_supplemental_policy_unmatched' -RequireNoSupplementalPolicyReadmission
   # Coverage-only original WAV/CUE route, never a single-BPM accuracy case.
   # Four independent 45s pulse families challenge alias-family saturation.
   # Productive Primary is always called on the 40..220 rail (center 130),

@@ -77,6 +77,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Independent native cluster rail fate chronology failed' }
           python -m unittest discover -s tests -p 'test_smart_tempo_b_low_upper_fates.py' -v
           if ($LASTEXITCODE -ne 0) { throw 'Independent native low upper-branch fate chronology failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_supplemental_policy_route.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Decoded Supplemental Policy route fixture contract failed' }
           python -m unittest discover -s tests -p 'test_smart_tempo_b_low_continuous_fates.py' -v
           if ($LASTEXITCODE -ne 0) { throw 'Independent native low continuous-center fate chronology failed' }
           python -m unittest discover -s tests -p 'test_smart_tempo_b_low_continuous_route.py' -v
