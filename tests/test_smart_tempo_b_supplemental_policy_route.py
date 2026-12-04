@@ -39,7 +39,7 @@ class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
                          "route_coverage_only_dual_family_click_trains")
         self.assertEqual(row["wav_sha256"], hashlib.sha256(first).hexdigest())
         self.assertEqual(len(row["lower_family_sample_positions"]), 19)
-        self.assertEqual(len(row["higher_family_sample_positions"]), 29)
+        self.assertEqual(len(row["higher_family_sample_positions"]), 38)
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "fixture.wav"
             path.write_bytes(first)

@@ -54,11 +54,11 @@ def main() -> None:
         parser.error("output directory must be empty (fail closed)")
 
     pcm = [0] * (SAMPLE_RATE * DURATION_SECONDS)
-    # Chill's public route center is 85 BPM. The stronger lower family and
-    # weaker 3:2-related higher train challenge native Policy conflict and
-    # partial-bar TopK release without supplying any oracle to the analyzer.
-    lower = add_clicks(pcm, 57.0, 19000, 730.0)
-    higher = add_clicks(pcm, 85.5, 2400, 1310.0)
+    # The stronger 114 BPM train is paired with a weaker, exact half-pulse
+    # at 57 BPM. This targets the existing measured partial-bar half-recovery
+    # path while keeping the route-only WAV free of any BPM oracle.
+    lower = add_clicks(pcm, 57.0, 2400, 730.0)
+    higher = add_clicks(pcm, 114.0, 19000, 1310.0)
     wav_path = output / "supplemental_policy_pair.wav"
     with wave.open(str(wav_path), "wb") as target:
         target.setnchannels(1)
