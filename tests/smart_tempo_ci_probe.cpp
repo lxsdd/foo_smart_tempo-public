@@ -236,6 +236,26 @@ bool native_supplemental_policy_contract() {
         !decision.writer_override_candidate || decision.output_bpm != 144.0)
         return false;
 
+    // Carry the actual Policy-selected TopK object ID through the same
+    // production output-BPM helper used by the analyzer writer. Both TopK
+    // objects have identical BPM, so only the native pointer can distinguish
+    // the selected source from the equal-BPM nonwinner.
+    const auto sourceId = [&](const void* object) {
+        for (std::size_t i = 0; i < rows.size(); ++i)
+            if (object == &rows[i]) return std::string("topk_") +
+                std::to_string(i);
+        return std::string{};
+    };
+    const std::string policySourceId = sourceId(selected.object);
+    const double finalWriterBpm = effective_mir_policy_output_bpm(decision);
+    const std::string finalWriterSourceId =
+        !decision.output_would_review_hold && decision.output_would_write &&
+        decision.writer_override_candidate ? sourceId(selected.object) : "";
+    if (policySourceId != "topk_1" || finalWriterSourceId != policySourceId ||
+        finalWriterBpm != selected.bpm || rows[0].local_exact_bpm !=
+        rows[1].local_exact_bpm || sourceId(&rows[0]) == finalWriterSourceId)
+        return false;
+
     // Exercise the actual same-run measured-candidate writer guard with no
     // FullBoard, Primary, material-risk or aggregate fallback witnesses.
     const MirPrimarySelection primary{};
@@ -289,7 +309,9 @@ bool write_native_supplemental_marker() {
         output.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
         FILE_ATTRIBUTE_NORMAL, nullptr);
     if (handle == INVALID_HANDLE_VALUE) return false;
-    constexpr char kPass[] = "SMART_TEMPO_CI_NATIVE_SUPPLEMENTAL=PASS\n";
+    constexpr char kPass[] =
+        "SMART_TEMPO_CI_NATIVE_SUPPLEMENTAL=PASS\n"
+        "SMART_TEMPO_CI_NATIVE_SUPPLEMENTAL_SOURCE_WRITER=PASS\n";
     DWORD written = 0;
     const bool ok = ::WriteFile(handle, kPass,
         static_cast<DWORD>(sizeof(kPass) - 1), &written, nullptr) &&

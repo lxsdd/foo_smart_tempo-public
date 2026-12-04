@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Oracle-blind native low-pulse UPPER-branch fate replay.
 
-Only the actually executed branch-local veto is proved. A later independent
-continuous-center rescue can still select a previously upper-vetoed source.
-No final-primary first-veto or musical accuracy is inferred from this gate.
+Only the actually executed upper-branch outcome is proved. An exclusion is
+decisive for this lane only when its own winner is the final lane terminal and
+no later continuous rescue ran. Other observed exclusions remain
+provisional/unresolved; this is not global Primary eligibility or accuracy.
 """
 
 
@@ -26,12 +27,17 @@ def reconcile_native_low_upper(rows: list[dict]) -> dict[str, int]:
         "native_low_upper_branch_veto_sources": 0,
         "native_low_upper_continued_to_threshold": 0,
         "native_low_upper_ranked_sources": 0,
+        "native_low_upper_final_lane_decisive_veto_sources": 0,
+        "native_low_upper_provisional_exclusion_sources": 0,
+        "native_low_upper_branch_veto_unresolved_sources": 0,
+        "native_low_upper_never_visited_sources": 0,
     }
     if not observed:
         if any(r["reason_code"].startswith(("low_threshold_", "low_rank_",
                                            "low_compare_", "low_continuous_"))
                for r in rows):
             raise LowUpperFateError("low selector without initial upper sweep")
+        result["native_low_upper_never_visited_sources"] = len(sources)
         return result
     if not ids or len(ids) != len(set(ids)):
         raise LowUpperFateError("invalid low selector cluster inventory")
@@ -104,9 +110,17 @@ def reconcile_native_low_upper(rows: list[dict]) -> dict[str, int]:
                          for r in rows)
         if not continuous and terminal[0]["candidate_id"] != winner:
             raise LowUpperFateError("upper winner not at lane terminal")
+        if not continuous:
+            terminal_bpm = terminal[0]["metrics"]["bpm"]
+            if terminal_bpm <= 90.0 or terminal_bpm != bpms[winner]:
+                raise LowUpperFateError("upper terminal cannot close the continuous-rescue path")
+            result["native_low_upper_final_lane_decisive_veto_sources"] = len(excluded)
+        else:
+            result["native_low_upper_branch_veto_unresolved_sources"] = len(excluded)
         result["native_low_upper_branch_veto_sources"] = len(excluded)
         result["native_low_upper_ranked_sources"] = len(accepted)
     else:
+        result["native_low_upper_provisional_exclusion_sources"] = len(excluded)
         if cursor != len(observed):
             raise LowUpperFateError("empty upper pool fabricated branch veto")
         threshold = [(i, r) for i, r in enumerate(rows) if

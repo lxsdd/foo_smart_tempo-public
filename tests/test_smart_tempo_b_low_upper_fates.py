@@ -45,11 +45,22 @@ def scenario(upper=True):
 class LowUpperFateTests(unittest.TestCase):
     def test_positive_branch_and_continuation_and_unvisited(self):
         upper = reconcile_native_low_upper(scenario())
-        self.assertEqual(tuple(upper.values()), (1, 2, 0, 1))
+        self.assertEqual(upper["native_low_upper_complete_invocations"], 1)
+        self.assertEqual(upper["native_low_upper_branch_veto_sources"], 2)
+        self.assertEqual(upper["native_low_upper_final_lane_decisive_veto_sources"], 2)
+        self.assertEqual(upper["native_low_upper_branch_veto_unresolved_sources"], 0)
+        self.assertEqual(upper["native_low_upper_provisional_exclusion_sources"], 0)
+        self.assertEqual(upper["native_low_upper_never_visited_sources"], 0)
         continuation = reconcile_native_low_upper(scenario(False))
-        self.assertEqual(tuple(continuation.values()), (1, 0, 1, 0))
+        self.assertEqual(continuation["native_low_upper_complete_invocations"], 1)
+        self.assertEqual(continuation["native_low_upper_continued_to_threshold"], 1)
+        self.assertEqual(continuation["native_low_upper_provisional_exclusion_sources"], 3)
+        self.assertEqual(continuation["native_low_upper_final_lane_decisive_veto_sources"], 0)
+        self.assertEqual(continuation["native_low_upper_never_visited_sources"], 0)
         self.assertEqual(reconcile_native_low_upper([])[
             "native_low_upper_complete_invocations"], 0)
+        self.assertEqual(reconcile_native_low_upper([])[
+            "native_low_upper_never_visited_sources"], 0)
 
     def test_branch_local_veto_is_not_a_final_veto(self):
         rows = scenario()
@@ -59,6 +70,15 @@ class LowUpperFateTests(unittest.TestCase):
         rows[-1]["candidate_id"] = "c1"
         self.assertEqual(reconcile_native_low_upper(rows)[
             "native_low_upper_branch_veto_sources"], 2)
+        result = reconcile_native_low_upper(rows)
+        self.assertEqual(result["native_low_upper_final_lane_decisive_veto_sources"], 0)
+        self.assertEqual(result["native_low_upper_branch_veto_unresolved_sources"], 2)
+
+    def test_candidate_inventory_without_low_selector_is_never_visited(self):
+        rows = [evt("candidate_transform", "c1", "cluster_from_raw",
+                    "observed", 60.)]
+        result = reconcile_native_low_upper(rows)
+        self.assertEqual(result["native_low_upper_never_visited_sources"], 1)
 
     def test_adversarial_branch_mutations_rejected(self):
         for corruption in ("missing_gate", "swap_gate", "wrong_bpm",

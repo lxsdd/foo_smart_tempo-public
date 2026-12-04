@@ -111,6 +111,10 @@ $script:lowRouteTraceKeys=@(
   'NATIVE_LOW_UPPER_COMPLETE_INVOCATIONS',
   'NATIVE_LOW_UPPER_RANKED_SOURCES',
   'NATIVE_LOW_UPPER_CONTINUED_TO_THRESHOLD',
+  'NATIVE_LOW_UPPER_FINAL_LANE_DECISIVE_VETO_SOURCES',
+  'NATIVE_LOW_UPPER_PROVISIONAL_EXCLUSION_SOURCES',
+  'NATIVE_LOW_UPPER_BRANCH_VETO_UNRESOLVED_SOURCES',
+  'NATIVE_LOW_UPPER_NEVER_VISITED_SOURCES',
   'SELECTOR_COMPARE_LOW_CONTINUOUS_WINS',
   'SELECTOR_COMPARE_LOW_CONTINUOUS_LOSSES')
 # Raw CUE witness belongs only to its source-path gate, not the frozen BPM pilots.
@@ -232,10 +236,10 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
     $supplementalProof=$inputFile+'.native-supplemental'
     if (-not (Test-Path -LiteralPath $supplementalProof -PathType Leaf) -or
         (Get-Content -LiteralPath $supplementalProof -Raw) -cne
-        "SMART_TEMPO_CI_NATIVE_SUPPLEMENTAL=PASS`n") {
-      throw 'Original host did not prove native supplemental object and writer guard'
+        "SMART_TEMPO_CI_NATIVE_SUPPLEMENTAL=PASS`nSMART_TEMPO_CI_NATIVE_SUPPLEMENTAL_SOURCE_WRITER=PASS`n") {
+      throw 'Original host did not prove supplemental source identity through final writer output'
     }
-    Write-Host ("SMART_TEMPO_NATIVE_SUPPLEMENTAL_{0}_{1}=PASS" -f $Architecture,$label)
+    Write-Host ("SMART_TEMPO_NATIVE_SUPPLEMENTAL_SOURCE_WRITER_{0}_{1}=PASS" -f $Architecture,$label)
     # Independently qualified raw alias + raw support fallback decisions.
     # Three separate *native* selector calls use CI-only fabricated objects.
     $rawProof=$inputFile+'.native-raw-fallback'
@@ -610,6 +614,10 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
           if ($traceEvidence['NATIVE_LOW_UPPER_COMPLETE_INVOCATIONS'] -lt 1 -or
               $traceEvidence['NATIVE_LOW_UPPER_RANKED_SOURCES'] -lt 1 -or
               $traceEvidence['NATIVE_LOW_UPPER_CONTINUED_TO_THRESHOLD'] -ne 0 -or
+              $traceEvidence['NATIVE_LOW_UPPER_FINAL_LANE_DECISIVE_VETO_SOURCES'] -lt 1 -or
+              $traceEvidence['NATIVE_LOW_UPPER_PROVISIONAL_EXCLUSION_SOURCES'] -ne 0 -or
+              $traceEvidence['NATIVE_LOW_UPPER_BRANCH_VETO_UNRESOLVED_SOURCES'] -ne 0 -or
+              $traceEvidence['NATIVE_LOW_UPPER_NEVER_VISITED_SOURCES'] -ne 0 -or
               $invocations -ne 0 -or $vetoes -ne 0 -or $winners -ne 0 -or
               $wins -ne 0 -or $losses -ne 0) {
             throw "Jittered decoded WAV did not preserve the observed upper-pool preemption: upper=$($traceEvidence['NATIVE_LOW_UPPER_RANKED_SOURCES']) continued=$($traceEvidence['NATIVE_LOW_UPPER_CONTINUED_TO_THRESHOLD']) invocations=$invocations winners=$winners wins=$wins losses=$losses"
@@ -632,6 +640,10 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
           if ($traceEvidence['NATIVE_LOW_UPPER_COMPLETE_INVOCATIONS'] -lt 1 -or
               $traceEvidence['NATIVE_LOW_UPPER_RANKED_SOURCES'] -lt 1 -or
               $traceEvidence['NATIVE_LOW_UPPER_CONTINUED_TO_THRESHOLD'] -ne 0 -or
+              $traceEvidence['NATIVE_LOW_UPPER_FINAL_LANE_DECISIVE_VETO_SOURCES'] -lt 1 -or
+              $traceEvidence['NATIVE_LOW_UPPER_PROVISIONAL_EXCLUSION_SOURCES'] -ne 0 -or
+              $traceEvidence['NATIVE_LOW_UPPER_BRANCH_VETO_UNRESOLVED_SOURCES'] -ne 0 -or
+              $traceEvidence['NATIVE_LOW_UPPER_NEVER_VISITED_SOURCES'] -ne 0 -or
               $invocations -ne 0 -or $vetoes -ne 0 -or $winners -ne 0 -or
               $wins -ne 0 -or $losses -ne 0) {
             throw 'Observed native upper low-pulse winner did not preempt the continuous rescue as expected'
