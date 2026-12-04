@@ -251,6 +251,16 @@ struct EventWriter {
     lines += ",\"score\":" + safe_num(score);
     lines += ",\"support\":" + safe_num(support) + "}}\n";
   }
+  void push_supplemental_gate(
+      const char* reason, const std::string& id, double bpm, double score,
+      double support, const std::vector<std::string>& parents,
+      const std::vector<std::pair<const char*, double>>& evidence) {
+    push("supplemental_diagnostic", "observed", reason, id, parents,
+         bpm, score, support);
+    for (const auto& [key, value] : evidence)
+      lines.insert(lines.size() - 3,
+                   ",\"" + std::string(key) + "\":" + safe_num(value));
+  }
   void push_resource(const ProcessResourceObservation& r, const std::string& fixture_hash) {
     push("resource_usage", "observed", "process_resource_snapshot",
          "", {}, 0.0, 0.0, 0.0);
@@ -631,42 +641,173 @@ inline bool record(
   // Exact selected supplemental object from the analysis-owned input objects.
   std::vector<std::string> supplemental_id;
   double supplemental_bpm = 0.0;
+  double supplemental_score = 0.0;
+  double supplemental_support = 0.0;
+  const void* selected_supplemental_object = nullptr;
+  const char* selected_supplemental_source = nullptr;
   if (policyPointer.kind != mir_pipeline::MirCiSupplementalKind::none) {
     if (!policyPointer.observed || policyPointer.in_fullboard ||
         policyPointer.object == nullptr) return reject(__LINE__);
-    const char* source = nullptr;
-    double score = 0.0, support = 0.0;
     if (policyPointer.kind == mir_pipeline::MirCiSupplementalKind::material_risk &&
         risk != nullptr && policyPointer.object == risk) {
-      source = "material_risk_source";
+      selected_supplemental_source = "material_risk_source";
       supplemental_bpm = risk->best_bpm;
-      score = risk->best_score;
+      supplemental_score = risk->best_score;
     } else if (policyPointer.kind ==
                    mir_pipeline::MirCiSupplementalKind::partial_bar_aggregate &&
                partial != nullptr && policyPointer.object == partial) {
-      source = "partial_bar_aggregate_source";
+      selected_supplemental_source = "partial_bar_aggregate_source";
       supplemental_bpm = partial->local_exact_bpm;
-      score = partial->score_sum;
+      supplemental_score = partial->score_sum;
     } else if (policyPointer.kind ==
                    mir_pipeline::MirCiSupplementalKind::partial_bar_topk) {
       for (const auto& candidate : topK) {
         if (policyPointer.object != &candidate) continue;
-        source = "partial_bar_topk_source";
+        selected_supplemental_source = "partial_bar_topk_source";
         supplemental_bpm = candidate.local_exact_bpm;
-        score = candidate.local_exact_score;
-        support = candidate.score_ratio_to_top;
+        supplemental_score = candidate.local_exact_score;
+        supplemental_support = candidate.score_ratio_to_top;
         break;
       }
     }
-    if (!source || !finite_bpm(supplemental_bpm) ||
-        supplemental_bpm <= 0.0 || !std::isfinite(score) ||
-        !std::isfinite(support) ||
+    if (!selected_supplemental_source || !finite_bpm(supplemental_bpm) ||
+        supplemental_bpm <= 0.0 || !std::isfinite(supplemental_score) ||
+        !std::isfinite(supplemental_support) ||
         std::abs(supplemental_bpm - policyPointer.bpm) > 0.001)
       return reject(__LINE__);
-    supplemental_id.push_back(out.create_id());
-    out.push("supplemental_candidate", "observed", source,
-             supplemental_id.front(), {}, supplemental_bpm, score, support);
+    selected_supplemental_object = policyPointer.object;
   } else if (policyPointer.object != nullptr) return reject(__LINE__);
+  // Observe every real analyzer-owned supplemental object, including objects
+  // rejected before pointer selection. The decision remains untouched.
+  std::vector<std::pair<const void*, std::string>> supplemental_diagnostics;
+  const auto emit_partial_diagnostic = [&](
+      const char* reason, const void* object, double coarseBpm,
+      double localBpm, double localScore, double support,
+      double rank1Support, double top5Support, double segmentSupport,
+      double runnerRatio, double fullboardBpm, double familyRatio,
+      double familyScoreRatio) {
+    const auto id = out.create_id();
+    const double centerZ = policy.prior_spread_bpm > 0.0
+        ? std::abs(localBpm - policy.prior_center_bpm) /
+              policy.prior_spread_bpm
+        : 0.0;
+    std::vector<std::pair<const char*, double>> metrics = {
+        {"coarse_bpm", coarseBpm}, {"current_bpm", policy.current_bpm},
+        {"prior_center_bpm", policy.prior_center_bpm},
+        {"prior_spread_bpm", policy.prior_spread_bpm},
+        {"center_z", centerZ}, {"route_matched", policy.route_matched ? 1.0 : 0.0},
+        {"generic_route", policy.generic_route ? 1.0 : 0.0},
+        {"rank1_support", rank1Support}, {"top5_support", top5Support},
+        {"segment_support", segmentSupport}, {"runner_up_ratio", runnerRatio},
+        {"fullboard_bpm", fullboardBpm}, {"family_ratio", familyRatio},
+        {"family_score_ratio", familyScoreRatio},
+        {"comparison_gain", localScore - policy.current_local_exact_score},
+        {"exact_coarse_delta", std::abs(localBpm - coarseBpm)},
+        {"family_runner_threshold", mir_pipeline::kMirPolicyPartialBarMaxRunnerRatio},
+        {"family_center_z_threshold", mir_pipeline::kMirPolicyPartialBarMaxCenterZ},
+        {"family_score_threshold", mir_pipeline::kMirPolicyPartialBarMinLocalExactScore},
+        {"rank1_threshold", mir_pipeline::kMirPolicyPartialBarMinRank1Support},
+        {"top5_threshold", mir_pipeline::kMirPolicyPartialBarMinTop5Support},
+        {"segment_threshold", mir_pipeline::kMirPolicyPartialBarMinSegmentSupport},
+        {"topk_relation_threshold", mir_pipeline::kMirPolicyPartialBarTopKRelationTolerance},
+        {"topk_center_threshold", mir_pipeline::kMirPolicyPartialBarTopKRationalMaxCenterZ},
+        {"topk_exact_score_threshold", mir_pipeline::kMirPolicyPartialBarTopKRationalMinExactScore},
+        {"topk_score_ratio_threshold", mir_pipeline::kMirPolicyPartialBarTopKRationalMinScoreRatio},
+        {"topk_exact_to_max_threshold", mir_pipeline::kMirPolicyPartialBarTopKRationalMinExactToMax},
+        {"exact_half_current_threshold", mir_pipeline::kMirPolicyPartialBarExactHalfMinCurrentBpm},
+        {"exact_half_runner_threshold", mir_pipeline::kMirPolicyPartialBarExactHalfMaxRunnerRatio},
+        {"exact_half_score_threshold", mir_pipeline::kMirPolicyPartialBarExactHalfMinLocalExactScore},
+        {"family_gate", (policy.route_matched && !policy.generic_route &&
+          policy.prior_center_bpm > 0.0 && policy.prior_spread_bpm > 0.0 &&
+          segmentSupport > 0.0 &&
+          std::abs(localBpm - coarseBpm) <=
+              mir_pipeline::kMirPolicyPartialBarMaxExactCoarseDelta &&
+          rank1Support >= mir_pipeline::kMirPolicyPartialBarMinRank1Support &&
+          top5Support >= mir_pipeline::kMirPolicyPartialBarMinTop5Support &&
+          segmentSupport >= mir_pipeline::kMirPolicyPartialBarMinSegmentSupport &&
+          centerZ <= mir_pipeline::kMirPolicyPartialBarMaxCenterZ &&
+          runnerRatio <= mir_pipeline::kMirPolicyPartialBarMaxRunnerRatio &&
+          localScore >= mir_pipeline::kMirPolicyPartialBarMinLocalExactScore)
+              ? 1.0 : 0.0},
+        {"topk_gate", (policy.route_matched && !policy.generic_route &&
+          policy.prior_center_bpm > 0.0 && policy.prior_spread_bpm > 0.0 &&
+          segmentSupport >= mir_pipeline::kMirPolicyPartialBarTopKMinSegmentSupport &&
+          top5Support > 0.0 &&
+          familyRatio <= mir_pipeline::kMirPolicyPartialBarTopKRelationTolerance &&
+          centerZ <= mir_pipeline::kMirPolicyPartialBarTopKRationalMaxCenterZ &&
+          localScore >= mir_pipeline::kMirPolicyPartialBarTopKRationalMinExactScore &&
+          support >= mir_pipeline::kMirPolicyPartialBarTopKRationalMinScoreRatio &&
+          familyScoreRatio >= mir_pipeline::kMirPolicyPartialBarTopKRationalMinExactToMax)
+              ? 1.0 : 0.0},
+        {"exact_half_current_gate", policy.current_bpm >=
+              mir_pipeline::kMirPolicyPartialBarExactHalfMinCurrentBpm ? 1.0 : 0.0},
+        {"exact_half_delta", std::abs(localBpm - policy.current_bpm * 0.5)},
+        {"exact_half_relation_gate",
+          std::abs(localBpm - policy.current_bpm * 0.5) <=
+              (std::max)(0.75, policy.current_bpm * 0.01) ? 1.0 : 0.0},
+        {"exact_half_rank1_gate", rank1Support >=
+              mir_pipeline::kMirPolicyPartialBarMinRank1Support ? 1.0 : 0.0},
+        {"exact_half_top5_gate", top5Support >=
+              mir_pipeline::kMirPolicyPartialBarMinTop5Support ? 1.0 : 0.0},
+        {"exact_half_segment_gate", segmentSupport >=
+              mir_pipeline::kMirPolicyPartialBarMinSegmentSupport ? 1.0 : 0.0},
+        {"exact_half_runner_gate", runnerRatio <=
+              mir_pipeline::kMirPolicyPartialBarExactHalfMaxRunnerRatio ? 1.0 : 0.0},
+        {"exact_half_score_gate", localScore >=
+              mir_pipeline::kMirPolicyPartialBarExactHalfMinLocalExactScore ? 1.0 : 0.0}};
+    out.push_supplemental_gate(reason, id, localBpm, localScore, support, {}, metrics);
+    supplemental_diagnostics.emplace_back(object, id);
+  };
+  if (partial != nullptr && partial->candidate && partial->total_segment_count > 0) {
+    const double total = static_cast<double>(partial->total_segment_count);
+    const double segment = static_cast<double>(partial->segment_count) / total;
+    emit_partial_diagnostic("partial_bar_aggregate_source", partial,
+        partial->coarse_bpm, partial->local_exact_bpm,
+        partial->local_exact_score,
+        static_cast<double>(partial->rank1_hits) / total,
+        static_cast<double>(partial->rank1_hits) / total,
+        static_cast<double>(partial->top5_hits) / total, segment,
+        partial->runner_up_score_ratio, 0.0,
+        partial->runner_up_score_ratio,
+        partial->local_exact_score / (std::max)(partial->score_sum, 1e-12));
+  }
+  for (const auto& candidate : topK) {
+    if (candidate.total_segment_count == 0) continue;
+    const double total = static_cast<double>(candidate.total_segment_count);
+    const double maximum = [&]() {
+      double value = 0.0;
+      for (const auto& row : topK) value = (std::max)(value, row.local_exact_score);
+      return value;
+    }();
+    double relationError = 0.0;
+    if (candidate.local_exact_bpm > 0.0 && candidate.fullboard_bpm > 0.0) {
+      const double ratio = candidate.local_exact_bpm / candidate.fullboard_bpm;
+      relationError = (std::min)({
+          std::abs(ratio / (4.0 / 3.0) - 1.0),
+          std::abs(ratio / 1.5 - 1.0), std::abs(ratio / 2.0 - 1.0)});
+    }
+    emit_partial_diagnostic("partial_bar_topk_source", &candidate,
+        candidate.coarse_bpm, candidate.local_exact_bpm,
+        candidate.local_exact_score, candidate.score_ratio_to_top,
+        static_cast<double>(candidate.rank1_hits) / total,
+        static_cast<double>(candidate.top5_hits) / total,
+        static_cast<double>(candidate.segment_count) / total,
+        candidate.score_ratio_to_top, candidate.fullboard_bpm,
+        relationError,
+        maximum > 0.0 ? candidate.local_exact_score / maximum : 0.0);
+  }
+  if (selected_supplemental_object != nullptr) {
+    const auto found = std::find_if(supplemental_diagnostics.begin(),
+        supplemental_diagnostics.end(), [&](const auto& item) {
+          return item.first == selected_supplemental_object;
+        });
+    if (found == supplemental_diagnostics.end()) return reject(__LINE__);
+    const auto id = out.create_id();
+    out.push("supplemental_candidate", "observed", selected_supplemental_source,
+             id, {found->second}, supplemental_bpm, supplemental_score,
+             supplemental_support);
+    supplemental_id.push_back(id);
+  }
   // Exactly one measured ingress per original RAW source, before all gates.
   std::size_t ingressCount = 0;
   bool selectorGateStarted = false;

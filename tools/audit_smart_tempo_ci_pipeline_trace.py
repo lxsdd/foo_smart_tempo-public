@@ -43,6 +43,21 @@ MAX_BYTES, MAX_LINES = 2 * 1024 * 1024, 16500
 FIELDS = frozenset(("schema", "analysis_id", "sequence", "stage", "outcome",
                     "reason_code", "candidate_id", "parent_candidate_ids", "metrics"))
 METRICS = frozenset(("bpm", "score", "support"))
+SUPPLEMENTAL_DIAGNOSTIC_METRICS = METRICS | frozenset((
+    "coarse_bpm", "current_bpm", "prior_center_bpm", "prior_spread_bpm",
+    "center_z", "route_matched", "generic_route", "rank1_support",
+    "top5_support", "segment_support", "runner_up_ratio", "fullboard_bpm",
+    "family_ratio", "family_score_ratio", "exact_coarse_delta", "family_gate",
+    "comparison_gain", "family_runner_threshold", "family_center_z_threshold",
+    "family_score_threshold", "rank1_threshold", "top5_threshold",
+    "segment_threshold", "topk_relation_threshold", "topk_center_threshold",
+    "topk_exact_score_threshold", "topk_score_ratio_threshold",
+    "topk_exact_to_max_threshold", "exact_half_current_threshold",
+    "exact_half_runner_threshold", "exact_half_score_threshold",
+    "topk_gate", "exact_half_current_gate", "exact_half_delta",
+    "exact_half_relation_gate", "exact_half_rank1_gate",
+    "exact_half_top5_gate", "exact_half_segment_gate",
+    "exact_half_runner_gate", "exact_half_score_gate"))
 PRIMARY_SELECT_METRICS = METRICS | frozenset((
     "cluster_bpm", "local_exact_bpm", "local_exact_delta"))
 LOW_POOL_METRICS = METRICS | frozenset(("low_pool_epoch",))
@@ -87,7 +102,8 @@ WINDOW_METRICS = METRICS | frozenset(("pass_index", "pass_total", "start_sec",
 WINDOW_SEEK_METRICS = frozenset(("known_length_sec", "planned_window_sec",
     "offset_pct", "seek_target_sec", "can_seek", "seek_invoked", "seek_returned"))
 CREATORS = frozenset(("candidate_create", "candidate_transform",
-                      "policy_eligibility", "supplemental_candidate",
+                      "policy_eligibility", "supplemental_diagnostic",
+                      "supplemental_candidate",
                       "manual_source", "manual_export"))
 ENUMS = {
     "decode_window": ("observed", "actual_decoded_extent"),
@@ -106,6 +122,7 @@ ENUMS = {
     "primary_veto_ledger": ("excluded", None),
     "policy_eligibility": ("included", None),
     "supplemental_candidate": ("observed", None),
+    "supplemental_diagnostic": ("observed", None),
     "primary_select": (None, None),
     "primary_hold": (None, None),
     "policy_stage_path": ("observed", None),
@@ -283,6 +300,7 @@ def validate(rows: list[dict], *, require_windows: bool = False,
         "candidate_create": 0, "candidate_transform": 1,
         "primary_eligibility": 1, "policy_filter": 2, "policy_eligibility": 2,
         "supplemental_candidate": 2,
+        "supplemental_diagnostic": 2,
         "candidate_filter": 3, "primary_rank": 3, "primary_compare": 3,
         "primary_terminal": 3, "primary_disposition": 3,
         "primary_first_exclusion": 3, "primary_veto_resolution": 3,
@@ -366,6 +384,7 @@ def validate(rows: list[dict], *, require_windows: bool = False,
                             else POLICY_TERMINAL_METRICS if stage == "policy_terminal"
                             else WRITER_SOURCE_METRICS if stage == "writer_resolution"
                             else PRIMARY_HOLD_METRICS if stage == "primary_hold"
+                            else SUPPLEMENTAL_DIAGNOSTIC_METRICS if stage == "supplemental_diagnostic"
                             else PRIMARY_SELECT_METRICS if (
                                 stage == "primary_select" and
                                 isinstance(item["metrics"], dict) and
@@ -383,6 +402,20 @@ def validate(rows: list[dict], *, require_windows: bool = False,
                     measured["rows"] != int(measured["rows"]) or
                     not 0 <= measured["rows"] <= 10000000):
                 raise TraceError("out-of-domain native source evidence")
+        if stage == "supplemental_diagnostic":
+            m = item["metrics"]
+            if (item["reason_code"] not in ALLOWED_SUPPLEMENTAL_SOURCES or
+                    not 0 < m["coarse_bpm"] <= 2000 or
+                    not 0 <= m["rank1_support"] <= 1 or
+                    not 0 <= m["top5_support"] <= 1 or
+                    not 0 <= m["segment_support"] <= 1 or
+                    any(m[k] not in (0, 1) for k in (
+                        "route_matched", "generic_route", "family_gate",
+                        "topk_gate", "exact_half_current_gate",
+                        "exact_half_relation_gate", "exact_half_rank1_gate",
+                        "exact_half_top5_gate", "exact_half_segment_gate",
+                        "exact_half_runner_gate", "exact_half_score_gate"))):
+                raise TraceError("invalid measured supplemental gate telemetry")
         if low_episode and (item["metrics"]["low_pool_epoch"] !=
                             int(item["metrics"]["low_pool_epoch"]) or
                             not 1 <= item["metrics"]["low_pool_epoch"] <= 128):
@@ -463,10 +496,15 @@ def validate(rows: list[dict], *, require_windows: bool = False,
                     raise TraceError("unrecognized manual source identity")
             if stage == "candidate_create" and item["reason_code"] not in RAW_SOURCE_MASKS:
                 raise TraceError("raw source origin missing or fabricated")
-            if stage == "supplemental_candidate" and (
+            if stage == "supplemental_diagnostic" and (
                     parents or item["reason_code"] not in ALLOWED_SUPPLEMENTAL_SOURCES or
                     bpm <= 0):
-                raise TraceError("unmeasured or fabricated supplemental source")
+                raise TraceError("unmeasured or fabricated supplemental diagnostic")
+            if stage == "supplemental_candidate" and (
+                    len(parents) != 1 or ids[parents[0]] != "supplemental_diagnostic" or
+                    item["reason_code"] not in ALLOWED_SUPPLEMENTAL_SOURCES or bpm <= 0 or
+                    abs(bpm - candidate_bpm[parents[0]]) >= 0.001):
+                raise TraceError("selected supplemental source lost object identity")
             if candidate_id is None or candidate_id in ids:
                 raise TraceError("duplicated or missing created candidate ID")
             if int(candidate_id[1:]) != len(ids):
@@ -1774,7 +1812,8 @@ def main() -> None:
     parser.add_argument("--trace", required=True, type=Path)
     parser.add_argument("--require-windows", action="store_true")
     a = parser.parse_args()
-    result = validate(load(a.trace), require_windows=a.require_windows,
+    rows = load(a.trace)
+    result = validate(rows, require_windows=a.require_windows,
                       require_seek=a.require_windows,
                       require_segments=a.require_windows,
                       require_native_comparator=a.require_windows,
@@ -1785,6 +1824,13 @@ def main() -> None:
                       require_policy_branch=a.require_windows,
                       require_ingress=a.require_windows)
     print("SMART_TEMPO_CI_PIPELINE_TRACE_SCHEMA=PASS")
+    for row in rows:
+        if row["stage"] == "supplemental_diagnostic":
+            print("SMART_TEMPO_TRACE_SUPPLEMENTAL_DIAGNOSTIC=" + json.dumps({
+                "candidate_id": row["candidate_id"],
+                "reason_code": row["reason_code"],
+                "metrics": row["metrics"]}, sort_keys=True,
+                separators=(",", ":")))
     for key, value in result.items():
         print(f"SMART_TEMPO_TRACE_{key.upper()}={value}")
 

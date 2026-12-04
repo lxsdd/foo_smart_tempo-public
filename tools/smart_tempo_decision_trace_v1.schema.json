@@ -64,6 +64,7 @@
         "manual_export",
         "candidate_fate",
         "policy_hold_release",
+        "supplemental_diagnostic",
         "supplemental_candidate",
         "measured_witness",
         "final_output",
