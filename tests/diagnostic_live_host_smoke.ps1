@@ -945,11 +945,16 @@ try {
   $supplementalRoot=Join-Path (Join-Path $root 'supplemental-policy-route') 'synthetic-oracle'
   python ./tools/generate_synthetic_supplemental_policy_route.py --output $supplementalRoot
   if ($LASTEXITCODE -ne 0) { throw 'Supplemental Policy synthetic WAV generation failed' }
-  $supplementalManifest=Get-Content -LiteralPath (Join-Path $supplementalRoot 'manifest.json') -Raw | ConvertFrom-Json
+  $supplementalManifestPath=Join-Path $supplementalRoot 'manifest.json'
+  $supplementalManifest=Get-Content -LiteralPath $supplementalManifestPath -Raw | ConvertFrom-Json
   if ($supplementalManifest.selection_oracle -ne $null -or
-      $supplementalManifest.cases.Count -ne 5) {
-    throw 'Supplemental Policy batch manifest is not the fixed oracle-free five-case set'
+      $supplementalManifest.cases.Count -ne 8) {
+    throw 'Supplemental Policy batch manifest is not the fixed oracle-free eight-case set'
   }
+  $supplementalGeneratorHash=(Get-FileHash -LiteralPath './tools/generate_synthetic_supplemental_policy_route.py' -Algorithm SHA256).Hash.ToLowerInvariant()
+  $supplementalManifestHash=(Get-FileHash -LiteralPath $supplementalManifestPath -Algorithm SHA256).Hash.ToLowerInvariant()
+  Write-Host ('SUPPLEMENTAL_POLICY_GENERATOR_SHA256='+$supplementalGeneratorHash)
+  Write-Host ('SUPPLEMENTAL_POLICY_MANIFEST_SHA256='+$supplementalManifestHash)
   foreach ($case in $supplementalManifest.cases) {
     $caseRoot=Join-Path (Join-Path $supplementalRoot $case.id) 'synthetic-oracle'
     $supplementalWav=Join-Path $caseRoot 'supplemental_policy_pair.wav'

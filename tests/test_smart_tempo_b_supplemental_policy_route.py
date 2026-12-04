@@ -44,8 +44,16 @@ class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
         rows = manifest1["cases"]
         self.assertEqual([row["id"] for row in rows], [
             "pair_base", "pair_accented", "pair_segmented",
-            "triple_overlay", "pair_long_segmented"])
+            "triple_overlay", "pair_long_segmented",
+            "pair_segmented_high_accent", "pair_segmented_high_dominant",
+            "pair_segmented_shifted_boundary"])
         self.assertEqual(len({row["seed"] for row in rows}), len(rows))
+        targeted = rows[-3:]
+        self.assertEqual({row["low_period_samples"] for row in targeted}, {11429})
+        self.assertEqual({row["high_period_samples"] for row in targeted}, {5714})
+        self.assertGreater(len({row["high_accent_scale"] for row in targeted}), 1)
+        self.assertGreater(len({tuple(map(tuple, row["segments_seconds"]))
+                                for row in targeted}), 1)
         self.assertGreater(len({row["duration_seconds"] for row in rows}), 1)
         self.assertGreater(len({row["low_period_samples"] for row in rows}), 1)
         self.assertTrue(any(row["overlay_sample_positions"] for row in rows))
@@ -83,6 +91,8 @@ class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
         trace = (ROOT / "tests" / "ci_pipeline_trace.h").read_text()
         for token in (
                 "generate_synthetic_supplemental_policy_route.py",
+                "SUPPLEMENTAL_POLICY_GENERATOR_SHA256=",
+                "SUPPLEMENTAL_POLICY_MANIFEST_SHA256=",
                 "supplementalManifest.cases",
                 "$case.wav_sha256",
                 "-RequireDecodedPolicySourceIdentity",

@@ -21,8 +21,10 @@ CLICK_SAMPLES = 120
 
 # The cases are a small deterministic search around observed native gate
 # failures: half-pulse candidates with stronger accents/longer segments, plus
-# one three-to-one overlay to probe an existing non-half family path.  Periods
-# are signal-construction inputs only; no BPM labels or references are emitted.
+# targeted variants around the segmented candidate whose exact-score gain
+# passed but rank-1/runner gates did not. One three-to-one overlay probes an
+# existing non-half family path. Periods are signal inputs only; no BPM labels
+# or references are emitted.
 CASES = (
     {
         "id": "pair_base",
@@ -111,6 +113,60 @@ CASES = (
         "low_jitter_samples": 320,
         "high_jitter_samples": 160,
         "seed": 4104,
+        "overlay_period_samples": 0,
+        "overlay_amplitude": 0,
+    },
+    {
+        "id": "pair_segmented_high_accent",
+        "duration_seconds": 32,
+        "low_period_samples": 11429,
+        "high_period_samples": 5714,
+        "low_amplitude": 3000,
+        "high_amplitude": 19000,
+        "segments_seconds": [[0, 13], [16, 32]],
+        "low_accent_every": 3,
+        "low_accent_scale": 1.2,
+        "high_accent_every": 2,
+        "high_accent_scale": 1.65,
+        "low_jitter_samples": 100,
+        "high_jitter_samples": 40,
+        "seed": 4105,
+        "overlay_period_samples": 0,
+        "overlay_amplitude": 0,
+    },
+    {
+        "id": "pair_segmented_high_dominant",
+        "duration_seconds": 32,
+        "low_period_samples": 11429,
+        "high_period_samples": 5714,
+        "low_amplitude": 2200,
+        "high_amplitude": 24000,
+        "segments_seconds": [[0, 13], [16, 32]],
+        "low_accent_every": 4,
+        "low_accent_scale": 1.1,
+        "high_accent_every": 2,
+        "high_accent_scale": 1.8,
+        "low_jitter_samples": 80,
+        "high_jitter_samples": 20,
+        "seed": 4106,
+        "overlay_period_samples": 0,
+        "overlay_amplitude": 0,
+    },
+    {
+        "id": "pair_segmented_shifted_boundary",
+        "duration_seconds": 32,
+        "low_period_samples": 11429,
+        "high_period_samples": 5714,
+        "low_amplitude": 4000,
+        "high_amplitude": 22000,
+        "segments_seconds": [[0, 11], [14, 32]],
+        "low_accent_every": 3,
+        "low_accent_scale": 1.25,
+        "high_accent_every": 3,
+        "high_accent_scale": 1.5,
+        "low_jitter_samples": 80,
+        "high_jitter_samples": 30,
+        "seed": 4107,
         "overlay_period_samples": 0,
         "overlay_amplitude": 0,
     },
