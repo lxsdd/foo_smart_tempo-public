@@ -2018,6 +2018,7 @@ class NativePipelineTraceTests(unittest.TestCase):
         self.assertEqual(result["supplemental_selected_sources"], 1)
         self.assertEqual(result["indexed_supplemental_final_witness"], 1)
         for key in ("wrong_id", "same_bpm_wrong_object", "lost_source", "wrong_board_flag",
+                    "nonpositive_diagnostic",
                     "wrong_bpm", "foreign_kind", "duplicate",
                     "witness_source_lost", "witness_source_forged",
                     "unindexed_selected_source"):
@@ -2028,6 +2029,8 @@ class NativePipelineTraceTests(unittest.TestCase):
                     next(row for row in bad if row["stage"] == "measured_witness")["parent_candidate_ids"] = ["c2"]
                 elif key == "same_bpm_wrong_object":
                     next(row for row in bad if row["stage"] == "supplemental_candidate")["parent_candidate_ids"] = ["c2"]
+                elif key == "nonpositive_diagnostic":
+                    next(row for row in bad if row["stage"] == "supplemental_diagnostic")["metrics"]["bpm"] = 0.
                 elif key == "lost_source": bad.pop(4)
                 elif key == "wrong_board_flag": next(row for row in bad if row["stage"] == "policy_pointer")["metrics"]["support"] = 1.
                 elif key == "wrong_bpm": next(row for row in bad if row["stage"] == "supplemental_diagnostic")["metrics"]["bpm"] = 140.
