@@ -920,34 +920,53 @@ try {
   Run-Case $installer $root $continuousJitteredCue @($continuousJitteredWav,$continuousJitteredCue) 1 `
     'SYNTHETIC_low_continuous_jittered_unreached_chill' -RequireLowContinuousJitteredUnreachedCoverage
   # Route-only decoded host stimulus: the unmatched CUE is a negative control
-  # over the exact same PCM, while the Chill CUE may exercise Policy's
-  # measured partial-bar TopK release. Neither case carries an accuracy BPM.
+  # over the baseline PCM. The matched CUE batch varies pulse relation,
+  # accents, segmented duration, jitter and overlay using actual decoded WAVs.
+  # Neither the manifest nor any reference BPM is passed to the selector.
   $supplementalRoot=Join-Path (Join-Path $root 'supplemental-policy-route') 'synthetic-oracle'
   python ./tools/generate_synthetic_supplemental_policy_route.py --output $supplementalRoot
   if ($LASTEXITCODE -ne 0) { throw 'Supplemental Policy synthetic WAV generation failed' }
-  $supplementalWav=Join-Path $supplementalRoot 'supplemental_policy_pair.wav'
-  $supplementalChillCue=Join-Path $supplementalRoot 'supplemental_policy_chill.cue'
-  $supplementalUnmatchedCue=Join-Path $supplementalRoot 'supplemental_policy_unmatched.cue'
-  if ((Test-Path -LiteralPath $supplementalChillCue) -or
-      (Test-Path -LiteralPath $supplementalUnmatchedCue)) {
-    throw 'Stale Supplemental Policy route CUE'
+  $supplementalManifest=Get-Content -LiteralPath (Join-Path $supplementalRoot 'manifest.json') -Raw | ConvertFrom-Json
+  if ($supplementalManifest.selection_oracle -ne $null -or
+      $supplementalManifest.cases.Count -ne 5) {
+    throw 'Supplemental Policy batch manifest is not the fixed oracle-free five-case set'
   }
-  [IO.File]::WriteAllLines($supplementalChillCue,@(
-    'REM GENRE "Chill"',
-    'FILE "supplemental_policy_pair.wav" WAVE',
-    '  TRACK 01 AUDIO',
-    '    INDEX 01 00:00:00'
-  ),[Text.Encoding]::ASCII)
-  [IO.File]::WriteAllLines($supplementalUnmatchedCue,@(
-    'REM GENRE "Acapella"',
-    'FILE "supplemental_policy_pair.wav" WAVE',
-    '  TRACK 01 AUDIO',
-    '    INDEX 01 00:00:00'
-  ),[Text.Encoding]::ASCII)
-  Run-Case $installer $root $supplementalChillCue @($supplementalWav,$supplementalChillCue) 1 `
-    'SYNTHETIC_supplemental_policy_chill' -RequireDecodedPolicySourceIdentity
-  Run-Case $installer $root $supplementalUnmatchedCue @($supplementalWav,$supplementalUnmatchedCue) 1 `
-    'SYNTHETIC_supplemental_policy_unmatched' -RequireNoSupplementalPolicyReadmission
+  foreach ($case in $supplementalManifest.cases) {
+    $caseRoot=Join-Path (Join-Path $supplementalRoot $case.id) 'synthetic-oracle'
+    $supplementalWav=Join-Path $caseRoot 'supplemental_policy_pair.wav'
+    $supplementalChillCue=Join-Path $caseRoot 'supplemental_policy_chill.cue'
+    if (-not (Test-Path -LiteralPath $supplementalWav -PathType Leaf) -or
+        (Get-FileHash -LiteralPath $supplementalWav -Algorithm SHA256).Hash.ToLowerInvariant() -cne $case.wav_sha256) {
+      throw ("Supplemental fixture hash mismatch: "+$case.id)
+    }
+    if (Test-Path -LiteralPath $supplementalChillCue) {
+      throw ("Stale Supplemental Policy route CUE: "+$case.id)
+    }
+    [IO.File]::WriteAllLines($supplementalChillCue,@(
+      'REM GENRE "Chill"',
+      'FILE "supplemental_policy_pair.wav" WAVE',
+      '  TRACK 01 AUDIO',
+      '    INDEX 01 00:00:00'
+    ),[Text.Encoding]::ASCII)
+    Write-Host ("SUPPLEMENTAL_POLICY_NATIVE_CASE={0};SHA256={1};SEED={2}" -f `
+      $case.id,$case.wav_sha256,$case.seed)
+    Run-Case $installer $root $supplementalChillCue @($supplementalWav,$supplementalChillCue) 1 `
+      ('SYNTHETIC_supplemental_policy_'+$case.id) -RequireDecodedPolicySourceIdentity
+    if ($case.id -eq 'pair_base') {
+      $supplementalUnmatchedCue=Join-Path $caseRoot 'supplemental_policy_unmatched.cue'
+      if (Test-Path -LiteralPath $supplementalUnmatchedCue) {
+        throw 'Stale Supplemental Policy negative route CUE'
+      }
+      [IO.File]::WriteAllLines($supplementalUnmatchedCue,@(
+        'REM GENRE "Acapella"',
+        'FILE "supplemental_policy_pair.wav" WAVE',
+        '  TRACK 01 AUDIO',
+        '    INDEX 01 00:00:00'
+      ),[Text.Encoding]::ASCII)
+      Run-Case $installer $root $supplementalUnmatchedCue @($supplementalWav,$supplementalUnmatchedCue) 1 `
+        'SYNTHETIC_supplemental_policy_unmatched' -RequireNoSupplementalPolicyReadmission
+    }
+  }
   # Coverage-only original WAV/CUE route, never a single-BPM accuracy case.
   # Four independent 45s pulse families challenge alias-family saturation.
   # Productive Primary is always called on the 40..220 rail (center 130),

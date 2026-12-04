@@ -14,39 +14,50 @@ GENERATOR = ROOT / "tools" / "generate_synthetic_supplemental_policy_route.py"
 
 
 class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
-    def generate(self, directory: Path) -> tuple[bytes, dict]:
+    def generate(self, directory: Path) -> tuple[list[bytes], dict]:
         result = subprocess.run(
             [sys.executable, str(GENERATOR), "--output", str(directory)],
             check=False, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("SUPPLEMENTAL_POLICY_ROUTE_FIXTURE_NO_BPM_ORACLE=PASS",
                       result.stdout)
-        wav_path = directory / "supplemental_policy_pair.wav"
-        payload = wav_path.read_bytes()
-        manifest = json.loads((directory / "reference.json").read_text())
-        return payload, manifest
+        manifest = json.loads((directory / "manifest.json").read_text())
+        payloads = [
+            (directory / row["id"] / "synthetic-oracle" /
+             "supplemental_policy_pair.wav").read_bytes()
+            for row in manifest["cases"]]
+        return payloads, manifest
 
-    def test_decoded_route_fixture_is_deterministic_and_unlabeled(self):
+    def test_bounded_decoded_route_batch_is_deterministic_and_unlabeled(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             first, manifest1 = self.generate(root / "first")
             second, manifest2 = self.generate(root / "second")
         self.assertEqual(first, second)
         self.assertEqual(manifest1, manifest2)
-        row, = manifest1["cases"]
-        self.assertIsNone(row["reference_bpm"])
-        self.assertEqual(row["style"],
-                         "route_coverage_only_dual_family_click_trains")
-        self.assertEqual(row["wav_sha256"], hashlib.sha256(first).hexdigest())
-        self.assertEqual(len(row["lower_family_sample_positions"]), 19)
-        self.assertEqual(len(row["higher_family_sample_positions"]), 38)
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "fixture.wav"
-            path.write_bytes(first)
-            with wave.open(str(path), "rb") as decoded:
-                self.assertEqual((decoded.getnchannels(), decoded.getsampwidth(),
-                                  decoded.getframerate(), decoded.getnframes()),
-                                 (1, 2, 16000, 320000))
+        self.assertEqual(manifest1["schema"], "supplemental_policy_route_batch_v1")
+        self.assertIsNone(manifest1["selection_oracle"])
+        rows = manifest1["cases"]
+        self.assertEqual([row["id"] for row in rows], [
+            "pair_base", "pair_accented", "pair_segmented",
+            "triple_overlay", "pair_long_segmented"])
+        self.assertEqual(len({row["seed"] for row in rows}), len(rows))
+        self.assertGreater(len({row["duration_seconds"] for row in rows}), 1)
+        self.assertGreater(len({row["low_period_samples"] for row in rows}), 1)
+        self.assertTrue(any(row["overlay_sample_positions"] for row in rows))
+        self.assertTrue(any(row["low_accent_every"] for row in rows))
+        for row, payload in zip(rows, first, strict=True):
+            self.assertIsNone(row["reference_bpm"])
+            self.assertEqual(row["style"],
+                             "route_coverage_only_native_decoded_pulse_overlay")
+            self.assertEqual(row["wav_sha256"], hashlib.sha256(payload).hexdigest())
+            with tempfile.TemporaryDirectory() as temp:
+                path = Path(temp) / "fixture.wav"
+                path.write_bytes(payload)
+                with wave.open(str(path), "rb") as decoded:
+                    self.assertEqual((decoded.getnchannels(), decoded.getsampwidth(),
+                                      decoded.getframerate(), decoded.getnframes()),
+                                     (1, 2, 16000, 16000 * row["duration_seconds"]))
 
     def test_existing_output_directory_is_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -68,6 +79,8 @@ class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
         trace = (ROOT / "tests" / "ci_pipeline_trace.h").read_text()
         for token in (
                 "generate_synthetic_supplemental_policy_route.py",
+                "supplementalManifest.cases",
+                "$case.wav_sha256",
                 "-RequireDecodedPolicySourceIdentity",
                 "-RequireNoSupplementalPolicyReadmission",
                 "'REM GENRE \"Chill\"'",
