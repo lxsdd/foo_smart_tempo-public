@@ -526,3 +526,60 @@ Inherited CI #47575521187 at 7a8b7a523a356f441a777ac3c8ec34b81a1b9394:
 both SDK builds and ordinary host loads PASS, existing frozen Legacy
 Win32 supplemental diagnostic FAIL at diagnostic_live_host_smoke.ps1:547,
 zero artifacts. Separate v3 native qualification NOT_RUN.
+
+
+## Source development 12 — detect slower accented grids under a stable incumbent
+
+A stable fast pulse can mask a slower rhythmic level even without the
+existing unresolved-metric-hierarchy gate. The new isolated diagnostic
+examines the exact measured incumbent and candidates from original full
+raw view 4, for integer ratios 2, 3 and 4. Require the existing sustained
+pulse evidence, phase alignment and a cross-validated spectral accent
+profile at that ratio. Require matching observed accent frames, not only
+a matching numeric tempo. Reuse the exploratory occupancy (.75), coherence
+(.8), event fraction (.20), repetition and accent (R2 .70, contrast .25,
+six cycles) thresholds; phase tolerance min(25 ms, 10 percent of the
+incumbent period), 85 percent matched support. Compute profiles lazily
+after the first eligible nested candidate. Out-of-range research candidates
+are skipped. A larger ratio containing an already evidenced shorter
+pattern is marked correlated, not an independent vote. This does not prove
+that a slower level is the perceived tactus, or that its absence proves
+the incumbent is correct. Do not select or halve the terminal BPM.
+
+Add rhythm-slower-metric-v1 as separate top-level slower_metric_evidence
+with ordered source identities, ratio, observed cycle starts/accents,
+shared grid/accents, profile metrics and shorter_pattern flag. Existing
+terminal and receipt schemas remain unchanged. Validate exact candidate
+identity/order, support, observed cell/phase membership, cycle shape,
+counts and correlation marker before serialization. This validates
+structure and candidate support, not independent replay of spectral
+scores or completeness after discarding raw features.
+
+Actual C++17 portable capture tests, GCC -O2 and Clang -O1 ASan/UBSan
+with warnings as errors: test_slower_metric 68/68, test_hierarchy 16/16,
+test_accent_context 33/33, test_shadow 21/21, test_native_capture 28/28,
+test_metric_observed_flat 44/44, total 210 per compiler. Fifteen modified
+ledger cases rejected; no new compiled-code mutation suite claimed.
+Eight synthetic PCM controls (8/16 kHz, 20 s, 240 pulse/minute, cycles
+1/2/3/4) used the complete original extraction, eight-view analysis,
+fusion, PCM fingerprint/EOF and host-result serialization path. Both
+rates show no diagnostic for flat pulses; a measured 120 BPM alternative
+for alternating accents plus a correlated fourfold candidate, a measured
+80 BPM alternative for triple accents and a measured 60 BPM alternative
+for fourfold accents. The stable incumbent remains 240 BPM in each case.
+Weak accents produce no witness; a counterfactual opposite phase using
+actual observed onsets is rejected. Diagnostic is invariant to capture
+chunking in the tested case. Eight GCC original/new receipts were parsed
+and were byte-identical after removing only the newly added final
+slower_metric_evidence field. These are development controls, not blind
+accuracy or native qualification. Existing diagnostic is read-only and
+the experiment does not override Hold or adjust confidence.
+
+Native scorecard must explicitly interpret this field and distinguish
+correlated metric levels from evidence of distinct concurrent rhythms.
+No native CPU/wall/RSS overhead measured yet. Native source and no-write
+qualification, broader music evidence and paired superiority still open.
+Inherited CI #47577232885 at 7fe65a329e2450d283a610efbe752267618c941e:
+Win32/x64 ordinary SDK builds and host loads PASS, existing frozen Legacy
+Win32 supplemental diagnostic FAIL at diagnostic_live_host_smoke.ps1:547,
+zero artifacts. Separate v3 native qualification NOT_RUN.
