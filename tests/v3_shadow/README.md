@@ -101,3 +101,79 @@ Remaining: review/import hierarchy, phase-path and isolated streaming
 capture, then R8e guarded SDK adapter/receipts and independent qualification.
 This is a portable research selection path, not native integration,
 calibrated confidence, musical superiority or product acceptance.
+
+
+## Source import 03 — metric diagnostics, PCM capture and complete evidence
+
+Eleven R6c C++ files and four R8e headers are imported byte-identically.
+The R6c 262-entry SHA256 manifest and R8e 82-entry SHA256 manifest were
+reverified locally. R8e compact ZIP SHA256:
+582e36892a7090348830eec048497f85627949f91829b2be4ddec41b0aecd0bb.
+All 16 inherited source/test blobs match the reviewed local sources; common
+R6c/R8e source bytes match. No internal include dependency is missing.
+First-party research source only; no ZIP, audio, binaries, private source,
+raw research measurements, reference BPM or private library data imported.
+
+- Hierarchy: cycle lengths 2–7, cross-validated recurring accent models,
+  observed nesting, exact-source accent preference. The preference is
+  diagnostic, not terminal; an ambiguous result stays ambiguous.
+- Alternative phase path: retain candidates, disallow incompatible overlap
+  edges, split on unproven continuity. Not promoted over existing fusion.
+- Structure evidence: separate observed level, flux and spectral changes,
+  not a qualified section/downbeat detector.
+- ShadowSession: contiguous known-length PCM, fixed format, bounded sample
+  chunks and feature budget, cooperative cancellation, eight perspectives.
+  Diagnostic raw-pulse conflicts do not change the existing decision.
+- CaptureContract: independent expected PCM SHA256, explicit EOF, exact frame
+  count and channel layout, no seek/resample/pad/clamp. Validates float/double
+  samples before conversion. SHA256 is checked against standard test vectors.
+- R8e receipt: actual all-view onset/candidate boards and selected source/
+  index, terminal/segment evidence; complete string before publication.
+  The C++ replay uses the same implementation; this is not independent
+  verification or proof of native origin.
+- Strict PCM16 WAV carrier admission and before/after digest checks. No
+  decoder callback before successful admission; failed capture or mutation
+  yields no record. The test_guarded_fixture.cpp is an explicitly adapted
+  R8e test (removed the fixed manifest include and three membership checks,
+  leaving all 18 generic capture/admission checks). Qualification owns its
+  own frozen independent corpus. No existing safety condition in the actual
+  engine/capture code was changed.
+- foobar_shadow_capture_candidate.hpp is the exact staged low-level SDK
+  decoder adapter. Both CI macros required. NOT compiled under SDK/MSVC and
+  MUST NOT be called without separately verified physical-path and fixture
+  membership guards. Do not register in the normal analyzer, menu, factory
+  or writer. Windows lease, verified SDK resolution, isolated host entry
+  and independent external runner/decision replay still pending.
+
+Current-turn exact-source regression results: GCC C++17 -O2 and Clang
+C++17 -O0 with ASan/UBSan, -Wall -Wextra -Wpedantic -Werror.
+
+| New suite | GCC | Clang |
+|---|---:|---:|
+| hierarchy | 16 | 16 |
+| phase_path | 17 | 17 |
+| section | 7 | 7 |
+| shadow | 21 | 21 |
+| native_capture | 28 | 28 |
+| guarded_fixture (generic) | 18 | 18 |
+| total | 107 | 107 |
+
+Six unchanged earlier suites have 131/131 historical local assertions per
+compiler; not re-executed in this import. Combined cumulative 238 assertions
+per compiler across 12 suites, not a new whole-corpus run. The original
+R8e 21/21 guarded test was also run locally before the generic adaptation,
+but its three frozen-table assertions are not part of this source import.
+Compile/run each new test separately as in the earlier instructions.
+
+Inherited source CI #47564308793 on 357953b4940fa7676e3c4040c84afef3862c7edb: actual Win32/x64 SDK builds and
+normal host loads PASS, legacy Win32 diagnostic fails with "Decoded host did
+not prove a selected supplemental source through the indexed terminal writer";
+x64 diagnostic/joined gates skipped, zero artifacts. Same frozen Legacy
+failure, v3 tests are not part of inherited workflow. No modification,
+downgrade or bypass of Legacy gates. Independent v3 native CI remains NOT_RUN.
+
+Next: complete guarded Windows physical-file binding and isolated SDK entry,
+review source-only no-write handoff to PR46. The separate v3 native
+qualification workflow, independent input/decision replay and actual host
+results belong to AGENT, not this CHAT-only engine route. No confidence
+calibration, musical superiority, real media or release authorization.
