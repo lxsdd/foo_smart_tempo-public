@@ -7,17 +7,19 @@ It does not claim musical superiority or product acceptance.
 ## Candidate pin and separation
 
 - Engine source: CHAT PR #45, branch `chat/smart-tempo-v3-engine`, reviewed
-  commit `4f8fef942b476badea8d40b05b22d23698e207e4`, full tree
-  `cc244f1be26e89cb3aa30e8b89dde8e6e3230923`; isolated
-  `tests/v3_shadow/` subtree `98cfec94586285b03976131db1b777106cd96ba8`.
-- That commit is authored and committed by `lxsdd`; it descends from
-  `53fc2d0f22c149df8cf2f60cdedd26a4005884af`. The newest reviewed block
-  hardens malformed coverage/quantile/terminal enums and independently
-  replays complete local tracker evidence; it does not change valid tempo
-  selection, thresholds or writer behavior. Its declared C++ test results
-  are source history, not qualification evidence from this PR. The source-only research path
-  is `tests/v3_shadow/`; its parent project file makes the isolated host
-  probe opt-in and requires a generated input-only fixture header.
+  commit `c6327542a48c5cf36c5572442d2931a985326326`, full tree
+  `e1c20a5d2d1a87e788408c415005a02774f0db64`; isolated
+  `tests/v3_shadow/` subtree `4ab205ee71c2449b638b2f2a1cb41ed37bd705d8`.
+- That commit is authored and committed by `lxsdd`; it directly descends
+  from the previously reviewed `4f8fef942b476badea8d40b05b22d23698e207e4`.
+  The new phase-continuity block requires observed one-to-one beat support
+  across overlapping adjacent windows before joining beat segments. It can
+  change segment membership and derived research coverage/status; the
+  candidate path, measured local BPMs, production writer and Legacy code are
+  unchanged. The source history reports focused C++ controls, but those are
+  not native host qualification or independent musical-superiority evidence.
+  The isolated `tests/v3_shadow/` path is not linked into the ordinary
+  component; its host probe remains opt-in and requires an input-only header.
 - PR #46 imports only byte-identical, reviewed source/test blobs from this
   exact pin. It does not import private archives, external dependencies,
   audio, reference labels or the frozen Legacy matrix. The license issue
