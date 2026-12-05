@@ -105,7 +105,7 @@ def reference_for(case_id: str, kind: str, bpm: int) -> dict:
         base["beat_grids"] = [grid(60.0 / bpm, 0.0, 12.0) + grid(60.0 / 112.0, 12.0, 24.0)]
         base["segments"] = [[0.0, 12.0, float(bpm)], [12.0, 24.0, 112.0]]
     elif kind == "polyrhythm32":
-        base["beat_grids"] = [grid(60.0 / bpm), grid(40.0 / bpm)]
+        base["beat_grids"] = [grid(60.0 / bpm), grid(60.0 / base["secondary_bpm"])]
     elif kind == "ambiguous_octave":
         base["beat_grids"] = [grid(60.0 / 60.0), grid(60.0 / 120.0)]
     elif kind not in ("silence", "noise"):

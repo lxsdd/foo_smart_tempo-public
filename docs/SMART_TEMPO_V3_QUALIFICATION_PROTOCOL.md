@@ -47,8 +47,9 @@ files and are not committed or uploaded.
 
 Seed: `0x53545633` (`1398036019`). Input manifest SHA-256:
 `8a88d0aa917d8dd749f1740018de324df16ac6cc6f1bcc15018e727be555707e`.
+Generator source SHA-256: `498a7697417aac6e05d0f1a17479fccc46c80b9b2f7edec4affffd72cce7c1c0`.
 Post-run reference manifest SHA-256:
-`ee3f583d32d24546c32b49ece9f4c807e8eab08e5860e5c0d9d9bd8375205ffb`.
+`25c26cbcf98c8750274a2cbfb799ec529f52c5ae063fd255214b52cc424433e7`.
 Generated input-only header SHA-256:
 `f9f93edeb09e48282ed5a3ae3749b736614bdd2f65606a069bb160e2dd1ba9d3`.
 All 12 WAV and normalized PCM hashes are carried in the generated manifest;

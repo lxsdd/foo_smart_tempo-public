@@ -99,6 +99,9 @@ class QualificationFoundationTests(unittest.TestCase):
         self.assertEqual(score.EXACT_BPM_TOLERANCE, 0.20)
         self.assertEqual(score.BEAT_TOLERANCE_SECONDS, 0.070)
         self.assertEqual(score.SEGMENT_BOUNDARY_TOLERANCE_SECONDS, 0.250)
+        poly = next(x for x in self.refs["cases"] if x["class"] == "polyrhythm_3_2")
+        self.assertAlmostEqual(poly["beat_grids"][0][1] - poly["beat_grids"][0][0], 0.5)
+        self.assertAlmostEqual(poly["beat_grids"][1][1] - poly["beat_grids"][1][0], 0.75)
 
     def test_scorecard_requires_complete_four_run_matrix_and_reports_safety_metrics(self):
         matrix = complete_matrix(self.inputs, self.refs)
