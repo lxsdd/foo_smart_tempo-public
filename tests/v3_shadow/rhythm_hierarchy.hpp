@@ -1,31 +1,15 @@
 #pragma once
 #include "rhythm_fusion.hpp"
-#include <map>
+#include "rhythm_accent.hpp"
 namespace smart_tempo::rhythm_r5d {
 using namespace rhythm_r5c;
 // Research-only: use original novelty spectra, not metadata or duplicated view votes.
 // A grid cell without an observed onset is missing, never a zero accent or a beat.
-struct Accent { Identity source; unsigned cycle,phase; std::size_t cycles; double r2,contrast; std::vector<Frame> accents; };
 struct Nesting { Identity slow,fast; unsigned ratio; double slow_match,fast_match; std::size_t shared; };
 struct PhaseLink { Identity before,after; Span overlap; std::size_t before_count,after_count,shared; bool coherent; std::vector<Frame> before_events,after_events; Frame tolerance; };
 struct Hierarchy { std::vector<Accent> accents; std::vector<Nesting> nested; std::vector<PhaseLink> links; };
 inline std::vector<Accent> accent_profiles(const Member& m,const FeatureRun& raw,unsigned rate){
- if(!rate||!std::isfinite(m.bpm)||m.bpm<30||m.bpm>360||!m.id.analysis||!m.id.serial||!std::is_sorted(m.matched.begin(),m.matched.end())||std::adjacent_find(m.matched.begin(),m.matched.end())!=m.matched.end())throw std::invalid_argument("accent source");
- if(m.matched.size()<8)return {};
- const double period=60.*rate/m.bpm; const Frame radius=Frame(std::min(.045*rate,.16*period));
- Band maxband{};for(auto& x:raw.frames)for(std::size_t b=0;b<bands;++b){if(!std::isfinite(x.flux[b])||x.flux[b]<0)throw std::invalid_argument("invalid accent flux");maxband[b]=std::max(maxband[b],x.flux[b]);}
- std::map<long long,std::pair<Frame,Band>> cells;
- for(auto t:m.matched){if(t<raw.decoded.begin||t>=raw.decoded.end)throw std::invalid_argument("accent outside observation");double pos=double(t-m.matched.front())/period;auto cell=std::llround(pos);if(std::abs(pos-cell)>.20)return {};Band vec{};auto begin=t>radius?t-radius:0;auto end=checked_add(t,radius);auto it=std::lower_bound(raw.frames.begin(),raw.frames.end(),begin,[](const Feature& a,Frame b){return a.center<b;});for(;it!=raw.frames.end()&&it->center<=end;++it)for(std::size_t b=0;b<bands;++b)if(maxband[b]>1e-5)vec[b]=std::max(vec[b],it->flux[b]/maxband[b]);if(!cells.emplace(cell,std::make_pair(t,vec)).second)return {};}
- std::vector<Accent> out;
- if(cells.empty()||cells.rbegin()->first>3600000)return out;
- for(unsigned k=2;k<=7;++k){std::vector<std::vector<std::pair<Frame,Band>>> cycles;for(long long j=0;j+k-1<=cells.rbegin()->first;j+=k){std::vector<std::pair<Frame,Band>> cycle;for(unsigned p=0;p<k;++p){auto it=cells.find(j+p);if(it!=cells.end())cycle.push_back(it->second);}if(cycle.size()==k)cycles.push_back(std::move(cycle));}if(cycles.size()<6)continue;
- // Averages per phase and band, trained on alternating complete cycles. Compare
- // to training-only constant model. No fill-in of missing beat cells.
- double sse=0,base=0;std::array<Band,7> full{};
- for(auto& c:cycles)for(unsigned p=0;p<k;++p)for(std::size_t b=0;b<bands;++b)full[p][b]+=c[p].second[b]/cycles.size();
- for(unsigned fold=0;fold<2;++fold){std::array<Band,7> fit{};Band mean{};unsigned n=0;for(std::size_t j=fold;j<cycles.size();j+=2){++n;for(unsigned p=0;p<k;++p)for(std::size_t b=0;b<bands;++b)fit[p][b]+=cycles[j][p].second[b];}for(unsigned p=0;p<k;++p)for(std::size_t b=0;b<bands;++b){fit[p][b]/=n;mean[b]+=fit[p][b]/k;}for(std::size_t j=1-fold;j<cycles.size();j+=2)for(unsigned p=0;p<k;++p)for(std::size_t b=0;b<bands;++b){double a=cycles[j][p].second[b]-fit[p][b],z=cycles[j][p].second[b]-mean[b];sse+=a*a;base+=z*z;}}
- std::vector<double> strength;for(unsigned p=0;p<k;++p)strength.push_back(std::accumulate(full[p].begin(),full[p].end(),0.));double mean=std::accumulate(strength.begin(),strength.end(),0.)/k;auto hi=std::max_element(strength.begin(),strength.end());auto lo=std::min_element(strength.begin(),strength.end());if(base<1e-10||mean<1e-8)continue;unsigned phase=unsigned(hi-strength.begin());Accent a{m.id,k,phase,cycles.size(),1-sse/base,(*hi-*lo)/mean,{}};for(auto& c:cycles)a.accents.push_back(c[phase].first);out.push_back(std::move(a));}
- return out;
+ return accent_profiles(m.id,m.bpm,m.matched,raw,rate);
 }
 inline std::vector<PhaseLink> phase_links(const Track& t,unsigned rate){
  if(!rate)throw std::invalid_argument("phase clock");

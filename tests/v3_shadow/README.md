@@ -421,3 +421,48 @@ both normal native builds and host loads PASS; known Legacy supplemental
 selection diagnostic fails at tests/diagnostic_live_host_smoke.ps1:547,
 zero uploaded artifacts. This is separate from the isolated v3 algorithm
 and must not be interpreted as a native v3 test or be downgraded.
+
+
+## Source development 10 — distinguish missing acoustic context from zero accents
+
+Move the existing spectral accent-profile calculation into a directly
+testable header rhythm_accent.hpp; the existing hierarchy Member overload
+delegates using the exact candidate identity, BPM and matched frames.
+A beat whose raw feature neighborhood is absent no longer becomes a zero
+accent. Exclude its incomplete cycles instead. Actual observed zero flux
+remains a valid observation. Validate raw feature extent, chronological
+order, finite/nonnegative flux and all matched positions even for short
+sources. Bound cell conversion before rounding and clip the feature search
+to the observed extent without unsigned overflow. Enumerate potential
+complete cycles from actual occupied cell starts, rather than scanning
+empty cell ranges. The existing alternating-complete-cycle fit, operating
+points and scalar fusion decision are unchanged. This is research metric
+evidence, not new terminal meter/tactus selection, confidence or a native
+receipt schema change.
+
+Exact original hierarchy blob 8897b6667490ad15d5f99dd468740c2522839120
+was verified locally. For the before/after unit test the exact original
+accent function and struct were extracted, using a Member adapter matching
+the source fields. The original implementation failed six of 33 controls:
+incomplete cycle admission, false periodic accent evidence from missing
+contexts, unordered/duplicate/out-of-extent feature clocks and a foreign
+short source. The new actual header passed 33/33 under GCC -O2 and Clang
+-O1 ASan/UBSan with warnings as errors, including six generated PCM inputs
+at 8/16 kHz, with measured candidate selection for the test only and
+2/3/4-beat accent motifs and exact source witnesses. The 120 BPM proximity
+is used by the test to inspect a measured candidate, not by the engine
+to decide a BPM. These controls are not an independent accuracy corpus.
+
+GCC previous five suites passed 195/195, giving 228/228 in this block.
+Clang previous contract, contract-integrity, tracking and tracking-integrity
+suites passed 124/124, plus the 33 new controls, giving 157/157 completed.
+The longer Clang phase-continuity rerun timed out (not PASS this turn).
+The full hierarchy wrapper and eight-view native integration were not
+compiled/tested locally in this block; the wrapper is a direct delegation
+and requires downstream qualification. No new mutation-suite result or
+resource benchmark claimed. No production writer or Legacy changes.
+
+Inherited CI #47573740700 at c6327542a48c5cf36c5572442d2931a985326326:
+both SDK builds and normal host loads PASS, existing Legacy Win32
+supplemental-selection diagnostic FAIL at diagnostic_live_host_smoke.ps1:547,
+zero artifacts. Separate v3 native qualification remains NOT_RUN.
