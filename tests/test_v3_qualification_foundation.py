@@ -1,0 +1,156 @@
+"""Deterministic corpus/scorecard contract and adversarial no-oracle tests."""
+from __future__ import annotations
+
+import copy
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+import wave
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+gen = load("v3_corpus", ROOT / "tools/generate_smart_tempo_v3_corpus.py")
+score = load("v3_score", ROOT / "tools/audit_smart_tempo_v3_scorecard.py")
+
+
+def make_receipts(inputs, refs, *, architecture="x86", variant="v3", bpm_override=None):
+    rows = []
+    for row in inputs["fixtures"]:
+        cid = row["case_id"]
+        ref = next(x for x in refs["cases"] if x["case_id"] == cid)
+        kind = ref["class"]
+        held = kind == "no_tempo"
+        bpm = None if held else bpm_override if bpm_override is not None else ref.get("bpm", ref.get("acceptable_bpm", [120])[0])
+        if kind == "piecewise":
+            bpm = 84.0
+        source = {"source_id": f"{architecture}-{variant}-{row['index']}", "index": row["index"]}
+        item = {"case_id": cid, "input_pcm_sha256": row["pcm_sha256"],
+                "decoded_source": source, "held": held, "bpm": bpm,
+                "selected_source": None if held else dict(source),
+                "beat_times": (ref.get("beat_grids") or [[]])[0],
+                "confidence": 0.8 if not held else None, "tsi": 0.75 if not held else None,
+                "resources": {"cpu_ms": 10.0, "wall_ms": 12.0, "rss_bytes": 1024,
+                              "decode_frames": inputs["frames"]}}
+        if kind == "piecewise":
+            item["segments"] = [{"start_seconds": a, "end_seconds": b, "bpm": tempo}
+                                for a, b, tempo in ref["segments"]]
+        rows.append(item)
+    return {"schema": "smart_tempo_v3_native_receipts_v1",
+            "runs": [{"run_id": f"{architecture}-{variant}-run", "architecture": architecture,
+                      "variant": variant,
+                      "engine_sha": score.PINNED_ENGINE_SHA if variant == "v3" else score.FROZEN_LEGACY_SHA,
+                      "cases": rows}]}
+
+
+def complete_matrix(inputs, refs):
+    runs = []
+    for arch in score.ARCHITECTURES:
+        for variant in score.VARIANTS:
+            payload = make_receipts(inputs, refs, architecture=arch, variant=variant)
+            runs.extend(payload["runs"])
+    return {"schema": "smart_tempo_v3_native_receipts_v1", "runs": runs}
+
+
+class QualificationFoundationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.inputs, self.refs = gen.generate(self.root / "one")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_generator_is_byte_deterministic_and_oracle_free_input_manifest(self):
+        other_inputs, other_refs = gen.generate(self.root / "two")
+        self.assertEqual(self.inputs, other_inputs)
+        self.assertEqual(self.refs, other_refs)
+        self.assertEqual({x["wav_sha256"] for x in self.inputs["fixtures"]},
+                         {x["wav_sha256"] for x in other_inputs["fixtures"]})
+        self.assertEqual(len(self.inputs["fixtures"]), 12)
+        self.assertEqual(self.inputs["frames"], gen.FRAMES)
+        for row in self.inputs["fixtures"]:
+            data = (self.root / "one" / "inputs" / row["file"]).read_bytes()
+            self.assertEqual(hashlib.sha256(data).hexdigest(), row["wav_sha256"])
+            with wave.open(str(self.root / "one" / "inputs" / row["file"]), "rb") as wav:
+                self.assertEqual((wav.getframerate(), wav.getnchannels(), wav.getsampwidth(), wav.getnframes()),
+                                 (16000, 1, 2, 384000))
+                pcm = wav.readframes(wav.getnframes())
+            self.assertEqual(hashlib.sha256(pcm).hexdigest(), row["pcm_sha256"])
+        flat = json.dumps(self.inputs, sort_keys=True).lower()
+        for forbidden in ('"bpm"', '"class"', '"beat_grids"', '"reference"', '"labels"'):
+            self.assertNotIn(forbidden, flat)
+        self.assertNotEqual(json.dumps(self.inputs, sort_keys=True), json.dumps(self.refs, sort_keys=True))
+
+    def test_expected_corpora_and_metric_definitions_are_pinned(self):
+        cohorts = {x["cohort"] for x in self.inputs["fixtures"]}
+        self.assertEqual(cohorts, {"development", "prospective"})
+        self.assertEqual(score.METRICS_VERSION, "smart_tempo_v3_frozen_metrics_2026_12_05_v1")
+        self.assertEqual(score.EXACT_BPM_TOLERANCE, 0.20)
+        self.assertEqual(score.BEAT_TOLERANCE_SECONDS, 0.070)
+        self.assertEqual(score.SEGMENT_BOUNDARY_TOLERANCE_SECONDS, 0.250)
+
+    def test_scorecard_requires_complete_four_run_matrix_and_reports_safety_metrics(self):
+        matrix = complete_matrix(self.inputs, self.refs)
+        report = score.audit(self.inputs, self.refs, matrix)
+        self.assertEqual(len(report["scores"]), 4)
+        self.assertEqual(report["architecture_parity"]["v3"]["cases"], 12)
+        self.assertEqual(report["scores"][0]["no_tempo_false_accepts"], 0)
+        self.assertEqual(report["scores"][0]["exact_bpm"]["eligible"], 8)
+        self.assertEqual(report["scores"][0]["tempo_family"]["eligible"], 9)
+        header = gen.input_header(self.inputs)
+        self.assertIn("fixture_count = 12", header)
+        for forbidden in ("bpm", "beat_grids", "ambiguous_octave", "polyrhythm"):
+            self.assertNotIn(forbidden, header.lower())
+        bad = copy.deepcopy(matrix)
+        bad["runs"].pop()
+        with self.assertRaisesRegex(score.ScorecardError, "matrix"):
+            score.audit(self.inputs, self.refs, bad)
+
+    def test_same_bpm_with_swapped_source_index_is_rejected(self):
+        matrix = complete_matrix(self.inputs, self.refs)
+        case = matrix["runs"][0]["cases"][0]
+        case["selected_source"] = {"source_id": "different-source", "index": case["decoded_source"]["index"] + 1}
+        # BPM still equals the reference; identity remains mandatory.
+        with self.assertRaisesRegex(score.ScorecardError, "source identity/index"):
+            score.audit(self.inputs, self.refs, matrix)
+
+    def test_missing_provenance_and_wrong_pcm_are_rejected(self):
+        matrix = complete_matrix(self.inputs, self.refs)
+        del matrix["runs"][0]["cases"][0]["decoded_source"]
+        with self.assertRaisesRegex(score.ScorecardError, "source ID/index"):
+            score.audit(self.inputs, self.refs, matrix)
+        matrix = complete_matrix(self.inputs, self.refs)
+        matrix["runs"][0]["cases"][0]["input_pcm_sha256"] = "0" * 64
+        with self.assertRaisesRegex(score.ScorecardError, "exact input PCM"):
+            score.audit(self.inputs, self.refs, matrix)
+
+    def test_duplicate_run_ids_and_reference_leak_in_input_manifest_fail(self):
+        matrix = complete_matrix(self.inputs, self.refs)
+        matrix["runs"][1]["run_id"] = matrix["runs"][0]["run_id"]
+        with self.assertRaisesRegex(score.ScorecardError, "unique"):
+            score.audit(self.inputs, self.refs, matrix)
+        leaked = copy.deepcopy(self.inputs)
+        leaked["fixtures"][0]["bpm"] = 72.0
+        with self.assertRaisesRegex(score.ScorecardError, "oracle|non-input"):
+            score.audit(leaked, self.refs, complete_matrix(leaked, self.refs))
+
+    def test_engine_source_sha_drift_fails_even_with_valid_numeric_receipts(self):
+        matrix = complete_matrix(self.inputs, self.refs)
+        matrix["runs"][0]["engine_sha"] = "b" * 40
+        with self.assertRaisesRegex(score.ScorecardError, "frozen source pin"):
+            score.audit(self.inputs, self.refs, matrix)
+
+
+if __name__ == "__main__":
+    unittest.main()

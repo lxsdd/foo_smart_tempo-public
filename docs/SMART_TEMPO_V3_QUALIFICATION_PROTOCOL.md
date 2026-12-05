@@ -1,0 +1,121 @@
+# Smart Tempo 3.0 independent qualification protocol
+
+Status: frozen qualification inputs and metrics, **NOT_RUN** on a native host.
+This document records the comparison protocol before any Win32/x64 v3 run.
+It does not claim musical superiority or product acceptance.
+
+## Candidate pin and separation
+
+- Engine source: CHAT PR #45, branch `chat/smart-tempo-v3-engine`, reviewed
+  commit `4f8fef942b476badea8d40b05b22d23698e207e4`, full tree
+  `cc244f1be26e89cb3aa30e8b89dde8e6e3230923`; isolated
+  `tests/v3_shadow/` subtree `98cfec94586285b03976131db1b777106cd96ba8`.
+- That commit is authored and committed by `lxsdd`; it descends from
+  `53fc2d0f22c149df8cf2f60cdedd26a4005884af`. The newest reviewed block
+  hardens malformed coverage/quantile/terminal enums and independently
+  replays complete local tracker evidence; it does not change valid tempo
+  selection, thresholds or writer behavior. Its declared C++ test results
+  are source history, not qualification evidence from this PR. The source-only research path
+  is `tests/v3_shadow/`; its parent project file makes the isolated host
+  probe opt-in and requires a generated input-only fixture header.
+- PR #46 imports only byte-identical, reviewed source/test blobs from this
+  exact pin. It does not import private archives, external dependencies,
+  audio, reference labels or the frozen Legacy matrix. The license issue
+  remains open; source review is not binary redistribution clearance.
+- Candidate source and Legacy comparator are built and run separately. The
+  original host must decode each exact same synthetic PCM file for each
+  implementation/architecture. The receipt is bound to the exact commit,
+  fixture PCM hash, actual decoded source ID/index and terminal selection.
+
+## Frozen corpus
+
+`tools/generate_smart_tempo_v3_corpus.py` emits 12 deterministic 24-second,
+mono, signed PCM16, 16 kHz fixtures. The 12 cases cover fixed pulses at
+multiple rates, swing, syncopation, 5-beat accenting, 3:2 polyrhythm, a
+piecewise tempo change, a structural energy change, an ambiguous octave,
+silence and noise. Six are the development cohort and six the prospective
+cohort. Each carrier is named by numeric index; the engine input manifest
+contains only index, opaque case ID, cohort, format and hashes.
+
+Reference labels and beat grids are emitted to a different file only for
+post-run scoring. Neither this file nor BPM, class, beat-grid or segment
+fields may enter a fixture header, environment variable, decoder request,
+engine input, or selection code. The optional generated C++ header contains
+only fixture count, sample rate, channel count, frame count, WAV/PCM SHA-256
+and mono channel mask. WAVs, receipts and scorecards are ephemeral runner
+files and are not committed or uploaded.
+
+Seed: `0x53545633` (`1398036019`). Input manifest SHA-256:
+`8a88d0aa917d8dd749f1740018de324df16ac6cc6f1bcc15018e727be555707e`.
+Post-run reference manifest SHA-256:
+`ee3f583d32d24546c32b49ece9f4c807e8eab08e5860e5c0d9d9bd8375205ffb`.
+Generated input-only header SHA-256:
+`f9f93edeb09e48282ed5a3ae3749b736614bdd2f65606a069bb160e2dd1ba9d3`.
+All 12 WAV and normalized PCM hashes are carried in the generated manifest;
+the native run must log/reconcile these exact hashes before decoding.
+
+The prospective cohort is predeclared and receives no tuning feedback. Its
+labels are public in this repository, so it is **not a blind holdout**. No
+post-result tuning against it is permitted; genuinely independent musical
+acceptance remains a separate, owner-approved context and cannot use private
+music or references in public CI.
+
+## Frozen metrics and assumptions
+
+Scorecard version: `smart_tempo_v3_frozen_metrics_2026_12_05_v1`.
+
+- Exact tempo accuracy: absolute BPM error at most **0.20 BPM** for cases
+  with one fixed tempo. Report numerator, denominator and coverage separately.
+- Tempo-family result: count acceptable primary/secondary meter levels only
+  for the predeclared 3:2 and ambiguous-octave classes. Report octave errors
+  separately; a family match never counts as exact tempo accuracy.
+- Coverage: fraction of all fixtures with a selected BPM. A hold is an
+  explicit result, not a miss hidden from the denominator.
+- Safety: count wrong automatic selections and false accepts on both
+  no-tempo cases; report ambiguous-class choices independently.
+- Beat evidence: one-to-one beat event F1 with a **70 ms** event tolerance.
+  For a declared multi-grid ambiguity, report the best declared grid; for
+  piecewise tempo, score the combined, predeclared beat sequence.
+- Tempo change: compare each observed piecewise segment with its frozen
+  interval; report segment boundary errors against **250 ms** and absolute
+  BPM errors. Do not treat a whole-track scalar as success on this case.
+- Confidence and TSI: preserve actual values and compare their outcomes by
+  case class. No calibration threshold is invented here; no confidence or
+  TSI superiority is inferred without a separate frozen calibration plan.
+- Resources: report actual CPU ms, wall ms, peak RSS bytes and decoded frame
+  count per run, then medians by architecture/variant. A synthetic timing
+  alone is not a performance acceptance claim.
+- Pairing and parity: require the same PCM SHA for Legacy/v3; report Win32
+  and x64 decisions independently and exact parity counts. Do not pool
+  architectures to hide a failure.
+
+These are measurement definitions, not new production thresholds or a
+release acceptance bar. A complete report must show every case, every hold,
+every wrong/false accept and both architectures. Do not tune a candidate,
+threshold or scorecard after examining prospective outcomes.
+
+## Provenance and adversarial rejection
+
+For every accepted run, native evidence must tie the actual decoded source ID
+and index to the terminal selected source ID and index. Equal BPM is not
+identity. A held output has no selected source or BPM. Missing provenance,
+changed PCM hash, duplicate run/case IDs, incomplete architecture matrix,
+stale receipts and same-BPM source/index substitution are hard scorecard
+errors. Metadata, filenames, labels and source-path strings are not inputs.
+
+The current Python tests validate deterministic fixture bytes, separated
+labels, complete paired-run shape, strict source identity, and adversarial
+rejection. They are qualification-contract tests only; they do not execute
+the C++ engine or an original foobar2000 host.
+
+## CI registration gate
+
+The live controller route has `required_jobs=[]` and
+`qualification_status=NOT_RUN`. The existing inherited `source` workflow is
+not the v3 qualification workflow and its known Legacy failure is not a v3
+result. Before native execution, a separate `smart-tempo-v3-qualification`
+workflow/job must exist on PR #46 and its actual job name must be registered
+on the private controller route. Until that separate controller action is
+completed, v3 native CI is **NOT_RUN**; this document does not modify the
+private registry or dispatch a workflow.
+

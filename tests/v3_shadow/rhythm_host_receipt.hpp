@@ -1,0 +1,61 @@
+#pragma once
+// Shared portable/native synthetic read-only evidence writer. No host access,
+// no file/tag writer and no oracle. Consumes the actual captured result.
+#include "rhythm_native_capture.hpp"
+#include <ostream>
+#include <sstream>
+#include <iomanip>
+#include <locale>
+namespace smart_tempo::rhythm_r6c {
+using namespace rhythm_r6b;
+inline void id_json(std::ostream& o,Identity id){o<<'['<<id.analysis<<','<<id.serial<<']';}
+inline void frames_json(std::ostream& o,const std::vector<Frame>& b){o<<'[';bool sep=false;for(auto x:b){if(sep)o<<',';sep=true;o<<x;}o<<']';}
+inline void span_json(std::ostream& o,Span s){o<<'['<<s.begin<<','<<s.end<<']';}
+inline void pulse_json(std::ostream& o,const Pulse& p,std::size_t index){o<<"{\"index\":"<<index<<",\"id\":";id_json(o,p.id);o<<",\"bpm\":"<<p.bpm<<",\"matched\":";frames_json(o,p.matched);o<<'}';}
+inline std::size_t source_index(const std::vector<Pulse>& board,Identity id){for(std::size_t i=0;i<board.size();++i)if(board[i].id==id)return i;throw std::invalid_argument("source outside original board");}
+inline void receipt_json(std::ostream& o,const CapturedShadow& c){
+ const auto& r=c.rhythm;const auto& f=r.decision;
+ if(!c.eof_observed||!r.complete||r.decoded!=c.frames||r.expected!=c.frames||r.rate!=c.format.rate||r.channels!=c.format.channels||!c.data_blocks||!valid_hash(c.pcm_sha256)||r.views.size()!=8||f.view>=8)throw std::invalid_argument("incomplete receipt");
+ validate_fusion(f,r.views,r.rate); // original C++ decision replay, not an independent oracle
+ o.imbue(std::locale::classic());o<<std::setprecision(17);
+ o<<"{\"schema\":\"rhythm-capture-receipt-v1\",\"pcm_sha256\":\""<<c.pcm_sha256<<"\",\"frames\":"<<c.frames<<",\"rate\":"<<r.rate<<",\"channels\":"<<r.channels<<",\"channel_mask\":"<<c.format.channel_mask<<",\"data_blocks\":"<<c.data_blocks<<",\"eof\":true,\"complete\":true,\"terminal_view\":"<<f.view<<",\"terminal_index\":";
+ if(f.source){auto& v=r.views.at(f.view);const auto* p=selected(v);if(!p||!(p->id==*f.source)||p->bpm!=f.bpm)throw std::invalid_argument("terminal source not selected object");o<<std::size_t(p-v.global.pulses.data());}else o<<"null";
+ o<<",\"terminal_source\":";if(f.source)id_json(o,*f.source);else o<<"null";
+ o<<",\"terminal_bpm\":";if(f.source)o<<f.bpm;else o<<"null";
+ o<<",\"status\":\""<<status_name(f.status)<<"\",\"views\":[";
+ for(std::size_t i=0;i<r.views.size();++i){auto& v=r.views[i];if(i)o<<',';o<<"{\"view\":"<<v.index<<",\"selected_index\":";auto p=selected(v);if(p)o<<std::size_t(p-v.global.pulses.data());else o<<"null";o<<",\"board\":[";for(std::size_t j=0;j<v.global.pulses.size();++j){if(j)o<<',';pulse_json(o,v.global.pulses[j],j);}o<<"]}";}
+ auto& v=r.views.at(f.view);auto& t=v.track;if(t.choices.size()!=v.local.size())throw std::invalid_argument("local board cardinality");
+ o<<"],\"coverage\":"<<t.coverage<<",\"windows\":[";
+ for(std::size_t j=0;j<v.local.size();++j){auto& w=v.local[j];auto& s=t.choices[j];if(j)o<<',';o<<"{\"support\":";span_json(o,s.support);o<<",\"owned\":";span_json(o,s.owned);o<<",\"selected_index\":";if(s.source){auto ix=source_index(w.analysis.pulses,*s.source);auto& p=w.analysis.pulses[ix];if(p.bpm!=s.bpm||p.matched!=s.matched)throw std::invalid_argument("local object mismatch");o<<ix;}else o<<"null";o<<",\"selected_source\":";if(s.source)id_json(o,*s.source);else o<<"null";o<<",\"board\":[";for(std::size_t k=0;k<w.analysis.pulses.size();++k){if(k)o<<',';pulse_json(o,w.analysis.pulses[k],k);}o<<"]}";}
+ o<<"],\"segments\":[";for(std::size_t j=0;j<t.segments.size();++j){if(j)o<<',';frames_json(o,t.segments[j].beats);}o<<"]}";
+}
+// Additional synthetic CI evidence. Capture the original observations from
+// all eight views, including nonselected windows; no reference BPM or labels.
+inline void decision_events_json(std::ostream& o,const std::vector<Event>& events){
+ o<<'[';bool sep=false;for(const auto& e:events){if(sep)o<<',';sep=true;if(!std::isfinite(e.strength)||e.strength<0)throw std::invalid_argument("invalid onset strength");o<<'['<<e.frame<<','<<e.strength<<']';}o<<']';
+}
+inline void decision_evidence_json(std::ostream& o,const CapturedShadow& c){
+ const auto& r=c.rhythm;
+ o<<std::setprecision(17)<<"{\"schema\":\"rhythm-decision-evidence-v1\",\"views\":[";
+ for(std::size_t i=0;i<r.views.size();++i){const auto& v=r.views[i];if(i)o<<',';
+  if(v.local.size()!=v.track.choices.size())throw std::invalid_argument("decision evidence windows");
+  o<<"{\"view\":"<<v.index<<",\"status\":\""<<status_name(v.track.status)<<"\",\"events\":";decision_events_json(o,v.global.onsets.at(0));o<<",\"windows\":[";
+  for(std::size_t j=0;j<v.local.size();++j){const auto& w=v.local[j];const auto& s=v.track.choices[j];if(j)o<<',';
+   o<<"{\"support\":";span_json(o,w.support);o<<",\"owned\":";span_json(o,s.owned);o<<",\"selected_index\":";if(s.source)o<<source_index(w.analysis.pulses,*s.source);else o<<"null";
+   o<<",\"events\":";decision_events_json(o,w.analysis.onsets.at(0));o<<",\"board\":[";for(std::size_t k=0;k<w.analysis.pulses.size();++k){if(k)o<<',';pulse_json(o,w.analysis.pulses[k],k);}o<<"]}";
+  }o<<"]}";
+ }o<<"]}";
+}
+// Build a complete record before publishing: exceptions leave no partial output.
+inline std::string host_result_json(const CapturedShadow& captured){
+ std::ostringstream o;o.imbue(std::locale::classic());
+ auto& r=captured.rhythm;auto& f=r.decision;auto id=[&o](Identity v){o<<'['<<v.analysis<<','<<v.serial<<']';};
+ o<<std::setprecision(12)<<"{\"rate\":"<<captured.format.rate<<",\"decoded\":"<<r.decoded<<",\"complete\":true,\"status\":\""<<status_name(f.status)<<"\",\"source\":";if(f.source)id(*f.source);else o<<"null";o<<",\"bpm\":";if(f.source)o<<f.bpm;else o<<"null";o<<",\"reason\":\""<<f.reason<<"\",\"warnings\":[";
+ bool sep=false;for(auto w:r.diagnostic){if(sep)o<<',';sep=true;o<<"{\"kind\":\""<<w.kind<<"\",\"incumbent\":";id(w.incumbent);o<<",\"alternative\":";id(w.alternative);o<<",\"corroborator\":";id(w.corroborator);o<<",\"view\":"<<w.view<<'}';}
+ o<<"],\"sources\":[";sep=false;for(auto& v:r.views)for(auto& p:v.global.pulses){if(sep)o<<',';sep=true;o<<"{\"id\":";id(p.id);o<<",\"bpm\":"<<p.bpm<<",\"view\":"<<v.index<<",\"matched\":[";bool ms=false;for(auto t:p.matched){if(ms)o<<',';ms=true;o<<t;}o<<"]}";}
+ o<<"],\"write_enabled\":false,\"confidence\":null,\"pcm_sha256\":\""<<captured.pcm_sha256<<"\",\"data_blocks\":"<<captured.data_blocks<<",\"eof_observed\":true,\"receipt\":";receipt_json(o,captured);o<<",\"decision_evidence\":";decision_evidence_json(o,captured);o<<"}\n";
+ if(!o)throw std::runtime_error("receipt serialization failed");
+ return o.str();
+}
+
+}
