@@ -434,6 +434,16 @@ inline bool record(
     writer_reason_known |= std::strcmp(applied_writer_reason, known) == 0;
   if (!writer_reason_known) return reject(__LINE__);
   EventWriter out(run_id);
+  const auto initialFullboard =
+      mir_pipeline::mir_ci_policy_initial_fullboard_source();
+  const bool initialFullboardValid = initialFullboard.observed &&
+      initialFullboard.in_fullboard && initialFullboard.index < fullboard.size() &&
+      finite_bpm(initialFullboard.bpm) &&
+      std::abs(initialFullboard.bpm - fullboard[initialFullboard.index].bpm) < 0.001;
+  const double initialFullboardBpm =
+      initialFullboardValid ? initialFullboard.bpm : 0.0;
+  const double initialFullboardIndex =
+      initialFullboardValid ? static_cast<double>(initialFullboard.index) : -1.0;
   std::vector<std::string> raw_ids, cluster_ids, policy_ids;
   raw_ids.reserve(board.raw_candidates.size());
   cluster_ids.reserve(collapsed.size());
@@ -700,6 +710,8 @@ inline bool record(
         {"prior_spread_bpm", policy.prior_spread_bpm},
         {"center_z", centerZ}, {"route_matched", policy.route_matched ? 1.0 : 0.0},
         {"generic_route", policy.generic_route ? 1.0 : 0.0},
+        {"policy_fullboard_bpm", initialFullboardBpm},
+        {"policy_fullboard_source_index", initialFullboardIndex},
         {"rank1_support", rank1Support}, {"top5_support", top5Support},
         {"segment_support", segmentSupport}, {"runner_up_ratio", runnerRatio},
         {"fullboard_bpm", fullboardBpm}, {"family_ratio", familyRatio},
@@ -1259,6 +1271,9 @@ inline bool record(
            selected_policy_pointer, policy.output_bpm,
            static_cast<double>(policyPointer.observed),
            static_cast<double>(policyPointer.in_fullboard));
+  out.lines.insert(out.lines.size() - 3,
+      ",\"initial_fullboard_source_index\":" + safe_num(initialFullboardIndex) +
+      ",\"initial_fullboard_bpm\":" + safe_num(initialFullboardBpm));
   // Final native Policy reason/action AFTER measured invariant and partial-bar
   // postprocessing. Only fixed reason tokens and numeric flags are emitted.
   constexpr const char* kPolicyActions[] = {

@@ -33,7 +33,10 @@ def event(stage, cid, parents, bpm, outcome, reason, number):
                        reason.startswith(("raw_compare_", "general_baseline_compare_",
                                           "residual_harmonic_compare_",
                                           "harmonic_direct_compare_"))
-                       else {})}
+                       else {}),
+                    **({"initial_fullboard_source_index": -1.,
+                        "initial_fullboard_bpm": 0.}
+                       if stage == "policy_pointer" else {})}
     }
 
 
@@ -304,6 +307,9 @@ def empty_board_native_trace():
     for row in rows:
         if row["stage"] not in ("decode_window", "resource_usage"):
             row["metrics"] = {"bpm": 0., "score": 0., "support": 0.}
+        if row["stage"] == "policy_pointer":
+            row["metrics"].update({"initial_fullboard_source_index": -1.,
+                                   "initial_fullboard_bpm": 0.})
     primary_at = next(i for i, row in enumerate(rows)
                       if row["stage"] == "primary_select")
     rows.insert(primary_at + 1, native_primary_hold(rows[primary_at]))
@@ -1909,6 +1915,8 @@ class NativePipelineTraceTests(unittest.TestCase):
         rows[6]["parent_candidate_ids"] = ["c2"]
         rows[6]["metrics"]["score"] = 1.
         rows[6]["metrics"]["support"] = 1.
+        rows[6]["metrics"]["initial_fullboard_source_index"] = 0.
+        rows[6]["metrics"]["initial_fullboard_bpm"] = 127.99
         rows[7]["parent_candidate_ids"] = ["c2"]
         qualified = validate(rows)
         self.assertEqual(qualified["policy_pointer_identity_complete"], 1)
@@ -1982,6 +1990,64 @@ class NativePipelineTraceTests(unittest.TestCase):
         with self.assertRaises(TraceError):
             validate(bad)
 
+    def test_supplemental_fullboard_reference_requires_indexed_native_source(self):
+        rows = trace()
+        diagnostic = event("supplemental_diagnostic", "c3", [], 127.99,
+                           "observed", "partial_bar_aggregate_source", 0)
+        diagnostic["metrics"] = {
+            key: 0. for key in SUPPLEMENTAL_DIAGNOSTIC_METRICS}
+        diagnostic["metrics"].update({
+            "bpm": 127.99, "score": .3, "support": .8,
+            "coarse_bpm": 128., "current_bpm": 127.99,
+            "prior_center_bpm": 128., "prior_spread_bpm": 1.,
+            "center_z": .01,
+            "route_matched": 1., "rank1_support": 1.,
+            "top5_support": 1., "segment_support": 1.,
+            "runner_up_ratio": .2, "family_exact_coarse_delta_threshold": .751,
+            "family_runner_threshold": .65, "family_center_z_threshold": .8,
+            "family_score_threshold": .17, "rank1_threshold": .9,
+            "top5_threshold": .98, "segment_threshold": .98,
+            "family_gate": 1., "topk_relation_threshold": .02,
+            "topk_center_threshold": 1., "topk_exact_score_threshold": .175,
+            "topk_score_ratio_threshold": .5,
+            "topk_exact_to_max_threshold": .95,
+            "topk_min_top5_hits_threshold": 1.,
+            "topk_segment_threshold": 1.,
+            "topk_center_path_center_threshold": .05,
+            "topk_center_path_exact_score_threshold": .175,
+            "topk_center_path_score_ratio_threshold": .5,
+            "topk_center_path_exact_to_max_threshold": .95,
+            "exact_half_current_threshold": 168.,
+            "exact_half_runner_threshold": .5,
+            "exact_half_score_threshold": .22,
+            "exact_half_current_gate": 0., "exact_half_delta": 0.,
+            "exact_half_relation_gate": 1., "exact_half_rank1_gate": 1.,
+            "exact_half_top5_gate": 1., "exact_half_segment_gate": 1.,
+            "exact_half_runner_gate": 1., "exact_half_score_gate": 1.,
+            "exact_half_relation_delta_threshold": 1.28,
+            "policy_fullboard_bpm": 127.99,
+            "policy_fullboard_source_index": 0.})
+        pointer = next(row for row in rows if row["stage"] == "policy_pointer")
+        pointer["parent_candidate_ids"] = ["c2"]
+        pointer["reason_code"] = "pointer_not_observed"
+        pointer["metrics"].update({
+            "initial_fullboard_source_index": 0.,
+            "initial_fullboard_bpm": 127.99})
+        next(row for row in rows if row["stage"] == "policy_change")[
+            "parent_candidate_ids"] = ["c2"]
+        rows.insert(4, diagnostic)
+        for i, row in enumerate(rows):
+            row["sequence"] = i
+        validate(rows)
+        for key, value in (("policy_fullboard_source_index", 1.),
+                           ("policy_fullboard_bpm", 120.)):
+            with self.subTest(key=key):
+                bad = copy.deepcopy(rows)
+                next(row for row in bad if row["stage"] ==
+                     "supplemental_diagnostic")["metrics"][key] = value
+                with self.assertRaises(TraceError):
+                    validate(bad)
+
     def test_supplemental_selected_object_identity_rejects_bpm_substitution(self):
         rows = trace()
         diagnostic = event("supplemental_diagnostic", "c3", [], 127.99,
@@ -2027,6 +2093,7 @@ class NativePipelineTraceTests(unittest.TestCase):
             "exact_half_runner_gate": 1., "exact_half_score_gate": 1.}
         for key in SUPPLEMENTAL_DIAGNOSTIC_METRICS:
             diagnostic["metrics"].setdefault(key, 0.)
+        diagnostic["metrics"]["policy_fullboard_source_index"] = -1.
         rows.insert(4, diagnostic)
         rows.insert(5, event("supplemental_candidate", "c4", ["c3"], 127.99,
                              "observed", "partial_bar_topk_source", 0))
@@ -2124,6 +2191,7 @@ class NativePipelineTraceTests(unittest.TestCase):
             "exact_half_score_gate": 1.}
         for key in SUPPLEMENTAL_DIAGNOSTIC_METRICS:
             diagnostic["metrics"].setdefault(key, 0.)
+        diagnostic["metrics"]["policy_fullboard_source_index"] = -1.
         rows.insert(4, diagnostic)
         rows.insert(5, event("supplemental_candidate", "c4", ["c3"], 127.99,
                              "observed", "partial_bar_topk_source", 0))

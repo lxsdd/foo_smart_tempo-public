@@ -66,7 +66,10 @@ SUPPLEMENTAL_DIAGNOSTIC_METRICS = METRICS | frozenset((
     "topk_gate", "exact_half_current_gate", "exact_half_delta",
     "exact_half_relation_gate", "exact_half_rank1_gate",
     "exact_half_top5_gate", "exact_half_segment_gate",
-    "exact_half_runner_gate", "exact_half_score_gate"))
+    "exact_half_runner_gate", "exact_half_score_gate",
+    "policy_fullboard_bpm", "policy_fullboard_source_index"))
+POLICY_POINTER_METRICS = METRICS | frozenset((
+    "initial_fullboard_source_index", "initial_fullboard_bpm"))
 PRIMARY_SELECT_METRICS = METRICS | frozenset((
     "cluster_bpm", "local_exact_bpm", "local_exact_delta"))
 LOW_POOL_METRICS = METRICS | frozenset(("low_pool_epoch",))
@@ -393,6 +396,7 @@ def validate(rows: list[dict], *, require_windows: bool = False,
                             else POLICY_TERMINAL_METRICS if stage == "policy_terminal"
                             else WRITER_SOURCE_METRICS if stage == "writer_resolution"
                             else PRIMARY_HOLD_METRICS if stage == "primary_hold"
+                            else POLICY_POINTER_METRICS if stage == "policy_pointer"
                             else SUPPLEMENTAL_DIAGNOSTIC_METRICS if stage == "supplemental_diagnostic"
                             else PRIMARY_SELECT_METRICS if (
                                 stage == "primary_select" and
@@ -441,6 +445,16 @@ def validate(rows: list[dict], *, require_windows: bool = False,
                     m["exact_half_relation_delta_threshold"] <= 0 or
                     m["bpm"] <= 0):
                 raise TraceError("inconsistent supplemental route-specific gate telemetry")
+            fullboard_index = m["policy_fullboard_source_index"]
+            fullboard_rows = stage_indices["policy_eligibility"]
+            if (fullboard_index != int(fullboard_index) or
+                    fullboard_index < -1 or
+                    (fullboard_index == -1 and m["policy_fullboard_bpm"] != 0) or
+                    (fullboard_index >= 0 and
+                     (fullboard_index >= len(fullboard_rows) or
+                      abs(fullboard_rows[int(fullboard_index)]["metrics"]["bpm"] -
+                          m["policy_fullboard_bpm"]) >= .001))):
+                raise TraceError("supplemental FullBoard pointer ID/index/BPM mismatch")
             if m["topk_candidate"]:
                 fullboard_bpm = m["fullboard_bpm"]
                 if fullboard_bpm <= 0:
@@ -659,7 +673,7 @@ def validate(rows: list[dict], *, require_windows: bool = False,
         elif stage == "policy_pointer":
             if (candidate_id is not None or
                     item["reason_code"] not in ALLOWED_POINTER_REASONS or
-                    len(parents) > 1 or
+                    len(parents) > 2 or
                     any(ids[p] not in ("policy_eligibility", "supplemental_candidate")
                         for p in parents) or
                     item["metrics"]["score"] not in (0, 1) or
@@ -667,11 +681,34 @@ def validate(rows: list[dict], *, require_windows: bool = False,
                 raise TraceError("malformed native policy pointer evidence")
             fullboard_pointer = item["reason_code"] == "pointer_native_fullboard_consistent"
             supplemental_pointer = item["reason_code"] == "pointer_native_supplemental_consistent"
-            if ((fullboard_pointer or supplemental_pointer) != (len(parents) == 1) or
-                    (fullboard_pointer and ids[parents[0]] != "policy_eligibility") or
-                    (supplemental_pointer and ids[parents[0]] != "supplemental_candidate") or
-                    ((fullboard_pointer or supplemental_pointer) and
-                     abs(candidate_bpm[parents[0]] - bpm) > 0.001)):
+            fullboard_index = item["metrics"]["initial_fullboard_source_index"]
+            fullboard_bpm = item["metrics"]["initial_fullboard_bpm"]
+            board = stage_indices["policy_eligibility"]
+            if (fullboard_index != int(fullboard_index) or fullboard_index < -1 or
+                    (fullboard_index == -1 and fullboard_bpm != 0) or
+                    (fullboard_index >= 0 and
+                     (fullboard_index >= len(board) or
+                      abs(board[int(fullboard_index)]["metrics"]["bpm"] - fullboard_bpm) >= .001))):
+                raise TraceError("initial FullBoard source pointer lacks exact index/BPM")
+            initial_id = (board[int(fullboard_index)]["candidate_id"]
+                          if fullboard_index >= 0 else None)
+            selected_parent_count = int(fullboard_pointer or supplemental_pointer)
+            expected_parents = []
+            if fullboard_pointer:
+                if initial_id is None:
+                    raise TraceError("selected FullBoard pointer lacks pre-override source")
+                expected_parents = [initial_id]
+            elif supplemental_pointer:
+                if not parents or ids[parents[0]] != "supplemental_candidate":
+                    raise TraceError("selected supplemental pointer lacks its object ID")
+                expected_parents = [parents[0]]
+                if initial_id is not None:
+                    expected_parents.append(initial_id)
+            elif initial_id is not None:
+                expected_parents = [initial_id]
+            if (parents != expected_parents or
+                    (selected_parent_count and
+                     abs(candidate_bpm[parents[0]] - bpm) > .001)):
                 raise TraceError("policy pointer identity not verified")
         elif stage == "policy_terminal":
             if (candidate_id is not None or len(parents) > 1 or
@@ -1930,12 +1967,69 @@ def main() -> None:
                       require_policy_branch=a.require_windows,
                       require_ingress=a.require_windows)
     print("SMART_TEMPO_CI_PIPELINE_TRACE_SCHEMA=PASS")
+    cluster_indices = {row["candidate_id"]: index for index, row in
+                       enumerate(x for x in rows if x["stage"] == "candidate_transform")}
+    fullboard_rows = [x for x in rows if x["stage"] == "policy_eligibility"]
+    terminal_rows = [x for x in rows if x["stage"] == "policy_terminal"]
+    terminal_reason = terminal_rows[0]["reason_code"] if len(terminal_rows) == 1 else "missing"
+    pointer_rows = [x for x in rows if x["stage"] == "policy_pointer"]
+    if len(pointer_rows) == 1:
+        ref = pointer_rows[0]
+        source_index = ref["metrics"]["initial_fullboard_source_index"]
+        print("SMART_TEMPO_TRACE_FULLBOARD_REFERENCE=" + json.dumps({
+            "source_id": (fullboard_rows[int(source_index)]["candidate_id"]
+                          if source_index >= 0 else None),
+            "source_index": source_index,
+            "bpm": ref["metrics"]["initial_fullboard_bpm"],
+            "pointer_reason": ref["reason_code"],
+            "observed": source_index >= 0},
+            sort_keys=True, separators=(",", ":")))
     for row in rows:
         if row["stage"] == "supplemental_diagnostic":
+            m = row["metrics"]
+            fb_index = m["policy_fullboard_source_index"]
+            family_checks = (
+                ("route_unmatched", m["route_matched"] == 1),
+                ("generic_route", m["generic_route"] == 0),
+                ("prior_center_missing", m["prior_center_bpm"] > 0),
+                ("prior_spread_missing", m["prior_spread_bpm"] > 0),
+                ("exact_coarse_delta", m["exact_coarse_delta"] <= m["family_exact_coarse_delta_threshold"]),
+                ("rank1_support", m["rank1_support"] >= m["rank1_threshold"]),
+                ("top5_support", m["top5_support"] >= m["top5_threshold"]),
+                ("segment_support", m["segment_support"] >= m["segment_threshold"]),
+                ("center_z", m["center_z"] <= m["family_center_z_threshold"]),
+                ("runner_up_ratio", m["runner_up_ratio"] <= m["family_runner_threshold"]),
+                ("exact_score", m["score"] >= m["family_score_threshold"]))
+            half_checks = (
+                ("current_bpm_min", m["current_bpm"] >= m["exact_half_current_threshold"]),
+                ("exact_coarse_delta", m["exact_coarse_delta"] <= m["family_exact_coarse_delta_threshold"]),
+                ("half_relation", m["exact_half_relation_gate"] == 1),
+                ("rank1_support", m["exact_half_rank1_gate"] == 1),
+                ("top5_support", m["exact_half_top5_gate"] == 1),
+                ("segment_support", m["exact_half_segment_gate"] == 1),
+                ("runner_up_ratio", m["exact_half_runner_gate"] == 1),
+                ("exact_score", m["exact_half_score_gate"] == 1))
+            family_first = next((name for name, passed in family_checks if not passed), "none")
+            half_first = next((name for name, passed in half_checks if not passed), "none")
             print("SMART_TEMPO_TRACE_SUPPLEMENTAL_DIAGNOSTIC=" + json.dumps({
                 "candidate_id": row["candidate_id"],
                 "reason_code": row["reason_code"],
-                "metrics": row["metrics"]}, sort_keys=True,
+                "metrics": m,
+                "policy_fullboard_source_id": (fullboard_rows[int(fb_index)]["candidate_id"]
+                    if fb_index >= 0 else None),
+                "family_first_failed_gate": family_first,
+                "exact_half_first_failed_gate": half_first,
+                "exact_half_decision_reached": terminal_reason in (
+                    "writer_override_gate_veto", "measured_partial_bar_exact_half_recovery_gate"),
+                "policy_terminal_reason": terminal_reason}, sort_keys=True,
+                separators=(",", ":")))
+        elif row["stage"] == "primary_first_exclusion":
+            print("SMART_TEMPO_TRACE_PRIMARY_SOURCE_FATE=" + json.dumps({
+                "source_id": row["candidate_id"],
+                "source_index": cluster_indices[row["candidate_id"]],
+                "bpm": row["metrics"]["bpm"],
+                "first_exclusion_reason": row["reason_code"],
+                "outcome": row["outcome"]}, sort_keys=True,
                 separators=(",", ":")))
     for key, value in result.items():
         print(f"SMART_TEMPO_TRACE_{key.upper()}={value}")

@@ -290,6 +290,7 @@ struct MirCiPolicyPointerSource {
   const void* object = nullptr;
 };
 [[nodiscard]] MirCiPolicyPointerSource mir_ci_policy_pointer_source() noexcept;
+[[nodiscard]] MirCiPolicyPointerSource mir_ci_policy_initial_fullboard_source() noexcept;
 #endif
 
 struct MirManualReviewCandidate {

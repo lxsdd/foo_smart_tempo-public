@@ -14,7 +14,8 @@ from pathlib import Path
 
 CASES = ("pulse_60", "pulse_128", "pulse_120_sparse", "silence",
          "probe_72_regular", "probe_104_offbeat", "probe_132_swing",
-         "probe_156_half_pulse", "probe_90_polyrhythm", "probe_150_sparse")
+         "probe_156_half_pulse", "probe_90_polyrhythm", "probe_150_sparse",
+         "exact_half_2to1_rational_grid")
 SCHEMA = "smart_tempo_b_original_host_resources_v1"
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 FIELDS = {"case", "architecture", "source_sha", "analysis_id",

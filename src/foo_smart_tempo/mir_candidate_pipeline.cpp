@@ -20,6 +20,7 @@ thread_local std::vector<MirCandidate> g_ci_primary_pool;
 thread_local bool g_ci_primary_trace_complete = true;
 thread_local std::span<const MirPolicyMeasuredCandidate> g_ci_policy_board;
 thread_local MirCiPolicyPointerSource g_ci_policy_source;
+thread_local MirCiPolicyPointerSource g_ci_policy_initial_fullboard_source;
 thread_local std::array<const char*, 4> g_ci_policy_stage_path{};
 thread_local std::size_t g_ci_policy_stage_count = 0;
 thread_local bool g_ci_policy_stage_complete = true;
@@ -54,6 +55,7 @@ inline void ci_policy_selected(const MirPolicyMeasuredCandidate& selected) noexc
     if (&g_ci_policy_board[i] == &selected) {
       g_ci_policy_source.in_fullboard = true;
       g_ci_policy_source.index = i;
+      g_ci_policy_initial_fullboard_source = g_ci_policy_source;
       return;
     }
   }
@@ -107,6 +109,9 @@ const char* mir_ci_policy_branch_token() noexcept {
 }
 MirCiPolicyPointerSource mir_ci_policy_pointer_source() noexcept {
   return g_ci_policy_source;
+}
+MirCiPolicyPointerSource mir_ci_policy_initial_fullboard_source() noexcept {
+  return g_ci_policy_initial_fullboard_source;
 }
 std::span<const MirCiPolicyRailEvent> mir_ci_policy_rail_events() noexcept {
   return {g_ci_policy_rail_events.data(), g_ci_policy_rail_events.size()};
@@ -6178,6 +6183,7 @@ compute_mir_policy_decision(
 #if defined(SMART_TEMPO_CI_ORACLE_PROBE)
   g_ci_policy_board = candidates;
   g_ci_policy_source = {};
+  g_ci_policy_initial_fullboard_source = {};
   g_ci_policy_stage_count = 0;
   g_ci_policy_stage_complete = true;
   g_ci_policy_branch_token = nullptr;

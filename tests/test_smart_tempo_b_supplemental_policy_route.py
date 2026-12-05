@@ -41,24 +41,35 @@ class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
         self.assertEqual(manifest1, manifest2)
         self.assertEqual(manifest1["schema"], "supplemental_policy_route_probe_v1")
         self.assertIsNone(manifest1["selection_oracle"])
+        self.assertTrue(manifest1["stimulus_parameters_are_not_bpm_observations"])
         rows = manifest1["cases"]
         self.assertEqual([row["id"] for row in rows], [
-            "pair_85_route_vs_fullboard"])
+            "exact_half_2to1_rational_grid"])
         row = rows[0]
-        self.assertEqual(row["seed"], 4110)
-        self.assertEqual(row["low_period_samples"], 11294)
-        self.assertEqual(row["high_period_samples"], 8421)
-        self.assertNotEqual(row["low_amplitude"], row["high_amplitude"])
-        self.assertNotEqual(row["low_accent_scale"], row["high_accent_scale"])
-        self.assertNotEqual(row["low_accent_every"], row["high_accent_every"])
-        self.assertEqual(row["segments_seconds"], [[0, 20]])
-        self.assertFalse(row["overlay_sample_positions"])
-        self.assertGreater(len(row["low_family_sample_positions"]), 1)
-        self.assertGreater(len(row["high_family_sample_positions"]), 1)
+        self.assertEqual(row["seed"], 51205)
+        self.assertEqual(row["duration_seconds"], 24)
+        self.assertEqual(row["fast_period_numerator_samples"], 16000)
+        self.assertEqual(row["slow_period_numerator_samples"], 32000)
+        self.assertEqual(row["period_denominator"], 3)
+        self.assertNotEqual(row["fast_amplitude"], row["slow_amplitude"])
+        self.assertNotEqual(row["fast_frequency_hz"], row["slow_frequency_hz"])
+        self.assertEqual(row["flank_accent_delta"], 0.1)
+        self.assertEqual(row["segments_seconds"], [[0, 24]])
+        self.assertGreater(len(row["fast_family_sample_positions"]), 1)
+        self.assertGreater(len(row["slow_family_sample_positions"]), 1)
+        from generate_synthetic_supplemental_policy_route import rational_sample
+        fast = row["fast_family_sample_positions"]
+        slow = row["slow_family_sample_positions"]
+        self.assertEqual(fast[0], 4000)
+        for i, position in enumerate(fast):
+            self.assertEqual(position, 4000 + rational_sample(i, 16000, 3))
+        for i, position in enumerate(slow):
+            self.assertEqual(position, 4000 + rational_sample(i, 32000, 3))
+            self.assertEqual(position, fast[2 * i])
         for row, payload in zip(rows, first, strict=True):
             self.assertIsNone(row["reference_bpm"])
             self.assertEqual(row["style"],
-                             "route_coverage_only_native_decoded_pulse_overlay")
+                             "route_coverage_only_native_decoded_exact_half_2to1")
             self.assertEqual(row["wav_sha256"], hashlib.sha256(payload).hexdigest())
             with tempfile.TemporaryDirectory() as temp:
                 path = Path(temp) / "fixture.wav"

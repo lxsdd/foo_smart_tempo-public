@@ -368,7 +368,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
       $traceOutput | ForEach-Object { Write-Host $_ }
       # Each SYNTHETIC case launches its own original foobar process.
       # Read one native resource event and bind its analysis_id to this case.
-      if ($label -cmatch '^SYNTHETIC_(pulse_60|pulse_128|pulse_120_sparse|silence|probe_72_regular|probe_104_offbeat|probe_132_swing|probe_156_half_pulse|probe_90_polyrhythm|probe_150_sparse)$') {
+      if ($label -cmatch '^SYNTHETIC_(pulse_60|pulse_128|pulse_120_sparse|silence|probe_72_regular|probe_104_offbeat|probe_132_swing|probe_156_half_pulse|probe_90_polyrhythm|probe_150_sparse|exact_half_2to1_rational_grid)$') {
         $resourceCase=$Matches[1]
         $resourceSha=((& git rev-parse HEAD) | Out-String).Trim().ToLowerInvariant()
         $fixtureHash=(Get-FileHash -LiteralPath $inputFile -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -981,10 +981,10 @@ try {
   ),[Text.Encoding]::ASCII)
   Run-Case $installer $root $continuousJitteredCue @($continuousJitteredWav,$continuousJitteredCue) 1 `
     'SYNTHETIC_low_continuous_jittered_unreached_chill' -RequireLowContinuousJitteredUnreachedCoverage
-  # One causal decoded-host probe uses two independent pulse trains near the
-  # specific route center and the competing FullBoard pulse, with distinct
-  # accent/energy distributions. Reuse its exact PCM for matched and
-  # unmatched CUE outcomes. No reference BPM is passed to the selector.
+  # One causal decoded-host Exact-Half probe uses two rational periods on a
+  # shared 2:1 raster, with distinct energy and +/- 1/10 accents. Reuse the
+  # exact PCM for matched and unmatched CUE outcomes. No BPM is passed to the
+  # selector; these are waveform construction parameters only.
   $supplementalRoot=Join-Path (Join-Path $root 'supplemental-policy-route') 'synthetic-oracle'
   python ./tools/generate_synthetic_supplemental_policy_route.py --output $supplementalRoot
   if ($LASTEXITCODE -ne 0) { throw 'Supplemental Policy synthetic WAV generation failed' }
@@ -993,10 +993,14 @@ try {
   if ($supplementalManifest.schema -cne 'supplemental_policy_route_probe_v1' -or
       $supplementalManifest.selection_oracle -ne $null -or
       $supplementalManifest.cases.Count -ne 1 -or
-      $supplementalManifest.cases[0].id -cne 'pair_85_route_vs_fullboard' -or
-      $supplementalManifest.cases[0].low_period_samples -ne 11294 -or
-      $supplementalManifest.cases[0].high_period_samples -ne 8421) {
-    throw 'Supplemental Policy manifest is not the single fixed oracle-free route probe'
+      $supplementalManifest.stimulus_parameters_are_not_bpm_observations -ne $true -or
+      $supplementalManifest.cases[0].id -cne 'exact_half_2to1_rational_grid' -or
+      $supplementalManifest.cases[0].duration_seconds -ne 24 -or
+      $supplementalManifest.cases[0].fast_period_numerator_samples -ne 16000 -or
+      $supplementalManifest.cases[0].slow_period_numerator_samples -ne 32000 -or
+      $supplementalManifest.cases[0].period_denominator -ne 3 -or
+      $supplementalManifest.cases[0].flank_accent_delta -ne 0.1) {
+    throw 'Supplemental Policy manifest is not the fixed rational Exact-Half probe'
   }
   $supplementalGeneratorHash=(Get-FileHash -LiteralPath './tools/generate_synthetic_supplemental_policy_route.py' -Algorithm SHA256).Hash.ToLowerInvariant()
   $supplementalManifestHash=(Get-FileHash -LiteralPath $supplementalManifestPath -Algorithm SHA256).Hash.ToLowerInvariant()
