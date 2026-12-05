@@ -36,7 +36,7 @@ inline std::vector<Warning> warnings(const Fusion& f,const std::vector<View>& vs
 }
 struct ShadowResult {
  unsigned rate=0,channels=0;Frame expected=0,decoded=0; bool complete=false;
- std::vector<View> views; Fusion decision;std::vector<Warning> diagnostic;
+ std::vector<View> views; Fusion decision;std::vector<Warning> diagnostic;std::optional<MetricAssessment> metric{};
  // A shadow result is intentionally not an IBpmAnalyzer return value. No
  // implicit double conversion, confidence calibration, writer or tag handle.
 };
@@ -51,6 +51,6 @@ public:
  ShadowSession(unsigned rate,unsigned channels,Frame expected,std::function<void()> checkpoint={},std::size_t feature_budget=360000):rate_(rate),channels_(channels),expected_(expected),ex_(rate,channels,feature_budget),checkpoint_(std::move(checkpoint)){if(!expected)throw std::invalid_argument("unknown track extent");}
  ShadowSession(const ShadowSession&)=delete;ShadowSession& operator=(const ShadowSession&)=delete;
  void push(Frame first,const float* pcm,std::size_t count){if(closed_)throw std::logic_error("closed shadow");try{if(first!=next_||!count||!pcm||count>expected_-next_||count>std::numeric_limits<std::size_t>::max()/channels_)throw std::invalid_argument("non-contiguous or out-of-track PCM");for(std::size_t offset=0;offset<count;){check();auto n=std::min<std::size_t>(4096,count-offset);ex_.push(next_,pcm+offset*channels_,n);next_+=n;offset+=n;}check();}catch(...){closed_=true;throw;}}
- ShadowResult finish(){if(closed_)throw std::logic_error("closed shadow");closed_=true;check();if(next_!=expected_)throw std::invalid_argument("incomplete decode");auto raw=ex_.finish();if(raw.runs.size()!=1||raw.read_frames!=expected_||raw.runs[0].decoded.begin!=0||raw.runs[0].decoded.end!=expected_)throw std::logic_error("decode extent mismatch");auto robust=suppress_background(raw);ShadowResult r; r.rate=rate_;r.channels=channels_;r.expected=expected_;r.decoded=raw.read_frames;for(unsigned i=0;i<8;++i){check();r.views.push_back(analyze_view(i<4?robust.features:raw,i));}check();r.decision=fuse(r.views,rate_);validate_fusion(r.decision,r.views,rate_);check();r.diagnostic=warnings(r.decision,r.views,rate_);check();r.complete=true;return r;}
+ ShadowResult finish(){if(closed_)throw std::logic_error("closed shadow");closed_=true;check();if(next_!=expected_)throw std::invalid_argument("incomplete decode");auto raw=ex_.finish();if(raw.runs.size()!=1||raw.read_frames!=expected_||raw.runs[0].decoded.begin!=0||raw.runs[0].decoded.end!=expected_)throw std::logic_error("decode extent mismatch");auto robust=suppress_background(raw);ShadowResult r; r.rate=rate_;r.channels=channels_;r.expected=expected_;r.decoded=raw.read_frames;for(unsigned i=0;i<8;++i){check();r.views.push_back(analyze_view(i<4?robust.features:raw,i));}check();r.decision=fuse(r.views,rate_);validate_fusion(r.decision,r.views,rate_);check();r.diagnostic=warnings(r.decision,r.views,rate_);check();r.metric=assess_metric(r.decision,raw.runs[0],rate_);validate_metric_assessment(r.metric,r.decision,rate_);check();r.complete=true;return r;}
 };
 } // namespace

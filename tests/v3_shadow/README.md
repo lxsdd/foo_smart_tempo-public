@@ -466,3 +466,63 @@ Inherited CI #47573740700 at c6327542a48c5cf36c5572442d2931a985326326:
 both SDK builds and normal host loads PASS, existing Legacy Win32
 supplemental-selection diagnostic FAIL at diagnostic_live_host_smoke.ps1:547,
 zero artifacts. Separate v3 native qualification remains NOT_RUN.
+
+
+## Source development 11 — observed-flat metric evidence and isolated capture
+
+Distinguish a nonzero, observed flat accent profile from missing or silent
+evidence. The new opt-in flat profile is emitted only if every complete
+cycle within the measured candidate's grid from its first to last matched
+cell is present and the existing zero-baseline/mean thresholds are met.
+This is not proof of entire-track acoustic coverage. It has no defined
+predictive R2 or accent phase. Existing nonflat-only accent_profiles calls
+remain compatible; hierarchy explicitly requests the additional evidence.
+Retain actual cycle start frames for flat and nonflat profiles. A flat
+profile is never a positive accent witness.
+
+The original 1:2:4 metric preference can now distinguish missing negative
+evidence from observed absence of contrast. Do not change its exploratory
+decision thresholds, fusion, terminal BPM, Hold or writer. Evaluate this
+separate preference in ShadowSession only for the existing unresolved
+metric-hierarchy gate, using the original three decision witnesses and raw
+features before disposal. At most four diagnostic profiles are retained.
+Other outcomes, including noninteger conflict, do not enter this gate.
+Reject duplicated or foreign witness identities, malformed profile shapes,
+nonfinite values, non-observed cycle/phase frames, incomplete source cycles,
+and mismatched preference replay. The structural/replay check cannot
+independently authenticate spectral scores after raw features are discarded.
+
+host_result_json adds the separate top-level metric_evidence field: null
+when the gate is not applicable, otherwise rhythm-metric-evidence-v1 with
+ordered witnesses, profiles, cycle starts, observed accents, exact measured
+preference_source/BPM (or null) and reason. Flat profiles expose phase,
+R2 and contrast as null, not an invented number. The existing nested
+rhythm-capture-receipt-v1 and rhythm-decision-evidence-v1 formats are
+unchanged. Native scorecard compatibility and independent score
+interpretation belong to PR46; this is not a native qualification result.
+No new metadata/owner input, no terminal override and no write eligibility.
+
+Exact source dependencies and original test sources checked against Git blob
+IDs. C++17 GCC -O2 and Clang -O1 ASan/UBSan, warnings as errors:
+test_hierarchy 16/16, test_accent_context 33/33, test_shadow 21/21,
+test_native_capture 28/28, test_metric_observed_flat 44/44; 142 assertions
+per compiler. The new suite includes thirteen deliberately altered ledger
+rejection cases, two actual PCM inputs at 8/16 kHz through full eight-view
+fusion and complete portable capture/serialization (stable unchanged
+result, metric field null), and a constructed 60/120/240 candidate/feature
+board control. An exact-source original/new comparison of that constructed
+control returns no preference on the original and the measured 120 BPM
+source on the new implementation; terminal Hold remains unchanged.
+This is not an audio-derived positive metric-gate result. Six additional
+exploratory layered 60/120/240 PCM signals all returned stable 240 BPM
+with no metric gate. No threshold tuning or claims of correctness from
+these results. Positive metric-gate reachability from actual decoded PCM,
+broader rhythm quality, resource overhead, native Win32/x64 integration,
+no-write and independent comparative superiority remain to be qualified.
+No new compiled-code mutation suite or complete receipt-corpus parity
+claimed.
+
+Inherited CI #47575521187 at 7a8b7a523a356f441a777ac3c8ec34b81a1b9394:
+both SDK builds and ordinary host loads PASS, existing frozen Legacy
+Win32 supplemental diagnostic FAIL at diagnostic_live_host_smoke.ps1:547,
+zero artifacts. Separate v3 native qualification NOT_RUN.
