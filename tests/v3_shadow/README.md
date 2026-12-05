@@ -177,3 +177,63 @@ review source-only no-write handoff to PR46. The separate v3 native
 qualification workflow, independent input/decision replay and actual host
 results belong to AGENT, not this CHAT-only engine route. No confidence
 calibration, musical superiority, real media or release authorization.
+
+
+## Source import 04 — guarded native host entry and qualification boundary
+
+Six R8e path/lease/request source and test files imported byte-identically.
+The R8e archive SHA256 remains
+582e36892a7090348830eec048497f85627949f91829b2be4ddec41b0aecd0bb;
+82/82 manifest entries verified. Four new/adapted C++ files connect the
+native lease, generic input-only fixture contract and isolated host entry.
+The lease is retained across receipt publication, unlike the earlier R8e
+prototype. The original research fixture table is deliberately NOT imported.
+No engine selection, production writer, existing Legacy probe, test gate,
+or workflow is changed.
+
+Qualification integration contract (PR46 owns the independent generator,
+table, CI, supervisor, scorer and acceptance):
+Generate tests/v3_shadow/qualification_fixture_specs.hpp before building
+with /p:SmartTempoV3SyntheticShadow=true. It must include
+probe_fixture_contract.hpp and provide, in namespace
+smart_tempo::rhythm_v3_qualification:
+- inline constexpr std::size_t fixture_count (1..1000).
+- inline rhythm_r8c::ProbeFixture fixture_spec(std::size_t index), rejecting
+  out-of-range indices. Each result contains only sample rate, channel
+  count, frame count, expected WAV and normalized PCM SHA256, and independently
+  specified nonzero channel mask. No reference BPM, labels, music paths or
+  selection hints. Count/index and hashes must be independently frozen.
+
+The native entry is excluded from normal and Legacy builds; the explicit
+MSBuild option rejects simultaneous Legacy and v3 probe properties, and
+requires the generated header. Ordinary project content is otherwise
+unchanged. No separate workflow is authored or run by CHAT.
+The isolated runner must establish a fresh trusted local NTFS directory,
+verify DLL/process identity, set GITHUB_ACTIONS=true, SMART_TEMPO_V3_PROBE=1,
+RUNNER_TEMP, SMART_TEMPO_V3_TOKEN (32 lowercase hex) and
+SMART_TEMPO_V3_INDEX (canonical decimal); no SMART_TEMPO_CI_FIXTURE.
+The request derives smart-tempo-v3-<token>/fixture-NNN.wav. The runner must
+create receipt-NNN.json.ready only after actual host readiness, impose an
+external hard timeout, verify byte/metadata identity and inspect the
+complete receipt-NNN.json. The 90s cooperative deadline does not bound a
+blocked decoder. No result file overwrite; temporary output may remain on
+process kill and must fail qualification. No public raw output/artifacts.
+
+Portable current-turn exact-source tests (GCC C++17 -O2 and Clang C++17
+-O1 ASan/UBSan, warnings as errors): path policy 63/63, request/one-shot
+27/27, generic fixture contract 11/11 per compiler, 101/101 total.
+Previous 238/238 per compiler retained as historical local evidence, not
+rerun. Native lease test source provided, NOT_RUN on Windows. The native
+adapter and project switch have not been compiled with MSVC or the SDK.
+The strict path/NTFS/format restrictions apply only to synthetic CI.
+Actual Windows sharing, hardlink/reparse behavior, SDK reported path,
+decoder's internal file handle, layout, result publication, cancellation
+and no-write behavior must be established by independent native tests.
+No hostile concurrent-process/ACL security proof or musical superiority.
+No generated fixture header is shipped by CHAT, so this is not yet a
+standalone runnable v3 qualification build.
+
+Use this source commit/tree as the candidate for independent review and
+pinning on PR46. The separate v3 native CI remains NOT_RUN until the actual
+workflow/job is registered. Legacy source CI is separate and retains its
+known failure, not a basis for a v3 PASS.
