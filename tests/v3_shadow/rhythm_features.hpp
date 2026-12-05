@@ -19,15 +19,36 @@ inline void fft(std::vector<std::complex<double>>& a) {
  for(std::size_t i=1,j=0;i<n;++i){std::size_t bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j)std::swap(a[i],a[j]);}
  for(std::size_t len=2;len<=n;len*=2){auto wlen=std::polar(1.0,-2*pi/len);for(std::size_t i=0;i<n;i+=len){std::complex<double>w=1;for(std::size_t j=0;j<len/2;++j){auto u=a[i+j],v=a[i+j+len/2]*w;a[i+j]=u+v;a[i+j+len/2]=u-v;w*=wlen;}}if(len==n)break;}
 }
+// Per-extractor FFT plan. Reproduce the original bit reversal and repeated
+// twiddle multiplication (not a different trigonometric formula). No shared
+// mutable cache, no changed arithmetic or candidate ordering.
+class FftPlan {
+ std::size_t n_; std::vector<std::pair<std::size_t,std::size_t>> swaps_;
+ std::vector<std::complex<double>> twiddles_;
+public:
+ explicit FftPlan(std::size_t n):n_(n){
+  if(n<2||(n&(n-1))||n>8192)throw std::invalid_argument("fft plan size");
+  for(std::size_t i=1,j=0;i<n;++i){std::size_t bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j)swaps_.emplace_back(i,j);}
+  twiddles_.reserve(n-1);
+  for(std::size_t len=2;len<=n;len*=2){auto wlen=std::polar(1.0,-2*pi/len);std::complex<double> w=1;for(std::size_t j=0;j<len/2;++j){twiddles_.push_back(w);w*=wlen;}if(len==n)break;}
+ }
+ void apply(std::vector<std::complex<double>>& a)const{
+  if(a.size()!=n_)throw std::invalid_argument("fft plan extent");
+  for(const auto& p:swaps_)std::swap(a[p.first],a[p.second]);
+  for(std::size_t len=2;len<=n_;len*=2){const auto offset=len/2-1;for(std::size_t i=0;i<n_;i+=len)for(std::size_t j=0;j<len/2;++j){auto u=a[i+j],v=a[i+j+len/2]*twiddles_[offset+j];a[i+j]=u+v;a[i+j+len/2]=u-v;}if(len==n_)break;}
+ }
+};
 class Extractor {
  Features out_; std::deque<std::array<float,8>> pcm_; std::vector<double> prev_,win_; Frame start_=0,next_=0; bool active_=false,finished_=false,failed_=false,have_prev_=false; std::size_t limit_;
+ // Bounded scratch storage reused across windows and channels.
+ std::optional<FftPlan> plan_;std::vector<std::complex<double>> work_;std::vector<double> mag_;
+ std::vector<std::size_t> band_;std::array<unsigned,bands> counts_{};
  void emit(){
-  const auto n=out_.fft_size; std::vector<std::complex<double>> a(n);std::vector<double> mag(n/2+1); double energy=0;
-  for(unsigned c=0;c<out_.channels;++c){for(std::size_t i=0;i<n;++i){double v=pcm_[i][c];energy+=v*v;a[i]=v*win_[i];}fft(a);for(std::size_t k=1;k<mag.size();++k)mag[k]+=std::norm(a[k]);}
+  const auto n=out_.fft_size;auto& a=work_;auto& mag=mag_;std::fill(mag.begin(),mag.end(),0.);double energy=0;
+  for(unsigned c=0;c<out_.channels;++c){for(std::size_t i=0;i<n;++i){double v=pcm_[i][c];energy+=v*v;a[i]=v*win_[i];}plan_->apply(a);for(std::size_t k=1;k<mag.size();++k)mag[k]+=std::norm(a[k]);}
   Feature f{};f.center=checked_add(start_,n/2);f.rms=std::sqrt(energy/(n*out_.channels));
-  constexpr std::array<double,5> edges{100,250,600,1500,4000};std::array<unsigned,bands> counts{};
-  for(std::size_t k=1;k<mag.size();++k){double hz=double(k)*out_.rate/n;auto b=std::upper_bound(edges.begin(),edges.end(),hz)-edges.begin();double v=std::log1p(100*std::sqrt(mag[k]/out_.channels)/n);if(have_prev_)f.flux[b]+=std::max(0.0,v-prev_[k]);prev_[k]=v;++counts[b];}
-  for(std::size_t b=0;b<bands;++b)if(counts[b])f.flux[b]/=counts[b];
+  for(std::size_t k=1;k<mag.size();++k){auto b=band_[k];double v=std::log1p(100*std::sqrt(mag[k]/out_.channels)/n);if(have_prev_)f.flux[b]+=std::max(0.0,v-prev_[k]);prev_[k]=v;}
+  for(std::size_t b=0;b<bands;++b)if(counts_[b])f.flux[b]/=counts_[b];
   have_prev_=true;
   if(limit_==0)throw std::length_error("feature budget exhausted");
   --limit_;out_.runs.back().frames.push_back(f);
@@ -37,6 +58,9 @@ class Extractor {
  Extractor(std::uint32_t rate,unsigned channels,std::size_t max_features=360000):out_{rate,channels,0,0,0,{}},limit_(max_features){
   if(rate<8000||rate>192000||channels<1||channels>8||!max_features)throw std::invalid_argument("PCM configuration");
   std::size_t n=256;while(n<rate*.025)n*=2;out_.fft_size=n;out_.hop=std::max<std::size_t>(1,rate/200);prev_.resize(n/2+1);win_.resize(n);for(std::size_t i=0;i<n;++i)win_[i]=.5-.5*std::cos(2*pi*i/(n-1));
+  plan_.emplace(n);work_.resize(n);mag_.resize(n/2+1);band_.resize(n/2+1);
+  constexpr std::array<double,5> edges{100,250,600,1500,4000};
+  for(std::size_t k=1;k<mag_.size();++k){double hz=double(k)*out_.rate/n;auto b=std::upper_bound(edges.begin(),edges.end(),hz)-edges.begin();band_[k]=static_cast<std::size_t>(b);++counts_[b];}
  }
  // Caller supplies actual decoded frames, in increasing track-relative order.
  // Reject overlap rather than silently count it; gaps explicitly reset spectral history.

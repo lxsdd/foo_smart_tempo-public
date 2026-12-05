@@ -237,3 +237,60 @@ Use this source commit/tree as the candidate for independent review and
 pinning on PR46. The separate v3 native CI remains NOT_RUN until the actual
 workflow/job is registered. Legacy source CI is separate and retains its
 known failure, not a basis for a v3 PASS.
+
+
+## Source development 05 — exact-arithmetic feature extraction optimization
+
+The isolated feature extractor now caches its per-instance FFT bit reversal,
+twiddle recurrence and bin-to-band map. It reuses FFT and magnitude buffers
+across windows/channels. The reference direct FFT remains unchanged and is
+used by the regression. No shared mutable cache or new dependency. No change
+to analysis geometry, arithmetic accumulation order, thresholds, tie breaks,
+candidate/source identities, fusion, warnings, holds or writer paths.
+The extra per-instance scratch/plan memory is O(FFT size), bounded at 8192
+points for the existing supported rates. Whole-process peak RSS and parallel
+resource behavior are not yet qualified. Native MSVC parity remains required.
+
+Current-turn local exact-source verification, GCC C++17 -O2 and Clang C++17
+-O1 ASan/UBSan, -Wall -Wextra -Wpedantic -Werror:
+- test_fft_plan.cpp: 74/74 per compiler. Bitwise complex FFT parity (8 sizes,
+  3 inputs); independent direct-window feature comparison at 7 sample rates
+  (8–192 kHz), 1/2/8 channels, irregular PCM blocks, discontinuity reset,
+  invalid plan size/extent and exhausted feature budget.
+- Existing features 23/23, native_capture 28/28, fusion 21/21 per compiler
+  re-executed, total 146 current-turn assertions per compiler.
+- 99/99 complete portable R8e fixture receipts byte-identical to frozen
+  per-compiler prior output, on EACH compiler (198 actual decodes; checked
+  before/after carrier hash). This includes all original candidates, local
+  boards, Source-IDs, indices, beat segments and replay observations.
+  No native decoder, independent holdout or accuracy improvement claim.
+  Existing local disposable synthetic inputs/receipts were reused; no
+  research fixture files, raw receipts, labels or archives added to Git.
+
+Reproduction of the new regression: compile test_fft_plan.cpp separately
+with the same options as the other portable C++ tests and execute it.
+Local GCC exploratory timing, alternating old/new, one warmup each,
+median of three timed runs per configuration, same PCM and frame count:
+| Rate / channels / seconds | Old ms | New ms |
+|---|---:|---:|
+| 16000 / 1 / 6 | 24.884 | 16.282 |
+| 44100 / 2 / 6 | 158.662 | 98.091 |
+| 48000 / 2 / 6 | 159.028 | 103.770 |
+| 96000 / 2 / 3 | 176.422 | 100.779 |
+| 192000 / 8 / 2 | 910.402 | 550.654 |
+
+This is extraction including plan setup and PCM pushes, not native
+end-to-end performance. Six existing portable guarded-receipt cases timed
+with the same alternating method (whole subprocess including admission,
+decode, analysis, serialization and output capture) showed old/new median
+ratios 1.137–1.892 with byte-identical results. Small local samples, not
+a qualified resource scorecard or speed guarantee.
+
+The previous exact-SHA inherited CI #47567671438 built both architectures
+and loaded both ordinary hosts successfully, then failed at the existing
+Legacy Win32 diagnostic/no-write gate; x64/joined gates skipped, zero
+artifacts. No Legacy source/gate change. The isolated v3 native path is
+NOT_RUN until independent qualification registers and runs its workflow.
+PR46 may pin this commit or the earlier import-04 commit after review;
+do not silently change a pinned comparison baseline. Reuse the same
+inputs and report actual native resource costs and source identity.
