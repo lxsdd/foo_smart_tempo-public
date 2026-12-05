@@ -371,3 +371,53 @@ tests/diagnostic_live_host_smoke.ps1:547; x64 diagnostic and joined gates
 skipped, zero uploaded artifacts. This is the known frozen Legacy failure,
 not a v3 result. No changes to its source, tests or gates. New v3 native
 qualification remains NOT_RUN until separately registered and executed.
+
+
+## Source development 09 — phase-supported beat-segment continuity
+
+The primary research tracker previously joined adjacent locally selected
+pulses whenever a boundary interval was plausible and the BPMs were close.
+Equal tempo does not establish a shared phase. Require actual overlap,
+adjacent ownership, at least two observed matches per side, one-to-one
+matching within min(25 ms, 10 percent of the faster period), and support
+of at least 70 percent of the larger overlap board. Reuse the existing
+exploratory phase-path tempo similarity (.04 log ratio) and phase operating
+point. Split at unproven continuity, tempo transitions or gaps; do not
+interpolate a missing beat or replace an observed candidate.
+
+This is an isolated research algorithm change, not just validation. The DP
+candidate path and its scoring, exact local sources and measured BPMs are
+unchanged. Segment membership and interval statistics may change; downstream
+coverage-related research status and fusion may consequently change.
+The separate experimental phase-path implementation is unchanged; shared
+implementation consolidation and broader comparative evaluation remain open.
+No production writer, metadata prior, Legacy code or gate is changed.
+
+Exact local source, C++17 GCC -O2 and Clang -O1 ASan/UBSan, warnings as errors:
+test_track_phase_continuity 71/71; previous contract 31/31, contract_integrity
+30/30, tracking 21/21, tracking_integrity 42/42; 195 assertions per compiler.
+The pre-fix tracker failed four of nine constructed segment-control cases:
+26 ms and 100 ms phase displacement at equal BPM, touching supports without
+overlap and an overlap containing only one observed beat. The boundary
+control used 120 BPM with the 25 ms tolerance inclusive. Six independently
+compiled GCC mutations were detected: missing bridge guard, expanded
+tolerance, one-event admission, smaller denominator, weaker shared fraction
+and ignored ownership gap.
+
+Ten actual synthetic PCM inputs (8/16 kHz, five phase shifts, 24 seconds)
+were analyzed using the original extractor, periodicity and tracking
+pipeline on each compiler. Stable versus partial status, observed segment
+provenance and local window count passed. A separate local comparison of
+the original and new trackers returned identical source IDs, BPMs, matched
+frames, segment frames, status, coverage and hexfloat tempo statistics for
+all ten inputs per compiler. These are development controls, not evidence
+of improved musical accuracy or a held-out independent corpus. The old
+tracker already handles the larger phase shifts in those PCM controls.
+Full eight-view receipt parity, Win32/x64 SDK analysis, native resources
+and independent superiority comparison remain NOT_RUN for this change.
+
+Inherited CI #47572203178 at 4f8fef942b476badea8d40b05b22d23698e207e4:
+both normal native builds and host loads PASS; known Legacy supplemental
+selection diagnostic fails at tests/diagnostic_live_host_smoke.ps1:547,
+zero uploaded artifacts. This is separate from the isolated v3 algorithm
+and must not be interpreted as a native v3 test or be downgraded.

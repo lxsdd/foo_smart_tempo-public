@@ -50,6 +50,23 @@ inline std::vector<LocalSlice> tracking_windows(const Features& f,const Research
  auto local=analyze(view,checked_add(o.id.analysis,out.size()+1));out.push_back({o.id,{start,end},std::move(local)});if(end==r.decoded.end)break;start=std::min(checked_add(start,stride),r.decoded.end-len);
  }}return out;
 }
+// The selected tempo and the continuity of its beat phase are distinct.
+// A plausible interval at the ownership boundary alone cannot prove that
+// the two local candidates describe the same observed beat grid. Reuse the
+// exploratory phase-path overlap operating point; never interpolate matches.
+inline bool coherent_overlap(const SliceChoice& a,const SliceChoice& b,unsigned rate){
+ if(!rate||!a.source||!b.source||a.owned.end!=b.owned.begin||!std::isfinite(a.bpm)||!std::isfinite(b.bpm)||a.bpm<=0||b.bpm<=0||!near(a.bpm,b.bpm,.04))return false;
+ const Span overlap{std::max(a.support.begin,b.support.begin),std::min(a.support.end,b.support.end)};
+ if(overlap.begin>=overlap.end)return false;
+ auto i=std::lower_bound(a.matched.begin(),a.matched.end(),overlap.begin),ie=std::lower_bound(i,a.matched.end(),overlap.end);
+ auto j=std::lower_bound(b.matched.begin(),b.matched.end(),overlap.begin),je=std::lower_bound(j,b.matched.end(),overlap.end);
+ const auto na=std::size_t(ie-i),nb=std::size_t(je-j);
+ if(std::min(na,nb)<2)return false;
+ const auto tolerance=Frame(std::min(.025*rate,.10*60.*rate/std::max(a.bpm,b.bpm)));
+ std::size_t shared=0;
+ while(i!=ie&&j!=je){auto x=*i,y=*j;if((x>y?x-y:y-x)<=tolerance){++shared;++i;++j;}else if(x<y)++i;else ++j;}
+ return shared>=.7*std::max(na,nb);
+}
 inline Track track(const ResearchResult& global,const std::vector<LocalSlice>& local,std::size_t i,unsigned rate){
  if(!rate)throw std::invalid_argument("invalid rate");
  auto& obs=global.observations.at(i);Track out{};out.observation=obs.id;
@@ -74,10 +91,10 @@ inline Track track(const ResearchResult& global,const std::vector<LocalSlice>& l
  }
  if(nodes.empty())return out;
  std::vector<std::size_t> chosen(nodes.size());chosen.back()=std::max_element(dp.back().begin(),dp.back().end())-dp.back().begin();for(std::size_t j=nodes.size()-1;j>0;--j)chosen[j-1]=back[j][chosen[j]];
- Frame covered_frames=0;double prev_bpm=0;bool gap=true;std::vector<Frame> segment;auto flush=[&]{if(segment.size()>=2)out.segments.push_back({segment});segment.clear();};
- for(std::size_t j=0;j<nodes.size();++j){auto& n=nodes[j][chosen[j]];SliceChoice c{windows[j]->support,owned[j],std::nullopt,0,n.evidence,{}};if(!n.pulse){flush();gap=true;out.choices.push_back(c);continue;}c.source=n.pulse->id;c.bpm=n.pulse->bpm;c.matched=n.pulse->matched;covered_frames=checked_add(covered_frames,c.owned.end-c.owned.begin);if(gap||(prev_bpm&&!near(prev_bpm,c.bpm,.15)))flush();
+ Frame covered_frames=0;std::vector<Frame> segment;auto flush=[&]{if(segment.size()>=2)out.segments.push_back({segment});segment.clear();};
+ for(std::size_t j=0;j<nodes.size();++j){auto& n=nodes[j][chosen[j]];SliceChoice c{windows[j]->support,owned[j],std::nullopt,0,n.evidence,{}};if(!n.pulse){flush();out.choices.push_back(c);continue;}c.source=n.pulse->id;c.bpm=n.pulse->bpm;c.matched=n.pulse->matched;covered_frames=checked_add(covered_frames,c.owned.end-c.owned.begin);if(j&&!coherent_overlap(out.choices.back(),c,rate))flush();
  for(auto b:n.pulse->matched)if(b>=c.owned.begin&&b<c.owned.end){if(!segment.empty()){if(b<=segment.back())throw std::invalid_argument("nonmonotonic selected beat");double interval=double(b-segment.back()), expected=60.*rate/c.bpm;if(interval<.65*expected||interval>1.35*expected)flush();}segment.push_back(b);}
- gap=false;prev_bpm=c.bpm;out.choices.push_back(c);
+ out.choices.push_back(c);
  for(auto& alt:nodes[j])if(alt.pulse&&!(alt.pulse->id==n.pulse->id)&&alt.evidence.score>=n.evidence.score-.08&&!near(alt.pulse->bpm,c.bpm,.08))out.alternative_sources.push_back(alt.pulse->id);
  }flush();out.coverage=double(covered_frames)/(obs.decoded.end-obs.decoded.begin);
  if(!out.segments.empty()){Hypothesis h{{obs.id.analysis,0},{obs.id},out.segments};out.stats=tempo_stats(h,coverage({obs.decoded},obs.decoded.end),rate);}
