@@ -34,6 +34,20 @@ inline Coverage coverage(std::vector<Span> actual_reads, Frame track_frames) {
     for (auto s : c.spans) c.unique_frames = checked_add(c.unique_frames, s.end - s.begin);
     return c;
 }
+// A public Coverage aggregate is not itself proof of a read. Reject malformed
+// summaries at consumption boundaries; actual read provenance remains external.
+inline void validate_coverage(const Coverage& c) {
+    Frame total=0, previous=0;
+    bool first=true;
+    for (auto s:c.spans) {
+        if (s.begin>=s.end || (!first && s.begin<=previous))
+            throw std::invalid_argument("noncanonical coverage spans");
+        total=checked_add(total,s.end-s.begin);
+        previous=s.end; first=false;
+    }
+    if (total!=c.unique_frames || c.read_frames<total || (!total && c.read_frames))
+        throw std::invalid_argument("coverage counters mismatch");
+}
 inline bool covered(const Coverage& c, Frame first, Frame last) {
     return first <= last && std::any_of(c.spans.begin(), c.spans.end(), [=](Span s){return first >= s.begin && last < s.end;});
 }
@@ -60,12 +74,17 @@ struct TempoStats {
 };
 inline double quantile(std::vector<double> x, double q) {
     if (x.empty() || !std::isfinite(q) || q < 0 || q > 1) throw std::invalid_argument("invalid quantile");
+    if (std::any_of(x.begin(),x.end(),[](double v){return !std::isfinite(v);}))
+        throw std::invalid_argument("nonfinite quantile input");
     std::sort(x.begin(), x.end());
     double p = q * static_cast<double>(x.size()-1);
     auto i = static_cast<std::size_t>(p);
-    return x[i] + (x[std::min(i+1,x.size()-1)]-x[i])*(p-static_cast<double>(i));
+    const double value=x[i] + (x[std::min(i+1,x.size()-1)]-x[i])*(p-static_cast<double>(i));
+    if (!std::isfinite(value)) throw std::invalid_argument("nonfinite quantile result");
+    return value;
 }
 inline TempoStats tempo_stats(const Hypothesis& h, const Coverage& c, std::uint32_t rate) {
+    validate_coverage(c);
     if (!rate || !c.unique_frames || h.segments.empty()) throw std::invalid_argument("no supported tempo");
     std::vector<double> intervals;
     Frame duration=0, previous=0;
@@ -102,6 +121,11 @@ struct Result {
 };
 inline void validate(const Result& r) {
     if (!r.analysis_id || !r.track_frames || !r.sample_rate) throw std::invalid_argument("invalid analysis clock");
+    switch (r.outcome) {
+        case Outcome::proposed: case Outcome::ambiguous: case Outcome::insufficient:
+        case Outcome::cancelled: case Outcome::incomplete: break;
+        default: throw std::invalid_argument("unknown analysis outcome");
+    }
     std::unordered_set<std::uint64_t> ids;
     auto register_id=[&](Identity id){
         if (id.analysis!=r.analysis_id || !id.serial || !ids.insert(id.serial).second)

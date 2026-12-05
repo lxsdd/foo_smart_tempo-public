@@ -91,13 +91,25 @@ inline Track track(const ResearchResult& global,const std::vector<LocalSlice>& l
  if(winner&&score>=.65){out.stable_source=winner->id;out.status=Track::Status::stable;}else out.status=Track::Status::partial;
  return out;
 }
-// Readback check compares exact source objects and all selected observed frames.
-// A numerically equal BPM is not enough to replace the selected source.
+// Replay all derived decision evidence, not merely the terminal BPM and IDs.
+// This is an in-process consistency check, not an independent audio oracle.
+inline bool same_evidence(const Evidence& a,const Evidence& b){
+ return a.occupancy==b.occupancy&&a.event_fraction==b.event_fraction&&a.phase_coherence==b.phase_coherence&&a.fourier==b.fourier&&a.score==b.score;
+}
+inline bool same_tempo_stats(const std::optional<TempoStats>& a,const std::optional<TempoStats>& b){
+ if(bool(a)!=bool(b))return false;
+ return !a||(a->mean_rate_bpm==b->mean_rate_bpm&&a->median_interval_bpm==b->median_interval_bpm&&a->p90_relative_interval_deviation==b->p90_relative_interval_deviation&&a->covered_interval_fraction==b->covered_interval_fraction&&a->supported_frames==b->supported_frames&&a->interval_count==b->interval_count);
+}
+inline bool same_relation(const Relation& a,const Relation& b){
+ return a.a==b.a&&a.b==b.b&&a.numerator==b.numerator&&a.denominator==b.denominator&&a.exclusive_a==b.exclusive_a&&a.exclusive_b==b.exclusive_b;
+}
 inline void validate_track(const Track& t,const ResearchResult& g,const std::vector<LocalSlice>& local,unsigned rate){
  auto o=std::find_if(g.observations.begin(),g.observations.end(),[&](const Observation& x){return x.id==t.observation;});if(o==g.observations.end())throw std::invalid_argument("foreign observation");
  auto expected=track(g,local,std::size_t(o-g.observations.begin()),rate);
  if(t.status!=expected.status||!(t.stable_source==expected.stable_source)||t.choices.size()!=expected.choices.size()||t.segments.size()!=expected.segments.size())throw std::invalid_argument("terminal/source mismatch");
- for(std::size_t i=0;i<t.choices.size();++i){auto& a=t.choices[i];auto& b=expected.choices[i];if(!(a.source==b.source)||a.bpm!=b.bpm||a.matched!=b.matched||a.support.begin!=b.support.begin||a.support.end!=b.support.end||a.owned.begin!=b.owned.begin||a.owned.end!=b.owned.end)throw std::invalid_argument("path source mismatch");}
+ if(t.coverage!=expected.coverage||!same_tempo_stats(t.stats,expected.stats)||t.alternative_sources!=expected.alternative_sources||t.relations.size()!=expected.relations.size())throw std::invalid_argument("track evidence mismatch");
+ for(std::size_t i=0;i<t.relations.size();++i)if(!same_relation(t.relations[i],expected.relations[i]))throw std::invalid_argument("relation witness mismatch");
+ for(std::size_t i=0;i<t.choices.size();++i){auto& a=t.choices[i];auto& b=expected.choices[i];if(!same_evidence(a.evidence,b.evidence)||!(a.source==b.source)||a.bpm!=b.bpm||a.matched!=b.matched||a.support.begin!=b.support.begin||a.support.end!=b.support.end||a.owned.begin!=b.owned.begin||a.owned.end!=b.owned.end)throw std::invalid_argument("path source mismatch");}
  for(std::size_t i=0;i<t.segments.size();++i)if(t.segments[i].beats!=expected.segments[i].beats)throw std::invalid_argument("beat witness mismatch");
 }
 inline const char* status_name(Track::Status s){switch(s){case Track::Status::stable:return "stable_research";case Track::Status::variable:return "variable_research";case Track::Status::ambiguous:return "ambiguous";case Track::Status::partial:return "partial";default:return "insufficient";}}

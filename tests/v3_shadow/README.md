@@ -329,3 +329,45 @@ normal hosts but failed the existing Win32 supplemental-positive diagnostic;
 x64 diagnostic/joined gates skipped, zero uploaded artifacts. This inherited
 workflow does not qualify the v3 probe. The independent v3 native path still
 requires its own registered qualification workflow and actual execution.
+
+
+## Source development 07–08 — coverage integrity and complete track replay
+
+Reject malformed coverage summaries (including a forged denominator yielding
+200 percent), nonfinite quantile input or result, and unknown terminal enum
+values. Complete the existing tracker replay checks for derived coverage,
+all six tempo-statistics fields, all five local evidence fields, alternative
+source identity/order, and the complete relation ledger (identity, ratio,
+exclusive support). This does not change the valid path-selection algorithm,
+thresholds, source ordering, receipt schema, native adapter, or writer.
+Same-implementation replay verifies internal consistency, not independent
+musical truth or authenticity of the input board.
+
+Current-turn C++17 GCC -O2 and Clang -O1 ASan/UBSan, warnings as errors:
+test_contract 31/31, test_contract_integrity 30/30, test_tracking 21/21,
+test_tracking_integrity 42/42, totaling 124 assertions per compiler.
+The unchanged source dependencies and original test sources were verified
+against their original Git blob SHAs. The new tracking test fails on the
+original validator (forged coverage), then passes on the cumulative candidate.
+It includes six actual synthetic PCM extraction/tracking/replay cases and
+separate deliberately constructed board controls for competing 3:2 pulses
+and local alternatives; the latter are not native audio accuracy evidence.
+Six separately compiled mutations of the new replay checks were detected:
+coverage, statistics, alternatives, relation count (bounded traversal),
+relation fields, and local scores. The earlier block-07 local parity harness
+was rerun: 1000 tempo-statistic and 5000 quantile cases bitwise identical on
+each compiler, compared with the original implementation. That local
+harness is not a new checked-in independent corpus. The complete portable
+eight-view receipt corpus was not rerun in this block.
+
+Reproduce the four checked-in suites by compiling each separately with
+C++17 and -Wall -Wextra -Wpedantic -Werror. No calibrated confidence or
+analytical superiority claim. Native qualification belongs to PR46.
+
+Inherited CI #47570917915 on 53fc2d0f22c149df8cf2f60cdedd26a4005884af:
+both native SDK builds, normal host loads and diagnostic dispatcher builds
+PASS. Existing Legacy Win32 supplemental-positive diagnostic FAIL at
+tests/diagnostic_live_host_smoke.ps1:547; x64 diagnostic and joined gates
+skipped, zero uploaded artifacts. This is the known frozen Legacy failure,
+not a v3 result. No changes to its source, tests or gates. New v3 native
+qualification remains NOT_RUN until separately registered and executed.
