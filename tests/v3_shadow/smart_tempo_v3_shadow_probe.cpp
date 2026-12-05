@@ -43,15 +43,23 @@ void publish(const Request& r,const std::string& data){
  if(ok&&::MoveFileExW(temporary.c_str(),final.c_str(),MOVEFILE_WRITE_THROUGH))return;
  (void)::DeleteFileW(temporary.c_str());throw std::runtime_error("probe output commit");
 }
+ProbePath path_state(const std::wstring& path){
+ const auto attrs=::GetFileAttributesW(path.c_str());
+ if(attrs==INVALID_FILE_ATTRIBUTES){
+  const auto error=::GetLastError();
+  return error==ERROR_FILE_NOT_FOUND?ProbePath::missing:ProbePath::invalid;
+ }
+ return attrs&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DEVICE)?ProbePath::invalid:ProbePath::regular;
+}
+void stop_timer()noexcept{if(g_timer){const auto timer=g_timer;g_timer=0;::KillTimer(nullptr,timer);}}
 void CALLBACK run(HWND,UINT,UINT_PTR timer,DWORD){
- if(!g_request)return;
- const auto marker=ready_path(*g_request,qual::fixture_count);
- const auto attrs=::GetFileAttributesW(marker.c_str());
- if(attrs==INVALID_FILE_ATTRIBUTES)return;
- ::KillTimer(nullptr,timer);g_timer=0;
+ if(!g_request||!g_timer||timer!=g_timer)return;
  try {
+  const auto final=receipt_path(*g_request,qual::fixture_count);
+  const auto marker=ready_path(*g_request,qual::fixture_count);
+  if(!probe_start(path_state(marker),path_state(final),path_state(final+L".partial")))return;
+  stop_timer();
   const auto r=*g_request;g_request.reset();
-  if(attrs&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))throw std::invalid_argument("probe ready marker");
   const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(90);
   auto checkpoint=[&]{if(std::chrono::steady_clock::now()>=deadline)throw std::runtime_error("probe deadline");};
   const ProbeFixture fixture=qual::fixture_spec(r.index);
@@ -61,7 +69,7 @@ void CALLBACK run(HWND,UINT,UINT_PTR timer,DWORD){
    return smart_tempo::rhythm_r8b::capture_leased_fixture(lease,fixture,fb2k::noAbort,checkpoint);
   },[&](const std::string& complete){lease.verify_current();checkpoint();publish(r,complete);});
   FB2K_console_formatter()<<"SMART_TEMPO_V3_PROBE_RECEIPT_WRITTEN";
- }catch(...){FB2K_console_formatter()<<"SMART_TEMPO_V3_PROBE_FAILED";}
+ }catch(...){stop_timer();g_request.reset();FB2K_console_formatter()<<"SMART_TEMPO_V3_PROBE_FAILED";}
 }
 class v3_shadow_probe:public initquit {
 public:
@@ -74,7 +82,7 @@ public:
    if(!g_timer){g_request.reset();throw std::runtime_error("probe timer");}
   }catch(...){FB2K_console_formatter()<<"SMART_TEMPO_V3_PROBE_FAILED";}
  }
- void on_quit()override{if(g_timer){::KillTimer(nullptr,g_timer);g_timer=0;}g_request.reset();}
+ void on_quit()override{stop_timer();g_request.reset();}
 };
 static initquit_factory_t<v3_shadow_probe> g_v3_shadow_probe;
 }

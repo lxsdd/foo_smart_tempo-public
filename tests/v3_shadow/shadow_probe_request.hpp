@@ -10,6 +10,7 @@ inline std::optional<Request> request(std::wstring_view ci,std::wstring_view opt
  bool legacy_fixture_present,std::size_t count) {
  if(opt_in.empty())return std::nullopt;
  if(ci!=L"true"||opt_in!=L"1"||legacy_fixture_present)throw std::invalid_argument("probe isolation");
+ if(!count||count>1000)throw std::invalid_argument("probe fixture count");
  (void)rhythm_r8b::directory_chain(runner_temp);
  if(token.size()!=32)throw std::invalid_argument("probe token");
  for(auto c:token)if(!rhythm_r8b::ascii_digit(c)&&!(c>=L'a'&&c<=L'f'))throw std::invalid_argument("probe token");
@@ -25,6 +26,15 @@ inline std::wstring receipt_path(const Request& r,std::size_t count){
  auto pos=path.rfind(L'\\');return path.substr(0,pos+1)+L"receipt-"+path.substr(pos+9,3)+L".json";
 }
 inline std::wstring ready_path(const Request& r,std::size_t count){return receipt_path(r,count)+L".ready";}
+// Only a genuinely absent marker permits waiting; all other lookup errors
+// and stale output objects terminate the case before opening the decoder.
+enum class ProbePath { missing, regular, invalid };
+inline bool probe_start(ProbePath marker,ProbePath final,ProbePath partial){
+ if(final!=ProbePath::missing||partial!=ProbePath::missing)throw std::invalid_argument("probe output not fresh");
+ if(marker==ProbePath::missing)return false;
+ if(marker!=ProbePath::regular)throw std::invalid_argument("probe ready marker");
+ return true;
+}
 // One-shot admission. A failed operation cannot be reattempted in this host.
 class OneShot {
  bool consumed_=false;

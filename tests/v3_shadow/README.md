@@ -294,3 +294,38 @@ NOT_RUN until independent qualification registers and runs its workflow.
 PR46 may pin this commit or the earlier import-04 commit after review;
 do not silently change a pinned comparison baseline. Reuse the same
 inputs and report actual native resource costs and source identity.
+
+
+## Source development 06 — fail-closed native probe startup
+
+The isolated v3 host callback now distinguishes a genuinely missing ready
+marker from denied or invalid attribute lookups. Only ERROR_FILE_NOT_FOUND
+permits waiting; directories, reparse points, device objects, and other
+lookup failures reject the case. Existing final or partial receipt objects
+also reject before fixture admission/decoder work, including while waiting.
+Stale timer callbacks are ignored, and rejected requests stop the timer and
+clear the pending request. The no-replace publication guard remains in place
+to reject a later collision; no stale output is deleted by startup.
+The portable request entry also rejects fixture counts outside 1..1000.
+
+Local exact-source C++17 GCC -O2 and Clang -O1 ASan/UBSan, warnings as errors:
+test_probe_start.cpp 39/39 and original test_shadow_probe_request.cpp 27/27
+per compiler. The new suite exhaustively tests 27 combinations of marker,
+final and partial path status, unknown states and manifest count bounds.
+Five independently compiled GCC mutations (accept stale final, accept stale
+partial, accept invalid marker, start before readiness, accept oversized
+manifest) were all detected. Native Win32/x64 adapter compilation and actual
+filesystem error/marker/timer/no-write behavior remain NOT_RUN here.
+Qualification should exercise denied lookup, missing parent, directory/reparse
+marker, stale final/partial, late output collision and a valid ready transition
+in its disposable runner environment. Path attributes are not proof of
+hostile-process isolation; existing lease, atomic publication, runner ACL and
+external timeout requirements are unchanged.
+
+No change to the BPM algorithm, measured source identity, confidence, writer,
+normal host entry or frozen Legacy diagnostic. Inherited source workflow
+47569578891 at b4972c912cc94b197babfaf2e901b7a4b847d154 built and loaded both
+normal hosts but failed the existing Win32 supplemental-positive diagnostic;
+x64 diagnostic/joined gates skipped, zero uploaded artifacts. This inherited
+workflow does not qualify the v3 probe. The independent v3 native path still
+requires its own registered qualification workflow and actual execution.
