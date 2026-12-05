@@ -46,3 +46,58 @@ then review R8e native ingress and independent evidence replay; keep
 AGENT qualification on its own branch and pin an actual reviewed engine
 commit/tree, not this incomplete import as a complete candidate. The separate
 native v3 CI remains NOT_RUN until its actual workflow/job is registered.
+
+
+## Source import 02 — tracking, structure, acoustic views and fusion
+
+Ten additional R6c C++ source/test files are imported by exact reviewed blob
+identity. The original source archive and all 262 checksum entries were
+rechecked. No audio, reference corpus, raw research reports, archives,
+binaries or private source were imported. All 16 C++ files remain in the
+isolated research path; no normal component, SDK probe, legacy algorithm,
+writer, or workflow change.
+
+The tracking layer chooses observed local pulses across six-second windows,
+assigns non-overlapping ownership, and returns observed beat segments and
+stable/variable/partial/ambiguous/insufficient status. Structure diagnostics
+estimate recurring accent cycles and bound tempo transitions; they do not
+assert final meter or downbeats. Background suppression retains the raw
+input and timing. Eight correlated full/low/mid/high raw/robust views support
+phase-based grouping and conservative fusion; candidates are not counted as
+independent likelihoods. The selected scalar remains a measured source.
+Experimental TSI and gap estimates are diagnostic, not calibrated confidence
+or invented observed beats.
+
+Exact-source local regression (2026-12-05): six suites, 131 assertions per
+compiler. GCC C++17 -O2 and Clang C++17 ASan/UBSan (-O1 for the two inherited
+suites, -O0 for the four new suites). The first combined run hit a tool
+timeout; all remaining Clang suites were separately compiled and run.
+
+| Suite | GCC | Clang |
+|---|---:|---:|
+| contract | 31 | 31 |
+| features | 23 | 23 |
+| tracking | 21 | 21 |
+| quality | 18 | 18 |
+| multiview | 17 | 17 |
+| fusion | 21 | 21 |
+
+From this directory, compile each test_{contract,features,tracking,quality,multiview,fusion}.cpp
+as its own executable with C++17, -Wall -Wextra -Wpedantic -Werror, then run.
+The fusion regression generates PCM and rejects a different source with
+exactly equal BPM. Additional negative tests reject mutated local source,
+parent, phase witness, score and view identity. DFT recurrence parity is
+checked; microbenchmark timings are not whole-engine performance evidence.
+
+The inherited source workflow run 47561003950 at f26b8d15b5895f1c3d8389706b1d3c76847cabd5
+failed at the same frozen Legacy Win32 supplemental-positive diagnostic
+gate as run 47539797001. Win32/x64 SDK builds and normal host loads passed,
+x64 diagnostic and joined follow-up gates skipped, zero uploaded artifacts.
+The inherited workflow did not exercise the isolated v3 import. No gate
+was weakened or relabeled. Separate v3 native CI is NOT_RUN pending the
+registered qualification workflow on PR46.
+
+Remaining: review/import hierarchy, phase-path and isolated streaming
+capture, then R8e guarded SDK adapter/receipts and independent qualification.
+This is a portable research selection path, not native integration,
+calibrated confidence, musical superiority or product acceptance.

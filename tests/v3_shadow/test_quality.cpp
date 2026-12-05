@@ -1,0 +1,12 @@
+#include "rhythm_quality.hpp"
+#include <iostream>
+using namespace smart_tempo::rhythm_r5;
+int main(){unsigned n=0;auto check=[&](bool ok,const char* s){if(!ok)throw std::runtime_error(s);++n;std::cout<<"PASS "<<s<<'\n';};auto rejects=[&](auto fn,const char* s){bool ok=false;try{fn();}catch(const std::invalid_argument&){ok=true;}check(ok,s);};
+ Features f{10000,1,256,50,100000,{{{0,100000},{}}}};
+ for(unsigned i=0;i<2000;++i){Feature x{};x.center=25+i*50;x.flux[0]=.1+(i%100==0?1.:0.);f.runs[0].frames.push_back(x);}
+ auto v=suppress_background(f);check(v.features.read_frames==f.read_frames,"read count preserved");check(v.features.runs[0].frames[100].center==f.runs[0].frames[100].center,"clock preserved");check(v.features.runs[0].frames[101].flux[0]==0,"background removed");check(v.features.runs[0].frames[100].flux[0]>.99,"pulse retained");check(f.runs[0].frames[101].flux[0]==.1,"original immutable");
+ auto bins=tempogram(v.features.runs[0],{0,100000},10000);check(bins.size()==331,"complete tempo grid");check(bins[90].amplitude>.45&&bins[90].amplitude<.55,"120 BPM continuous spectrum");check(bins[90].amplitude>bins[70].amplitude,"120 exceeds 100 BPM");check(std::all_of(bins.begin(),bins.end(),[](auto b){return b.amplitude>=0&&b.amplitude<=1;}),"bounded spectrum");
+ rejects([&]{tempogram(v.features.runs[0],{0,100001},10000);},"outside coverage rejected");auto bad=f;bad.runs[0].frames[0].flux[0]=NAN;rejects([&]{suppress_background(bad);},"nonfinite flux rejected");
+ Track t{};SliceChoice c{{0,100000},{0,100000},Identity{2,3},120,{}, {100,5100,15100,20100,40100}};t.choices.push_back(c);auto z=gaps(t,10000);check(z.size()==1&&z[0].missing==1&&z[0].source==*c.source,"one bounded missing beat estimate");check(t.choices[0].matched.size()==5&&t.segments.empty(),"estimates not observed beats");t.choices[0].owned.end=10000;check(gaps(t,10000).empty(),"no interpolation across owned boundary");
+ auto g=analyze(v.features);auto l=tracking_windows(v.features,g);auto tr=track(g,l,0,10000);auto q=quality(tr,g,l,10000);check(tr.status==Track::Status::stable,"synthetic feature pulse stable");check(q.stability_index&&*q.stability_index>99.9,"constant observed intervals stable");auto mutated=tr;mutated.coverage=-1;check(quality(mutated,g,l,10000).selected_coverage==q.selected_coverage,"summary recomputed from replay");mutated=tr;mutated.stable_source=Identity{1,9999};rejects([&]{quality(mutated,g,l,10000);},"foreign terminal source rejected");
+ std::cout<<"TOTAL "<<n<<'\n';}

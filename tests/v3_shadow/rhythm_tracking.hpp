@@ -1,0 +1,104 @@
+#pragma once
+#include "rhythm_local.hpp"
+#include <numeric>
+namespace smart_tempo::rhythm_r3 {
+using namespace rhythm_r1;
+// Research parameters, predeclared for development evaluation; NOT calibrated
+// confidence, production thresholds, or authorisation to write metadata.
+struct Evidence { double occupancy=0, event_fraction=0, phase_coherence=0, fourier=0, score=0; };
+inline Evidence measure(const Pulse& p,const std::vector<Event>& ev,Span span,unsigned rate){
+ if(!rate||span.begin>=span.end||!std::isfinite(p.bpm)||p.bpm<=0)throw std::invalid_argument("invalid pulse evidence");
+ const double period=60.*rate/p.bpm; std::complex<double> all{},matched{}; double total=0;std::size_t n=0,m=0;Frame previous=0;bool first=true;
+ for(auto& e:ev){if(!first&&e.frame<=previous)throw std::invalid_argument("unordered events");previous=e.frame;first=false;if(e.frame<span.begin||e.frame>=span.end)continue;if(!std::isfinite(e.strength)||e.strength<0)throw std::invalid_argument("invalid event weight");++n;total+=e.strength;all+=std::polar(e.strength,2*pi*std::fmod(double(e.frame-span.begin),period)/period);}
+ previous=0;first=true;
+ for(auto b:p.matched){if(!first&&b<=previous)throw std::invalid_argument("unordered matches");previous=b;first=false;if(b<span.begin||b>=span.end)throw std::invalid_argument("match outside support");auto it=std::lower_bound(ev.begin(),ev.end(),b,[](const Event& e,Frame f){return e.frame<f;});if(it==ev.end()||it->frame!=b)throw std::invalid_argument("unobserved match");++m;matched+=std::polar(1.,2*pi*std::fmod(double(b-span.begin),period)/period);}
+ if(m<3||!n||total<=0)return {};
+ Evidence e; e.occupancy=std::min(1.,m/std::max(1.,double(span.end-span.begin)/period));e.event_fraction=double(m)/n;e.phase_coherence=std::min(1.,std::abs(matched)/m);e.fourier=std::min(1.,std::abs(all)/total);
+ // Joint support, not a sum of correlated FFT/autocorrelation scores.
+ e.score=std::sqrt(e.occupancy*e.event_fraction)*e.phase_coherence;return e;
+}
+struct Node {const Pulse* pulse=nullptr;Evidence evidence;};
+struct SliceChoice {Span support,owned;std::optional<Identity> source;double bpm=0;Evidence evidence;std::vector<Frame> matched;};
+struct Relation {Identity a,b;unsigned numerator,denominator;double exclusive_a,exclusive_b;};
+struct Track { Identity observation;std::vector<SliceChoice> choices;std::vector<BeatSegment> segments;std::vector<Relation> relations;std::vector<Identity> alternative_sources;double coverage=0;std::optional<TempoStats> stats;enum class Status{insufficient,ambiguous,stable,variable,partial} status=Status::insufficient;std::optional<Identity> stable_source;};
+inline bool near(double a,double b,double tol){return std::abs(std::log(a/b))<=tol;}
+inline std::vector<Relation> relations(const ResearchResult& r,std::size_t i,unsigned rate){
+ std::vector<Relation> out;auto span=r.observations.at(i).decoded;auto& ev=r.onsets.at(i);std::vector<const Pulse*> eligible;
+ for(auto& p:r.pulses)if(p.observation==r.observations[i].id){auto e=measure(p,ev,span,rate);if(e.occupancy>=.75&&e.phase_coherence>=.8&&e.event_fraction>=.20)eligible.push_back(&p);}
+ for(auto a:eligible)for(auto b:eligible){if(a->bpm<=b->bpm)continue;double ratio=a->bpm/b->bpm;unsigned num=0,den=0;double err=.015;
+ for(unsigned n=3;n<=5;++n)for(unsigned d=2;d<n;++d)if(std::gcd(n,d)==1){double delta=std::abs(std::log(ratio/(double(n)/d)));if(delta<err){err=delta;num=n;den=d;}}
+ if(!num)continue;
+ // A pair of subdivisions of one better-supported pulse is not evidence
+ // of two independent rhythms. Require unexplained union events.
+ std::vector<Frame> combined;std::set_union(a->matched.begin(),a->matched.end(),b->matched.begin(),b->matched.end(),std::back_inserter(combined));
+ bool explained=false;for(auto c:eligible){if(c==a||c==b||c->matched.size()<std::max(a->matched.size(),b->matched.size()))continue;std::vector<Frame> covered;std::set_intersection(combined.begin(),combined.end(),c->matched.begin(),c->matched.end(),std::back_inserter(covered));if(double(covered.size())/combined.size()>=.90){explained=true;break;}}
+ if(explained)continue;
+ std::vector<Frame> common;std::set_intersection(a->matched.begin(),a->matched.end(),b->matched.begin(),b->matched.end(),std::back_inserter(common));double ea=1.-double(common.size())/a->matched.size(),eb=1.-double(common.size())/b->matched.size();
+ if(ea>=.35&&eb>=.35)out.push_back({a->id,b->id,num,den,ea,eb});}
+ return out;
+}
+inline double transition(const Node& a,const Node& b){if(!a.pulse&&!b.pulse)return 0;if(!a.pulse||!b.pulse)return .04;return .10*std::min(2.,std::abs(std::log(a.pulse->bpm/b.pulse->bpm)))+(near(a.pulse->bpm,b.pulse->bpm,.15)?0:.08);}
+// Tail-anchored context avoids starving slow pulses in the last short window.
+// This changes only the research tracker, not the frozen R1 availability probe.
+inline std::vector<LocalSlice> tracking_windows(const Features& f,const ResearchResult& g){
+ if(!f.rate||!f.hop||f.runs.size()!=g.observations.size())throw std::invalid_argument("clock/parent mismatch");
+ std::vector<LocalSlice> out;Frame len=Frame(f.rate)*6,stride=Frame(f.rate)*3;
+ for(std::size_t i=0;i<f.runs.size();++i){auto& r=f.runs[i];auto& o=g.observations[i];if(r.decoded.begin!=o.decoded.begin||r.decoded.end!=o.decoded.end||!o.id.analysis)throw std::invalid_argument("parent mismatch");if(r.decoded.end-r.decoded.begin<stride)continue;
+ for(Frame start=r.decoded.begin;;){if(out.size()>=4096)throw std::length_error("window budget");Frame end=start+std::min(len,r.decoded.end-start);
+ auto lo=std::lower_bound(r.frames.begin(),r.frames.end(),start,[](const Feature& a,Frame b){return a.center<b;});auto hi=std::lower_bound(lo,r.frames.end(),end,[](const Feature& a,Frame b){return a.center<b;});
+ Features view{f.rate,f.channels,f.fft_size,f.hop,0,{{r.decoded,{lo,hi}}}};
+ auto local=analyze(view,checked_add(o.id.analysis,out.size()+1));out.push_back({o.id,{start,end},std::move(local)});if(end==r.decoded.end)break;start=std::min(checked_add(start,stride),r.decoded.end-len);
+ }}return out;
+}
+inline Track track(const ResearchResult& global,const std::vector<LocalSlice>& local,std::size_t i,unsigned rate){
+ if(!rate)throw std::invalid_argument("invalid rate");
+ auto& obs=global.observations.at(i);Track out{};out.observation=obs.id;
+ if(!obs.id.analysis||!obs.id.serial||obs.decoded.begin>=obs.decoded.end||global.observations.size()!=global.onsets.size())throw std::invalid_argument("global observation contract");
+ std::unordered_set<std::uint64_t> global_ids;
+ for(auto& o:global.observations){if(o.id.analysis!=obs.id.analysis||!o.id.serial||!global_ids.insert(o.id.serial).second)throw std::invalid_argument("duplicate global observation");}
+ for(auto& p:global.pulses){if(p.id.analysis!=obs.id.analysis||!p.id.serial||!global_ids.insert(p.id.serial).second||std::none_of(global.observations.begin(),global.observations.end(),[&](const Observation& o){return o.id==p.observation;}))throw std::invalid_argument("invalid global source identity");}
+ std::unordered_set<std::uint64_t> window_analyses;
+ std::vector<const LocalSlice*> windows;for(auto& l:local)if(l.parent==obs.id)windows.push_back(&l);
+ std::vector<std::vector<Node>> nodes;std::vector<Span> owned;std::vector<std::vector<double>> dp;std::vector<std::vector<std::size_t>> back;
+ const auto midpoint=[](Span s){return s.begin+(s.end-s.begin)/2;};
+ for(std::size_t j=0;j<windows.size();++j){auto& w=*windows[j];if(w.support.begin<obs.decoded.begin||w.support.end>obs.decoded.end||w.support.begin>=w.support.end||(j&&w.support.begin<=windows[j-1]->support.begin))throw std::invalid_argument("invalid local order");
+ Frame left=j?midpoint({midpoint(windows[j-1]->support),midpoint(w.support)}):obs.decoded.begin;
+ Frame right=j+1<windows.size()?midpoint({midpoint(w.support),midpoint(windows[j+1]->support)}):obs.decoded.end;
+ owned.push_back({std::max(left,w.support.begin),std::min(right,w.support.end)});if(owned.back().begin>=owned.back().end)throw std::invalid_argument("empty ownership");
+ if(w.analysis.observations.size()!=1||w.analysis.onsets.size()!=1)throw std::invalid_argument("invalid window source");
+ const auto& parent=w.analysis.observations.front();if(parent.decoded.begin!=obs.decoded.begin||parent.decoded.end!=obs.decoded.end||!parent.id.analysis||parent.id.analysis==obs.id.analysis||!parent.id.serial||!window_analyses.insert(parent.id.analysis).second)throw std::invalid_argument("invalid window parent");
+ std::unordered_set<std::uint64_t> ids{parent.id.serial};
+ nodes.push_back({Node{}});for(auto& p:w.analysis.pulses){if(!(p.observation==parent.id)||p.id.analysis!=parent.id.analysis||!p.id.serial||!ids.insert(p.id.serial).second)throw std::invalid_argument("invalid local pulse identity");auto e=measure(p,w.analysis.onsets.at(0),w.support,rate);if(e.score>=.58)nodes.back().push_back({&p,e});}
+ dp.emplace_back(nodes.back().size(),-1e100);back.emplace_back(nodes.back().size(),0);double weight=double(owned.back().end-owned.back().begin)/(3.*rate);
+ for(std::size_t k=0;k<nodes[j].size();++k){double emission=weight*(nodes[j][k].pulse?nodes[j][k].evidence.score-.58:0);if(!j){dp[j][k]=emission;continue;}for(std::size_t h=0;h<nodes[j-1].size();++h){double v=dp[j-1][h]+emission-transition(nodes[j-1][h],nodes[j][k]);if(v>dp[j][k]){dp[j][k]=v;back[j][k]=h;}}}
+ }
+ if(nodes.empty())return out;
+ std::vector<std::size_t> chosen(nodes.size());chosen.back()=std::max_element(dp.back().begin(),dp.back().end())-dp.back().begin();for(std::size_t j=nodes.size()-1;j>0;--j)chosen[j-1]=back[j][chosen[j]];
+ Frame covered_frames=0;double prev_bpm=0;bool gap=true;std::vector<Frame> segment;auto flush=[&]{if(segment.size()>=2)out.segments.push_back({segment});segment.clear();};
+ for(std::size_t j=0;j<nodes.size();++j){auto& n=nodes[j][chosen[j]];SliceChoice c{windows[j]->support,owned[j],std::nullopt,0,n.evidence,{}};if(!n.pulse){flush();gap=true;out.choices.push_back(c);continue;}c.source=n.pulse->id;c.bpm=n.pulse->bpm;c.matched=n.pulse->matched;covered_frames=checked_add(covered_frames,c.owned.end-c.owned.begin);if(gap||(prev_bpm&&!near(prev_bpm,c.bpm,.15)))flush();
+ for(auto b:n.pulse->matched)if(b>=c.owned.begin&&b<c.owned.end){if(!segment.empty()){if(b<=segment.back())throw std::invalid_argument("nonmonotonic selected beat");double interval=double(b-segment.back()), expected=60.*rate/c.bpm;if(interval<.65*expected||interval>1.35*expected)flush();}segment.push_back(b);}
+ gap=false;prev_bpm=c.bpm;out.choices.push_back(c);
+ for(auto& alt:nodes[j])if(alt.pulse&&!(alt.pulse->id==n.pulse->id)&&alt.evidence.score>=n.evidence.score-.08&&!near(alt.pulse->bpm,c.bpm,.08))out.alternative_sources.push_back(alt.pulse->id);
+ }flush();out.coverage=double(covered_frames)/(obs.decoded.end-obs.decoded.begin);
+ if(!out.segments.empty()){Hypothesis h{{obs.id.analysis,0},{obs.id},out.segments};out.stats=tempo_stats(h,coverage({obs.decoded},obs.decoded.end),rate);}
+ if(!out.stats||out.coverage<.5)return out;
+ if(!out.alternative_sources.empty()){out.status=Track::Status::ambiguous;return out;}
+ if(out.coverage<.95||out.stats->covered_interval_fraction<.5){out.status=Track::Status::partial;return out;}
+ double lo=1e100,hi=0;for(auto& c:out.choices)if(c.source){lo=std::min(lo,c.bpm);hi=std::max(hi,c.bpm);}
+ if(!near(lo,hi,.04)){out.status=Track::Status::variable;return out;}
+ out.relations=relations(global,i,rate);if(!out.relations.empty()){out.status=Track::Status::ambiguous;return out;}
+ const Pulse* winner=nullptr;double score=0;for(auto& p:global.pulses)if(p.observation==obs.id&&near(p.bpm,(lo+hi)/2,.04)){auto e=measure(p,global.onsets.at(i),obs.decoded,rate);if(e.score>score){winner=&p;score=e.score;}}
+ if(winner&&score>=.65){out.stable_source=winner->id;out.status=Track::Status::stable;}else out.status=Track::Status::partial;
+ return out;
+}
+// Readback check compares exact source objects and all selected observed frames.
+// A numerically equal BPM is not enough to replace the selected source.
+inline void validate_track(const Track& t,const ResearchResult& g,const std::vector<LocalSlice>& local,unsigned rate){
+ auto o=std::find_if(g.observations.begin(),g.observations.end(),[&](const Observation& x){return x.id==t.observation;});if(o==g.observations.end())throw std::invalid_argument("foreign observation");
+ auto expected=track(g,local,std::size_t(o-g.observations.begin()),rate);
+ if(t.status!=expected.status||!(t.stable_source==expected.stable_source)||t.choices.size()!=expected.choices.size()||t.segments.size()!=expected.segments.size())throw std::invalid_argument("terminal/source mismatch");
+ for(std::size_t i=0;i<t.choices.size();++i){auto& a=t.choices[i];auto& b=expected.choices[i];if(!(a.source==b.source)||a.bpm!=b.bpm||a.matched!=b.matched||a.support.begin!=b.support.begin||a.support.end!=b.support.end||a.owned.begin!=b.owned.begin||a.owned.end!=b.owned.end)throw std::invalid_argument("path source mismatch");}
+ for(std::size_t i=0;i<t.segments.size();++i)if(t.segments[i].beats!=expected.segments[i].beats)throw std::invalid_argument("beat witness mismatch");
+}
+inline const char* status_name(Track::Status s){switch(s){case Track::Status::stable:return "stable_research";case Track::Status::variable:return "variable_research";case Track::Status::ambiguous:return "ambiguous";case Track::Status::partial:return "partial";default:return "insufficient";}}
+} // namespace
