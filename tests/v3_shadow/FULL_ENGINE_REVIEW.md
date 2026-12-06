@@ -704,3 +704,46 @@ higher-rate input, review residual repeated validated calculations
 without weakening replay, and close review findings explicitly.
 Do not start new features or infer native qualification from this
 portable development evidence.
+
+
+## Tranche G3 — chronological coverage and owned interval statistics
+
+Baseline: `0cdc9f8db2fa8cc5fe594187a29ee5d7f5633698`. No changes to candidate construction,
+thresholds, selected source, Hold, receipt schema, native writer or
+independent replay. The canonical coverage validator remains mandatory.
+The original public covered() and quantile() functions retain their
+general input contracts.
+
+C18: In tempo_stats, walk the validated chronological coverage spans
+once alongside ordered beat segments rather than restarting a full
+span search for every segment. Reject exclusive ends, gaps, reversed
+and overlapping segments. The previously checked positive uint64_t
+intervals convert to finite positive doubles; their median is positive
+and the derived relative deviations are finite. Sort the owned interval
+sample in place, compute the median with the existing interpolation,
+then reuse the sample for dispersion. The count and duration remain
+unchanged. This eliminates the two by-value quantile copies and separate
+deviation vector for this call, without weakening malformed external
+quantile/coverage checks. No measured native or whole-engine speedup.
+
+Current-turn verification: original header and both original test Git
+blobs matched exactly. GCC C++17 -O2 and Clang C++17 -O1 with ASan/UBSan,
+nonrecovering sanitizers and strict warnings as errors:
+test_tempo_stats_work 1015/1015 per compiler, including 1000 deterministic
+constructed comparisons to the original arithmetic, all six fields
+bitwise/equality checked, explicit multiple segments in the same span,
+exclusive ends, gaps, malformed coverage, chronology and uint64_t extremes.
+Original test_contract 31/31 and test_contract_integrity 30/30 on both.
+Total 1076 checks per compiler. These are isolated contract tests, not
+decoded audio or independent musical accuracy evidence. The new suite
+is registered in the portable runner (35 suites); full suite NOT_RUN.
+Direct local Git checkout failed DNS; remaining source closure not restored.
+The integrated engine regression, resource/cancellation tests, actual
+independent native v3 qualification and paired comparison remain open.
+No production or Legacy source, controller, AGENT route or workflow change.
+
+At pre-publication check the inherited source workflow #47712117666 on
+the G2 baseline was in progress; no terminal result inferred. PR46
+remains 1603b89d0da2a256f1b81d47c38da63de6fee847 with registered native
+workflow, execution NOT_RUN as last observed. Full architecture review
+remains OPEN, no new functional expansion or release acceptance.
