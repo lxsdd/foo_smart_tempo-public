@@ -1,0 +1,113 @@
+# Smart Tempo 3.0 — full engine review and consolidation
+
+Status: **OPEN — tranche A consolidated, full review not accepted.**
+Review baseline: engine commit `6410ebd21ff2aa67043fa00606da058f5afe12d6`, tree
+`e70aec077b208aa903447340d38677c735a1ab27` (source development 14).
+Only the isolated v3 engine and its portable development tests are in
+scope. Legacy stays immutable; native qualification remains independently
+owned by PR #46. No new analysis operating points, production writer or
+publication authorization.
+
+## Architecture and invariants
+
+- PCM capture: fixed normalized sample format, contiguous complete extent,
+  explicit EOF and canonical PCM fingerprint; carrier/path/SDK guards are
+  a separate native boundary, not a feature or tempo prior.
+- Features: actual sample-relative FFT centers, per-run spectral flux and
+  RMS, raw and robust alternatives. Spectral masks are correlated views of
+  the same audio, not independent votes.
+- Candidate board: original observation/pulse identities, observed event
+  matches and local windows. No synthesized tempo or inferred beats in
+  the original boards.
+- Tracking: local selected source, owned intervals and coherent observed
+  segments. Experimental phase-path edge policy and the primary tracker
+  are distinct decision policies even when they share an overlap kernel.
+- Fusion: exact measured source or explicit Hold; meter, slower grid,
+  noninteger and section summaries are descriptive evidence, not overrides.
+- Receipt: portable serialization and replay of derived candidate evidence;
+  actual native source provenance and no-write execution remain external
+  qualification requirements.
+
+Do not rename all historical research namespaces or rewrite proven DSP
+solely for cosmetic uniformity. Consolidate only equivalent calculations
+and retain a deliberate distinction between exploratory and active
+decision policies. No threshold tuning against qualification fixtures.
+
+## Tranche A: consolidated and locally tested
+
+| Finding | Disposition |
+| --- | --- |
+| C01: Three overlap implementations plus separate frame matcher | One PhaseOverlap kernel and one ordered matcher in rhythm_tracking.hpp; phase-path and hierarchy reuse it. Tracker still requires touching ownership, unlike descriptive overlap. |
+| C02: Duplicate local transition penalty | Shared transition_cost; no changed path policy. |
+| C03: Candidate match membership repeatedly binary searched | Chronological cursor over already checked event order, preserving exact membership and accumulation order. Reject nonfinite derived period and overflowing event-weight sum/magnitude. |
+| C04: DFT paths duplicate normalization/taper and disagree on malformed timestamps | Common validated preparation with owned clock/values. Preserve direct and recurrence arithmetic; irregular clocks use prepared direct path. |
+| C05: Quality replays track twice | Retain complete validate_track replay; consume the already validated result, not a second track computation. |
+| C06: Original quality test expects silent recovery from forged coverage | Original baseline abort reproduced. Update the assertion to require rejection, preserving the stricter existing provenance rule. |
+| C07: No complete portable-suite entry point in engine source | Explicit test manifest and portable runner; missing or unclassified tests fail, compiler warnings fail, partial runs never report full suite. Separate native-only classification. |
+
+Five new negative controls fail against the exact review baseline and pass
+after consolidation: invalid phase tempo, finite BPM with nonfinite period,
+finite weights with overflowing sum, duplicate direct-DFT clock, and
+reversed direct-DFT clock. The previous quality regression also failed on
+the baseline at track evidence mismatch; do not weaken that validator.
+
+## Evidence and limits
+
+New test_core_consolidation: 1024/1024 per compiler, including 1000
+deterministic generated event-board comparisons against an independent
+maximum-cardinality ordered matching dynamic program. Existing portable
+regression subset: 16 suites, 557 checks per compiler. Combined:
+17/27 portable suites, 1581 checks per compiler, GCC C++17 -O2 and Clang
+C++17 -O1 ASan/UBSan, -Wall -Wextra -Wpedantic -Werror.
+All executed suites passed, including complete twelve-case section capture,
+fusion, chunk identity, and shadow/capture rejection checks. No full-suite
+PASS is claimed. The exact locally available baseline headers and
+original tests were checked against Git blob IDs. Local direct Git access
+was unavailable (DNS); the other source/test bytes were read through the
+repository connector but ten remaining portable test sources and their
+fixture dependencies were not materialized into this local build. They
+are present in the repository manifest and must be run at the next
+consolidation gate. The full runner correctly rejected the incomplete
+local checkout.
+
+A local original/new GCC comparison, compiled against the exact two
+source closures, produced byte-identical output for 2024 valid development
+comparisons (1000 phase boards, 1000 candidate measurements, 24
+regular/irregular tempogram cases; all 331 bins in both paths). SHA-256:
+9507f7fec8d655b5c754add95acdff2aed5f5d53a6d0594be16cb972d9af79c1.
+Twelve complete portable PCM receipts, including all preexisting fields,
+were also byte-identical:
+49e53a3fc7614455c69ed533bb0eeebd4115f9e9b1627c84ee6050bb514882b3.
+No new independent music accuracy, resource benchmark, compiled mutation
+campaign or native parity result claimed. Parity harnesses and generated
+outputs are local evidence, not distributed binaries or private data.
+
+Run from complete source:
+```sh
+python3 tests/v3_shadow/run_portable_tests.py --cxx g++ --jobs 2
+python3 tests/v3_shadow/run_portable_tests.py --cxx clang++ --sanitize --jobs 2
+```
+Default full manifest has 27 portable suites and one Windows-only test.
+The runner does not execute the latter, build the SDK or prove native
+no-write. It may be independently incorporated by qualification ownership;
+do not change their workflow from this branch.
+
+## Remaining review register — not accepted
+
+| Domain / source | Review issue and required evidence |
+| --- | --- |
+| Feature input and periodicity (rhythm_features, rhythm_periodicity, rhythm_local, rhythm_robust) | Unify validated feature-clock/flux contracts at aggregate consumers; check extreme finite noise-floor arithmetic and malformed/foreign runs. Preserve reference local_pulses vs active tail-anchored tracking_windows distinction until their purposes are explicitly reconciled. Run FFT/feature/contract negative controls and independent DSP checks. |
+| Tracking / fusion (rhythm_tracking, rhythm_fusion, rhythm_phase_path, rhythm_multiview) | A single phase kernel is implemented. Global/local board validation, duplicate parent scope, repeated expensive replay across finish/receipt, relation allocation and bounded cancellation still need deeper review. Do not remove independent replay safeguards for speed. Experimental solve is not an active selector. |
+| Meter and concurrent rhythms (rhythm_accent, rhythm_hierarchy, rhythm_slower_metric, rhythm_relation_time/receipt) | Review complete vs partial feature context at accent neighborhoods, completeness and exact identity of optional evidence, correlated evidence without double counting. Keep distinct from final tactus decision. Run remaining metric/accent/slow-grid original regressions and mutation controls. |
+| Structural evidence (rhythm_structure, rhythm_section_evidence, rhythm_section_context) | Existing gap and observed segment checks are exercised; inspect boundaries, summary completeness, transition brackets and time/space overhead. No assertion of exact musical section classification. |
+| Quality and confidence (rhythm_quality, rhythm_contract) | Review scale meaning and calibration separately from numerical correctness; quality remains experimental and no production confidence is calibrated. |
+| Session, receipt and resource contract (rhythm_shadow, rhythm_native_capture, rhythm_host_receipt, pcm_digest) | Derived warning ledger is mutable and currently serialized without independent replay; optional metric/slower/section summaries cannot fully authenticate completeness after raw features are discarded. Design a single owned, verified evidence model with explicit completeness and failure states. Check repeated validation/serialization cost, receipt size before allocation and cancellation latency inside lengthy stages. Preserve fail-closed and exact source provenance. |
+| Synthetic carrier and native boundary (fixture_admission, fixture_guarded_capture, fixture_path_policy, probe_fixture_contract, shadow_probe_request, windows_fixture_lease, foobar adapters, native probe) | Source-level boundary read performed. Run all missing portable fixture and one-shot tests, actual Windows lease negatives, original-host decode, source binding and native cancellation/no-write. The trusted runner/OS lease contract is not proof of the decoder's actual internal handle, and native probe deadline is checked only at checkpoints. No native build or behavior inferred. |
+| Test / release process | Complete 27/27 portable suite on both compilers, static analysis, targeted compiled mutations and adversarial PCM/resource tests; then independent native Win32/x64 qualification and comparative accuracy. Consolidate the architecture and review ledger after evidence. Preserve provenance and remove Legacy-derived linked implementation only during separately qualified product integration. |
+
+Priority next: complete the missing original regression coverage and close
+feature/evidence contract gaps before broader feature work. Follow with
+bounded replay/resource/cancellation review and architecture consolidation.
+The full review closes only when each finding has a recorded disposition,
+the complete portable suite is green, and remaining native-only gates
+are explicitly separated; no release or superiority inference.

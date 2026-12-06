@@ -731,3 +731,27 @@ Inherited CI #47588994346 at d75725264e0c98b989a2b386b9948c558fddeb36:
 ordinary Win32/x64 SDK builds and host loads PASS, existing frozen Legacy
 Win32 supplemental diagnostic FAIL at diagnostic_live_host_smoke.ps1:547,
 zero artifacts. Separate native v3 qualification remains NOT_RUN.
+
+
+## Full engine review and consolidation — tranche A
+
+Owner-approved review starts from source development 14, exact commit
+6410ebd21ff2aa67043fa00606da058f5afe12d6. See
+[FULL_ENGINE_REVIEW.md](FULL_ENGINE_REVIEW.md) for architecture, findings,
+verified corrections and remaining review register. No new analysis
+features or decision thresholds. The consolidated phase/transition
+kernel and DFT preprocessing, finite arithmetic and chronological
+candidate matching, and eliminated redundant quality replay are tested.
+The previous quality regression was stale against the stricter provenance
+validator and now correctly requires rejection.
+
+17/27 portable suites (1581 checks per compiler) passed under GCC and
+Clang ASan/UBSan, including the new independent matching oracle. Exact
+original/new GCC parity: 2024 valid calculation cases and 12 complete
+PCM receipts, byte-identical. Full suite and native review remain open.
+The new run_portable_tests.py is a portable development runner, not the
+independent qualification workflow. No PASS for missing tests or native
+execution. Inherited CI #47590718780 passed both ordinary SDK builds
+and original-host loads, failed the known frozen Legacy diagnostic at
+diagnostic_live_host_smoke.ps1:547, zero artifacts. Separate v3 native
+qualification remains NOT_RUN.

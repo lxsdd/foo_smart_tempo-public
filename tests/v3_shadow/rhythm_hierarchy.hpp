@@ -14,7 +14,7 @@ inline std::vector<Accent> accent_profiles(const Member& m,const FeatureRun& raw
 inline std::vector<PhaseLink> phase_links(const Track& t,unsigned rate){
  if(!rate)throw std::invalid_argument("phase clock");
  std::vector<PhaseLink> out;
- for(std::size_t i=1;i<t.choices.size();++i){auto& a=t.choices[i-1];auto& b=t.choices[i];if(!a.source||!b.source||!near(a.bpm,b.bpm,.04))continue;Span o{std::max(a.support.begin,b.support.begin),std::min(a.support.end,b.support.end)};if(o.begin>=o.end)continue;auto cut=[&](const std::vector<Frame>& v){return std::vector<Frame>(std::lower_bound(v.begin(),v.end(),o.begin),std::lower_bound(v.begin(),v.end(),o.end));};auto x=cut(a.matched),y=cut(b.matched);auto tol=Frame(std::min(.025*rate,.10*60.*rate/std::max(a.bpm,b.bpm)));auto common=matching(x,y,tol);bool ok=x.size()>=2&&y.size()>=2&&common>=.7*std::max(x.size(),y.size());out.push_back({*a.source,*b.source,o,x.size(),y.size(),common,ok,std::move(x),std::move(y),tol});}
+ for(std::size_t i=1;i<t.choices.size();++i){auto& a=t.choices[i-1];auto& b=t.choices[i];if(!a.source||!b.source||!near(a.bpm,b.bpm,.04))continue;Span o{std::max(a.support.begin,b.support.begin),std::min(a.support.end,b.support.end)};if(o.begin>=o.end)continue;auto cut=[&](const std::vector<Frame>& v){return std::vector<Frame>(std::lower_bound(v.begin(),v.end(),o.begin),std::lower_bound(v.begin(),v.end(),o.end));};auto x=cut(a.matched),y=cut(b.matched);auto phase=phase_overlap(a,b,rate);out.push_back({*a.source,*b.source,o,phase.a,phase.b,phase.shared,phase.kind==PhaseEdge::coherent,std::move(x),std::move(y),phase.tolerance});}
  return out;
 }
 inline Hierarchy hierarchy(const Fusion& f,const std::vector<View>& vs,const FeatureRun& raw,unsigned rate){

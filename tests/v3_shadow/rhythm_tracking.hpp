@@ -9,10 +9,11 @@ using namespace rhythm_r1;
 struct Evidence { double occupancy=0, event_fraction=0, phase_coherence=0, fourier=0, score=0; };
 inline Evidence measure(const Pulse& p,const std::vector<Event>& ev,Span span,unsigned rate){
  if(!rate||span.begin>=span.end||!std::isfinite(p.bpm)||p.bpm<=0)throw std::invalid_argument("invalid pulse evidence");
- const double period=60.*rate/p.bpm; std::complex<double> all{},matched{}; double total=0;std::size_t n=0,m=0;Frame previous=0;bool first=true;
+ const double period=60.*rate/p.bpm; if(!std::isfinite(period)||period<=0)throw std::invalid_argument("invalid pulse period"); std::complex<double> all{},matched{}; double total=0;std::size_t n=0,m=0;Frame previous=0;bool first=true;
  for(auto& e:ev){if(!first&&e.frame<=previous)throw std::invalid_argument("unordered events");previous=e.frame;first=false;if(e.frame<span.begin||e.frame>=span.end)continue;if(!std::isfinite(e.strength)||e.strength<0)throw std::invalid_argument("invalid event weight");++n;total+=e.strength;all+=std::polar(e.strength,2*pi*std::fmod(double(e.frame-span.begin),period)/period);}
- previous=0;first=true;
- for(auto b:p.matched){if(!first&&b<=previous)throw std::invalid_argument("unordered matches");previous=b;first=false;if(b<span.begin||b>=span.end)throw std::invalid_argument("match outside support");auto it=std::lower_bound(ev.begin(),ev.end(),b,[](const Event& e,Frame f){return e.frame<f;});if(it==ev.end()||it->frame!=b)throw std::invalid_argument("unobserved match");++m;matched+=std::polar(1.,2*pi*std::fmod(double(b-span.begin),period)/period);}
+ if(!std::isfinite(total)||!std::isfinite(std::abs(all)))throw std::invalid_argument("pulse weight overflow");
+ previous=0;first=true;auto it=ev.begin();
+ for(auto b:p.matched){if(!first&&b<=previous)throw std::invalid_argument("unordered matches");previous=b;first=false;if(b<span.begin||b>=span.end)throw std::invalid_argument("match outside support");while(it!=ev.end()&&it->frame<b)++it;if(it==ev.end()||it->frame!=b)throw std::invalid_argument("unobserved match");++m;matched+=std::polar(1.,2*pi*std::fmod(double(b-span.begin),period)/period);}
  if(m<3||!n||total<=0)return {};
  Evidence e; e.occupancy=std::min(1.,m/std::max(1.,double(span.end-span.begin)/period));e.event_fraction=double(m)/n;e.phase_coherence=std::min(1.,std::abs(matched)/m);e.fourier=std::min(1.,std::abs(all)/total);
  // Joint support, not a sum of correlated FFT/autocorrelation scores.
@@ -50,7 +51,8 @@ inline std::vector<RelationEvidence> relation_evidence(const ResearchResult& r,s
  for(const auto& p:r.pulses)if(p.observation==obs.id){if(p.id.analysis!=obs.id.analysis||!p.id.serial||!ids.insert(p.id.serial).second)throw std::invalid_argument("relation evidence source identity");}
  std::vector<RelationEvidence> out;(void)analyze_relations(r,i,rate,&out);return out;
 }
-inline double transition(const Node& a,const Node& b){if(!a.pulse&&!b.pulse)return 0;if(!a.pulse||!b.pulse)return .04;return .10*std::min(2.,std::abs(std::log(a.pulse->bpm/b.pulse->bpm)))+(near(a.pulse->bpm,b.pulse->bpm,.15)?0:.08);}
+inline double transition_cost(bool a,bool b,double bpm_a,double bpm_b){if(!a&&!b)return 0;if(!a||!b)return .04;return .10*std::min(2.,std::abs(std::log(bpm_a/bpm_b)))+(near(bpm_a,bpm_b,.15)?0:.08);}
+inline double transition(const Node& a,const Node& b){return transition_cost(a.pulse!=nullptr,b.pulse!=nullptr,a.pulse?a.pulse->bpm:0,b.pulse?b.pulse->bpm:0);}
 // Tail-anchored context avoids starving slow pulses in the last short window.
 // This changes only the research tracker, not the frozen R1 availability probe.
 inline std::vector<LocalSlice> tracking_windows(const Features& f,const ResearchResult& g){
@@ -67,18 +69,34 @@ inline std::vector<LocalSlice> tracking_windows(const Features& f,const Research
 // A plausible interval at the ownership boundary alone cannot prove that
 // the two local candidates describe the same observed beat grid. Reuse the
 // exploratory phase-path overlap operating point; never interpolate matches.
-inline bool coherent_overlap(const SliceChoice& a,const SliceChoice& b,unsigned rate){
- if(!rate||!a.source||!b.source||a.owned.end!=b.owned.begin||!std::isfinite(a.bpm)||!std::isfinite(b.bpm)||a.bpm<=0||b.bpm<=0||!near(a.bpm,b.bpm,.04))return false;
- const Span overlap{std::max(a.support.begin,b.support.begin),std::min(a.support.end,b.support.end)};
- if(overlap.begin>=overlap.end)return false;
- auto i=std::lower_bound(a.matched.begin(),a.matched.end(),overlap.begin),ie=std::lower_bound(i,a.matched.end(),overlap.end);
- auto j=std::lower_bound(b.matched.begin(),b.matched.end(),overlap.begin),je=std::lower_bound(j,b.matched.end(),overlap.end);
- const auto na=std::size_t(ie-i),nb=std::size_t(je-j);
- if(std::min(na,nb)<2)return false;
- const auto tolerance=Frame(std::min(.025*rate,.10*60.*rate/std::max(a.bpm,b.bpm)));
+inline bool valid_phase_clock(const SliceChoice& a,const SliceChoice& b,unsigned rate){
+ return rate&&std::isfinite(a.bpm)&&std::isfinite(b.bpm)&&a.bpm>0&&b.bpm>0;
+}
+// All phase callers share one chronological, one-to-one matcher. Inputs
+// originate in the validated candidate boards; no interpolated events.
+template<class Iterator> inline std::size_t match_frames(Iterator i,Iterator ie,Iterator j,Iterator je,Frame tolerance){
  std::size_t shared=0;
  while(i!=ie&&j!=je){auto x=*i,y=*j;if((x>y?x-y:y-x)<=tolerance){++shared;++i;++j;}else if(x<y)++i;else ++j;}
- return shared>=.7*std::max(na,nb);
+ return shared;
+}
+enum class PhaseEdge { gap, no_overlap, tempo_change, insufficient, coherent, conflict };
+struct PhaseOverlap {PhaseEdge kind;std::size_t a=0,b=0,shared=0;Frame tolerance=0;};
+inline PhaseOverlap phase_overlap(const SliceChoice& a,const SliceChoice& b,unsigned rate){
+ if(!rate)throw std::invalid_argument("clock");
+ if(!a.source||!b.source)return {PhaseEdge::gap};
+ if(!valid_phase_clock(a,b,rate))throw std::invalid_argument("phase tempo");
+ const Span overlap{std::max(a.support.begin,b.support.begin),std::min(a.support.end,b.support.end)};
+ if(overlap.begin>=overlap.end)return {PhaseEdge::no_overlap};
+ if(!near(a.bpm,b.bpm,.04))return {PhaseEdge::tempo_change};
+ auto i=std::lower_bound(a.matched.begin(),a.matched.end(),overlap.begin),ie=std::lower_bound(i,a.matched.end(),overlap.end);
+ auto j=std::lower_bound(b.matched.begin(),b.matched.end(),overlap.begin),je=std::lower_bound(j,b.matched.end(),overlap.end);
+ PhaseOverlap l{PhaseEdge::insufficient,std::size_t(ie-i),std::size_t(je-j),0,Frame(std::min(.025*rate,.10*60.*rate/std::max(a.bpm,b.bpm)))};
+ l.shared=match_frames(i,ie,j,je,l.tolerance);
+ if(std::min(l.a,l.b)>=2)l.kind=l.shared>=.7*std::max(l.a,l.b)?PhaseEdge::coherent:PhaseEdge::conflict;
+ return l;
+}
+inline bool coherent_overlap(const SliceChoice& a,const SliceChoice& b,unsigned rate){
+ return a.source&&b.source&&a.owned.end==b.owned.begin&&valid_phase_clock(a,b,rate)&&phase_overlap(a,b,rate).kind==PhaseEdge::coherent;
 }
 inline Track track(const ResearchResult& global,const std::vector<LocalSlice>& local,std::size_t i,unsigned rate){
  if(!rate)throw std::invalid_argument("invalid rate");
