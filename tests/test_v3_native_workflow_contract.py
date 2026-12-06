@@ -19,7 +19,6 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertIn("Smart Tempo v3 Win32 x64 native No-Write host evidence", WORKFLOW)
         self.assertIn("ref: ${{ github.sha }}", WORKFLOW)
         self.assertIn("$expected = $env:GITHUB_SHA.ToLowerInvariant()", WORKFLOW)
-        self.assertIn("if: github.ref == 'refs/heads/work/smart-tempo-v3-qualification'", WORKFLOW)
         self.assertNotIn("expected_sha", WORKFLOW)
         self.assertNotIn("${{ inputs.", WORKFLOW)
 

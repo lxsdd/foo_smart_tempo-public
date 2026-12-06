@@ -15,7 +15,6 @@ concurrency:
 jobs:
   smart-tempo-v3-qualification:
     name: Smart Tempo v3 Win32 x64 native No-Write host evidence
-    if: github.ref == 'refs/heads/work/smart-tempo-v3-qualification'
     runs-on: windows-2025-vs2026
     timeout-minutes: 120
     env:
