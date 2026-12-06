@@ -139,22 +139,23 @@ is a research candidate, not an accepted engine. No later CHAT source is
 imported. Source review does not grant binary redistribution clearance;
 issue #2 remains open.
 
-The manual workflow exercises only the isolated v3 capture probe on synthetic
-fixtures and audits receipts without labels. It is not the Legacy comparison
-or accuracy scorecard. Process CPU/wall/RSS are collected for each isolated
-host invocation; they include host startup and are not an engine-only
-performance claim. Native cancellation, metadata/CUE/mixed-selection safety,
-paired Legacy/v3 scoring and independent musical holdout remain separate
-qualification work unless a later registered job explicitly proves them.
+The registered exact-branch push workflow exercises only the isolated v3
+capture probe on synthetic fixtures and audits receipts without labels. It
+is not the Legacy comparison or accuracy scorecard. Process CPU/wall/RSS
+are collected for each isolated host invocation; they include host startup
+and are not an engine-only performance claim. Native cancellation,
+metadata/CUE/mixed-selection safety, paired Legacy/v3 scoring and independent
+musical holdout remain separate qualification work.
 
-## CI registration gate
+## CI registration status
 
-The live controller route has `required_jobs=[]` and
-`qualification_status=NOT_RUN`. The existing inherited `source` workflow is
-not the v3 qualification workflow and its known Legacy failure is not a v3
-result. Before native execution, a separate `smart-tempo-v3-qualification`
-workflow/job must exist on PR #46 and its actual job name must be registered
-on the private controller route. Until that separate controller action is
-completed, v3 native CI is **NOT_RUN**; this document does not modify the
-private registry or dispatch a workflow.
+The live controller route registers the visible required check
+`Smart Tempo v3 Win32 x64 native No-Write host evidence` for job ID
+`smart-tempo-v3-qualification`, with `qualification_status=NOT_RUN`.
+The workflow runs only on pushes to
+`work/smart-tempo-v3-qualification`, checks out `github.sha`, and asserts
+the matching `GITHUB_SHA`. The inherited `source` workflow is not the v3
+qualification workflow; its Legacy failure is not a v3 result. This
+qualification protocol does not modify the private registry or dispatch a
+workflow.
 

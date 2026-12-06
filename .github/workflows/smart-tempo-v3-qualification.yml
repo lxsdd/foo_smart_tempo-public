@@ -1,12 +1,9 @@
 name: Smart Tempo v3 native source gate
 
 on:
-  workflow_dispatch:
-    inputs:
-      expected_sha:
-        description: Exact PR #46 source commit to qualify
-        required: true
-        type: string
+  push:
+    branches:
+      - work/smart-tempo-v3-qualification
 
 permissions:
   contents: read
@@ -24,16 +21,16 @@ jobs:
     env:
       V3_ENGINE_SHA: 6410ebd21ff2aa67043fa00606da058f5afe12d6
     steps:
-      - name: Checkout exact manually selected qualification commit
+      - name: Checkout exact pushed qualification commit
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.expected_sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Assert authorized branch, exact source and reviewed v3 subtree
         shell: pwsh
         run: |
-          $expected = '${{ inputs.expected_sha }}'.ToLowerInvariant()
+          $expected = $env:GITHUB_SHA.ToLowerInvariant()
           $actual = ((git rev-parse HEAD) | Out-String).Trim().ToLowerInvariant()
           if ($env:GITHUB_REF -cne 'refs/heads/work/smart-tempo-v3-qualification') { throw 'Wrong qualification branch' }
           if ($expected -notmatch '^[0-9a-f]{40}$' -or $expected -cne $actual) { throw "Exact source checkout mismatch: expected $expected, got $actual" }
@@ -56,7 +53,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_v3_probe_receipt_audit.py' -v
           if ($LASTEXITCODE -ne 0) { throw 'Native receipt positive/negative contract failed' }
           python -m unittest discover -s tests -p 'test_v3_native_workflow_contract.py' -v
-          if ($LASTEXITCODE -ne 0) { throw 'Manual workflow/no-artifact safety contract failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'Exact-branch push workflow/no-artifact safety contract failed' }
 
       - name: Generate labels-separated synthetic inputs and input-only C++ header
         shell: pwsh

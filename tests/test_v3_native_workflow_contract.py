@@ -1,4 +1,4 @@
-"""Static contract for the manual-only v3 native workflow."""
+"""Static contract for the exact-branch push v3 native workflow."""
 from pathlib import Path
 import unittest
 
@@ -8,13 +8,20 @@ RUNNER = (ROOT / "tests/run_smart_tempo_v3_native_probe.ps1").read_text(encoding
 
 
 class V3NativeWorkflowContract(unittest.TestCase):
-    def test_manual_only_and_exact_registered_job_identity(self):
-        self.assertIn("workflow_dispatch:", WORKFLOW)
+    def test_exact_branch_push_only_and_registered_job_identity(self):
+        self.assertIn(
+            "on:\n  push:\n    branches:\n      - work/smart-tempo-v3-qualification\n",
+            WORKFLOW,
+        )
         self.assertNotIn("\n  pull_request:", WORKFLOW)
-        self.assertNotIn("\n  push:", WORKFLOW)
+        self.assertNotIn("\n  workflow_dispatch:", WORKFLOW)
         self.assertIn("  smart-tempo-v3-qualification:", WORKFLOW)
         self.assertIn("Smart Tempo v3 Win32 x64 native No-Write host evidence", WORKFLOW)
-        self.assertIn("expected_sha", WORKFLOW)
+        self.assertIn("ref: ${{ github.sha }}", WORKFLOW)
+        self.assertIn("$expected = $env:GITHUB_SHA.ToLowerInvariant()", WORKFLOW)
+        self.assertIn("if: github.ref == 'refs/heads/work/smart-tempo-v3-qualification'", WORKFLOW)
+        self.assertNotIn("expected_sha", WORKFLOW)
+        self.assertNotIn("${{ inputs.", WORKFLOW)
 
     def test_both_real_host_architectures_and_exact_receipt_audits_are_mandatory(self):
         for token in ("Run real Win32 foobar2000 decoder", "Run real x64 foobar2000 decoder",
