@@ -1,6 +1,6 @@
 # Smart Tempo 3.0 — full engine review and consolidation
 
-Status: **OPEN — tranches A/B consolidated; C capture integration and D/E/F focused tests PASS, full current portable gate NOT_RUN, full review not accepted.**
+Status: **OPEN — tranches A/B consolidated; C capture integration and D/E/F/G1 focused tests PASS, full current portable gate NOT_RUN, full review not accepted.**
 Review baseline: engine commit `6410ebd21ff2aa67043fa00606da058f5afe12d6`, tree
 `e70aec077b208aa903447340d38677c735a1ab27` (source development 14).
 Only the isolated v3 engine and its portable development tests are in
@@ -509,3 +509,94 @@ No writes to PR46, controller, task or Legacy. Full review remains OPEN;
 functional expansion stays paused. Next: consolidate remaining replay
 and resource/cancellation findings, then full integrated regression and
 independent native qualification on the actual reviewed source.
+
+
+## Tranche G1 — cooperative work checkpoints and relation allocations
+
+Baseline: `fef1d26f0e074fdf4b27abd4a3d7f449f7e7dea5`. No changes to candidate construction,
+arithmetic order, decision thresholds, source selection, Hold, receipt
+schemas or native writer. Preserve all independent replay checks.
+
+C14: Propagate one optional caller-owned synchronous Checkpoint from
+ShadowSession through actual periodicity, local window generation,
+board validation, pulse measurement, tracking, fusion and its replay,
+and from the bounded host receipt through capture envelope checks,
+fusion replay, relation diagnostics and section interval replay.
+WorkPoll calls at stage boundaries and every 256 explicitly instrumented
+work iterations; no global or thread-local cancellation state. The
+callback must not mutate supplied research inputs, and exceptions
+propagate. A cancelled finish remains closed; a cancelled receipt never
+returns a record and leaves the immutable capture usable. This is
+cooperative polling, not a time bound: feature/event preprocessing,
+robust background sorting, uninstrumented metric/section loops,
+some STL operations, allocations, alignment and remaining fusion loops
+can still run between checkpoints. Further bounded-latency analysis and
+actual native cancellation measurement are required.
+
+C15: Eliminate materialized intersection vectors in the original
+relation calculation, using exact ordered shared counts; reuse one
+union buffer across pairs. Both merge/count loops poll. Public
+analyze_relations stages additional witnesses locally and commits them
+only after successful computation, including its final checkpoint;
+successful append semantics remain unchanged. Avoid an unnecessary
+Member copy while building fusion families. No new evidence, reordering,
+threshold changes or deduplication of distinct acoustic sources.
+
+Verified original local closure retained from F: 36 Git blob identities.
+New test_work_checkpoint 1022/1022 per compiler (1000 deterministic
+generated comparisons with std::set_union and std::set_intersection,
+extreme frames, cancellation inside merge/count and actual 90-second
+dual-pulse periodicity, event scan, board validation, window generation,
+tracking/replay, and actual capture finish/receipt; late relation
+cancellation preserves caller ledger; successful polling preserves
+source fields, relation and receipt bytes).
+Eleven original suites passed unchanged: board_integrity 51,
+tracking 21, tracking_integrity 42, track_phase_continuity 71,
+capture_integrity 54, capture_ownership 20, guarded_fixture 18,
+metric_observed_flat 44, native_capture 28, section_capture 49,
+slower_metric 68. Total 1488/1488 per compiler in 12 portable
+suites, GCC C++17 -O2 and Clang C++17 -O1 ASan/UBSan, nonrecovering
+sanitizers and strict warnings. Twelve full section PCM receipts
+from F GCC and G1 GCC/Clang byte-identical:
+49e53a3fc7614455c69ed533bb0eeebd4115f9e9b1627c84ee6050bb514882b3.
+No new independent music accuracy or complete mutation campaign.
+
+Local allocation measurement: actual 8 kHz dual-pulse PCM, 30/90/180 s,
+11 measured pulses and 120/360/720 onsets respectively. Compare
+exact F and G1 GCC -O2, relation_evidence only, no callback. Count
+scalar operator new calls and cumulative requested bytes during one
+call, not peak memory or RSS; median wall-clock per call over nine
+batches of 50 calls. Development machine/container only, no native
+host inference. Results:
+
+| Seconds | F allocations / bytes | G1 allocations / bytes | F/G1 median microseconds |
+| --- | --- | --- | --- |
+| 30 | 88 / 11720 | 43 / 5632 | 45.5597 / 46.6618 |
+| 90 | 107 / 38600 | 48 / 14080 | 133.699 / 143.186 |
+| 180 | 80 / 39760 | 45 / 23408 | 258.238 / 274.078 |
+
+Allocation calls reduced 44–55%; cumulative requested bytes reduced
+41–64%; measured median wall time increased about 2–7%. Do not claim
+speedup or peak RSS savings. Retain the tradeoff for cooperative
+cancellation and reduced allocation churn; reassess whole-engine
+resource cost and redundant replay before final acceptance.
+Three complete relation view JSON records byte-identical across the two
+GCC builds, SHA-256
+92cd9035da79d54effa7827584b80f88b95e4ab7ae2195712fdf2665030d325b.
+The measurement harness and outputs were local, not distributed
+binaries or private data.
+
+Current portable runner lists 33 suites; full 33-suite gate NOT_RUN.
+G1 focuses on the actual available integrated closure; the other 21
+portable suites must be restored/run, plus independent Windows v3
+qualification. Inherited CI #47709541256 on F: Win32/x64 ordinary SDK
+builds and real component loads PASS, existing frozen Legacy Win32
+supplemental diagnostic FAIL at diagnostic_live_host_smoke.ps1:547,
+zero artifacts. Controller current c879c5a1722bf600d6b3d0db4cdae39ae46e871b
+retains exclusive CHAT/AGENT split and registered actual v3 job;
+PR46 remains 1603b89d0da2a256f1b81d47c38da63de6fee847, separate v3
+execution NOT_RUN. AGENT-only exact-branch trigger correction remains
+pending. No writes to PR46, controller, task or Legacy.
+Full review remains OPEN, G partially consolidated: next close remaining
+long-stage cancellation and repeated validated computations, measure
+end-to-end resource costs, and complete current integrated regressions.

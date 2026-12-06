@@ -16,9 +16,9 @@ inline void frames_json(std::ostream& o,const std::vector<Frame>& b){o<<'[';bool
 inline void span_json(std::ostream& o,Span s){o<<'['<<s.begin<<','<<s.end<<']';}
 inline void pulse_json(std::ostream& o,const Pulse& p,std::size_t index){o<<"{\"index\":"<<index<<",\"id\":";id_json(o,p.id);o<<",\"bpm\":"<<p.bpm<<",\"matched\":";frames_json(o,p.matched);o<<'}';}
 inline std::size_t source_index(const std::vector<Pulse>& board,Identity id){for(std::size_t i=0;i<board.size();++i)if(board[i].id==id)return i;throw std::invalid_argument("source outside original board");}
-inline void validate_receipt(const CapturedShadowData& c){
- validate_capture_envelope(c);
- validate_fusion(c.rhythm.decision,c.rhythm.views,c.rhythm.rate); // same-engine replay, not an independent oracle
+inline void validate_receipt(const CapturedShadowData& c,const Checkpoint& checkpoint={}){
+ validate_capture_envelope(c,checkpoint);
+ validate_fusion(c.rhythm.decision,c.rhythm.views,c.rhythm.rate,checkpoint); // same-engine replay, not an independent oracle
 }
 namespace detail {
 // Only callers that already validated the complete receipt may use this body.
@@ -77,13 +77,13 @@ inline void slower_metric_json(std::ostream& o,const ShadowResult& r){
 namespace detail {
 inline std::string host_result_data_json(const CapturedShadowData& captured,const std::function<void()>& checkpoint={},std::size_t limit=receipt_byte_limit){
  auto check=[&]{if(checkpoint)checkpoint();};check();
- validate_receipt(captured);check();
+ validate_receipt(captured,checkpoint);check();
  ReceiptBuffer output(limit,check);auto& o=output.stream();o.imbue(std::locale::classic());
  auto& r=captured.rhythm;auto& f=r.decision;const auto diagnostic=warnings(f,r.views,r.rate,checkpoint);check();auto id=[&o](Identity v){o<<'['<<v.analysis<<','<<v.serial<<']';};
  o<<std::setprecision(12)<<"{\"rate\":"<<captured.format.rate<<",\"decoded\":"<<r.decoded<<",\"complete\":true,\"status\":\""<<status_name(f.status)<<"\",\"source\":";if(f.source)id(*f.source);else o<<"null";o<<",\"bpm\":";if(f.source)o<<f.bpm;else o<<"null";o<<",\"reason\":\""<<f.reason<<"\",\"warnings\":[";
  bool sep=false;for(const auto& w:diagnostic){if(sep)o<<',';sep=true;o<<"{\"kind\":\""<<warning_name(w.kind)<<"\",\"incumbent\":";id(w.incumbent);o<<",\"alternative\":";id(w.alternative);o<<",\"corroborator\":";id(w.corroborator);o<<",\"view\":"<<w.view<<'}';}
  o<<"],\"sources\":[";sep=false;for(auto& v:r.views)for(auto& p:v.global.pulses){if(sep)o<<',';sep=true;o<<"{\"id\":";id(p.id);o<<",\"bpm\":"<<p.bpm<<",\"view\":"<<v.index<<",\"matched\":[";bool ms=false;for(auto t:p.matched){if(ms)o<<',';ms=true;o<<t;}o<<"]}";}
- o<<"],\"write_enabled\":false,\"confidence\":null,\"pcm_sha256\":\""<<captured.pcm_sha256<<"\",\"data_blocks\":"<<captured.data_blocks<<",\"eof_observed\":true,\"receipt\":";check();detail::write_receipt_json(o,captured);o<<",\"decision_evidence\":";check();decision_evidence_json(o,captured);o<<",\"metric_evidence\":";check();metric_evidence_json(o,r.metric,f,r.rate);o<<",\"slower_metric_evidence\":";check();slower_metric_json(o,r);o<<",\"noninteger_relation_evidence\":";check();smart_tempo::rhythm_r3::relation_raw_views_json(o,r.views,r.rate);o<<",\"section_context_evidence\":";check();section_context_json(o,r.sections,r.views.at(4),r.rate);o<<"}\n";
+ o<<"],\"write_enabled\":false,\"confidence\":null,\"pcm_sha256\":\""<<captured.pcm_sha256<<"\",\"data_blocks\":"<<captured.data_blocks<<",\"eof_observed\":true,\"receipt\":";check();detail::write_receipt_json(o,captured);o<<",\"decision_evidence\":";check();decision_evidence_json(o,captured);o<<",\"metric_evidence\":";check();metric_evidence_json(o,r.metric,f,r.rate);o<<",\"slower_metric_evidence\":";check();slower_metric_json(o,r);o<<",\"noninteger_relation_evidence\":";check();smart_tempo::rhythm_r3::relation_raw_views_json(o,r.views,r.rate,checkpoint);o<<",\"section_context_evidence\":";check();section_context_json(o,r.sections,r.views.at(4),r.rate,checkpoint);o<<"}\n";
  return output.finish();
 }
 } // namespace detail

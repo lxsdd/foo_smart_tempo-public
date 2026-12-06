@@ -10,8 +10,8 @@ struct LocalSlice {
 };
 // Both window schedules must validate before binary-searching feature centers.
 // A single analyze() board has one analysis identity and distinct parents.
-inline void validate_local_parents(const Features& f,const ResearchResult& g){
- validate_features(f,true);validate_research_board(g,f.rate);
+inline void validate_local_parents(const Features& f,const ResearchResult& g,const Checkpoint& checkpoint={}){
+ validate_features(f,true);validate_research_board(g,f.rate,{},checkpoint);
  if(g.observations.size()!=f.runs.size()||g.onsets.size()!=f.runs.size())throw std::invalid_argument("local parent count");
  std::unordered_set<std::uint64_t> ids;
  for(std::size_t i=0;i<f.runs.size();++i){const auto& r=f.runs[i];const auto& o=g.observations[i];

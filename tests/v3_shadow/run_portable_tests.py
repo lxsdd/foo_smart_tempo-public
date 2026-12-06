@@ -22,6 +22,7 @@ PORTABLE = (
     "test_section_capture", "test_section_context", "test_shadow",
     "test_shadow_probe_request", "test_slower_metric",
     "test_track_phase_continuity", "test_tracking", "test_tracking_integrity",
+    "test_work_checkpoint",
 )
 NATIVE_ONLY = ("test_windows_fixture_lease",)
 

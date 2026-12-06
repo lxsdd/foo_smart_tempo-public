@@ -1,37 +1,39 @@
 #pragma once
 #include "rhythm_features.hpp"
+#include "rhythm_work.hpp"
 namespace smart_tempo::rhythm_r1 {
 struct Pulse { Identity id; Identity observation; double bpm,periodicity,phase_support,event_support; std::vector<Frame> matched; };
 struct ResearchResult { std::vector<Observation> observations;std::vector<Pulse> pulses;std::vector<std::vector<Event>> onsets; };
 // Event pair autocorrelation, interpolated lag bins. Positive peaks only; no
 // forced octave selection. Candidate timing fit uses observed onsets, not oracle.
-inline ResearchResult analyze(const Features& f,std::uint64_t analysis_id=1){
+inline ResearchResult analyze(const Features& f,std::uint64_t analysis_id=1,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
  if(!analysis_id)throw std::invalid_argument("invalid analysis identity");
  validate_feature_layout(f);
  ResearchResult out;std::uint64_t serial=0;
- for(auto& run:f.runs){Identity parent{analysis_id,++serial};out.observations.push_back({parent,run.decoded});auto ev=events(run,f.rate,f.hop);out.onsets.push_back(ev);if(ev.size()<4)continue;
+ for(auto& run:f.runs){poll.check();Identity parent{analysis_id,++serial};out.observations.push_back({parent,run.decoded});auto ev=events(run,f.rate,f.hop);out.onsets.push_back(ev);if(ev.size()<4)continue;
   const double step=double(f.hop), min_lag=60.*f.rate/360, max_lag=60.*f.rate/30;
   auto bins=std::size_t(std::ceil(max_lag/step))+2;std::vector<double> h(bins),smooth(bins);
-  for(std::size_t i=0;i<ev.size();++i)for(std::size_t j=i+1;j<ev.size();++j){double lag=double(ev[j].frame-ev[i].frame);if(lag>max_lag+step)break;if(lag<min_lag-step)continue;double p=lag/step;auto k=std::size_t(p);if(k+1<bins){double w=std::sqrt(ev[i].strength*ev[j].strength);h[k]+=w*(1-(p-k));h[k+1]+=w*(p-k);}}
+  for(std::size_t i=0;i<ev.size();++i)for(std::size_t j=i+1;j<ev.size();++j){poll.tick();double lag=double(ev[j].frame-ev[i].frame);if(lag>max_lag+step)break;if(lag<min_lag-step)continue;double p=lag/step;auto k=std::size_t(p);if(k+1<bins){double w=std::sqrt(ev[i].strength*ev[j].strength);h[k]+=w*(1-(p-k));h[k+1]+=w*(p-k);}}
   for(std::size_t k=2;k+2<bins;++k)smooth[k]=(h[k-2]+2*h[k-1]+3*h[k]+2*h[k+1]+h[k+2])/9;
   double top=*std::max_element(smooth.begin(),smooth.end());if(top<=0)continue;
-  for(std::size_t k=std::max<std::size_t>(2,std::size_t(std::ceil(min_lag/step)));k+2<bins&&k*step<=max_lag;++k){if(smooth[k]<.12*top||smooth[k]<=smooth[k-1]||smooth[k]<smooth[k+1])continue;
+  for(std::size_t k=std::max<std::size_t>(2,std::size_t(std::ceil(min_lag/step)));k+2<bins&&k*step<=max_lag;++k){poll.tick();if(smooth[k]<.12*top||smooth[k]<=smooth[k-1]||smooth[k]<smooth[k+1])continue;
    double denom=smooth[k-1]-2*smooth[k]+smooth[k+1];double delta=denom<0?.5*(smooth[k-1]-smooth[k+1])/denom:0;double period=(k+std::clamp(delta,-.5,.5))*step;
    // Score all observed events against a common circular phase. Fit phase from
    // event anchors rather than inventing beat positions at absent onsets.
    double best=-1,phase=0;const Frame base=ev.front().frame;
-   for(std::size_t a=0;a<ev.size();a+=std::max<std::size_t>(1,(ev.size()+63)/64)){double p=std::fmod(double(ev[a].frame-base),period);double score=0;for(auto& v:ev){double t=double(v.frame-base)-p;double d=std::abs(t-std::round(t/period)*period);if(d<=.12*period)score+=v.strength*(1-d/(.12*period));}if(score>best){best=score;phase=p;}}
+   for(std::size_t a=0;a<ev.size();a+=std::max<std::size_t>(1,(ev.size()+63)/64)){double p=std::fmod(double(ev[a].frame-base),period);double score=0;for(auto& v:ev){poll.tick();double t=double(v.frame-base)-p;double d=std::abs(t-std::round(t/period)*period);if(d<=.12*period)score+=v.strength*(1-d/(.12*period));}if(score>best){best=score;phase=p;}}
    // Retain at most one observed onset per beat cell. Gaps stay unmatched.
    std::vector<Frame> matched;std::vector<double> strength;long long last=std::numeric_limits<long long>::min();
-   for(auto& v:ev){double t=double(v.frame-base)-phase;auto cell=std::llround(t/period);double d=std::abs(t-cell*period);if(d>.12*period)continue;double q=v.strength*(1-d/(.12*period));if(cell==last){if(q>strength.back()){matched.back()=v.frame;strength.back()=q;}}else{matched.push_back(v.frame);strength.push_back(q);last=cell;}}
+   for(auto& v:ev){poll.tick();double t=double(v.frame-base)-phase;auto cell=std::llround(t/period);double d=std::abs(t-cell*period);if(d>.12*period)continue;double q=v.strength*(1-d/(.12*period));if(cell==last){if(q>strength.back()){matched.back()=v.frame;strength.back()=q;}}else{matched.push_back(v.frame);strength.push_back(q);last=cell;}}
    if(matched.size()<3)continue;
    // Refine from actual matched event time and integer cell index, not BPM labels.
-   double sx=0,sy=0,sxx=0,sxy=0;for(auto m:matched){double y=double(m-matched.front());double x=std::round(y/period);sx+=x;sy+=y;sxx+=x*x;sxy+=x*y;}double n=matched.size(),d=n*sxx-sx*sx;double refined=d>0?(n*sxy-sx*sy)/d:period;if(!std::isfinite(refined)||refined<min_lag||refined>max_lag||std::abs(refined/period-1)>.03)refined=period;
-   double sum=0;for(auto& v:ev)sum+=v.strength;
+   double sx=0,sy=0,sxx=0,sxy=0;for(auto m:matched){poll.tick();double y=double(m-matched.front());double x=std::round(y/period);sx+=x;sy+=y;sxx+=x*x;sxy+=x*y;}double n=matched.size(),d=n*sxx-sx*sx;double refined=d>0?(n*sxy-sx*sy)/d:period;if(!std::isfinite(refined)||refined<min_lag||refined>max_lag||std::abs(refined/period-1)>.03)refined=period;
+   double sum=0;for(auto& v:ev){poll.tick();sum+=v.strength;}
    double cells=1+std::round(double(matched.back()-matched.front())/refined);
    out.pulses.push_back({{analysis_id,++serial},parent,60.*f.rate/refined,smooth[k]/top,best/sum,std::min(1.0,n/cells),std::move(matched)});
   }
  }
- return out;
+ poll.check();return out;
 }
 } // namespace

@@ -814,3 +814,17 @@ ownership assertions; twelve complete PCM receipts byte-identical to E.
 Three original plausible post-capture acoustic edits reproduced.
 Current full 32-suite gate and independent native qualification NOT_RUN.
 No selector, threshold or JSON schema change.
+
+
+## Full engine review — tranche G1
+
+Cooperative checkpoints across active periodicity, tracking, fusion and
+receipt replay; exact shared-frame counts and reused union buffer in
+relations; cancelled public relation calculation leaves caller ledger
+unchanged. See [FULL_ENGINE_REVIEW.md](FULL_ENGINE_REVIEW.md).
+12 focused suites, 1488/1488 runtime checks per compiler GCC/Clang
+ASan/UBSan. Twelve full PCM receipts and three relation views byte-identical
+to F. Local relation allocation calls reduced 44–55%, cumulative requested
+bytes 41–64%, median wall time increased 2–7%. No speedup/RSS or native
+qualification claim. Current 33-suite full gate NOT_RUN. G remains open
+for other long stages, replay and total resource cost.

@@ -12,10 +12,10 @@ inline Features spectral_view(const Features& f,unsigned index){
  if(index)for(auto& r:out.runs)for(auto& x:r.frames)for(unsigned b=0;b<bands;++b)if(b/2!=index-1)x.flux[b]=0;
  return out;
 }
-inline View analyze_view(const Features& f,unsigned index){
+inline View analyze_view(const Features& f,unsigned index,const Checkpoint& checkpoint={}){
  if(f.runs.size()!=1)throw std::invalid_argument("single run research contract");
  if(index>7)throw std::invalid_argument("view identity");
- auto v=spectral_view(f,index%4);auto g=analyze(v,1+8192ULL*index);auto l=tracking_windows(v,g);auto t=track(g,l,0,v.rate);
+ auto v=spectral_view(f,index%4);auto g=analyze(v,1+8192ULL*index,checkpoint);auto l=tracking_windows(v,g,checkpoint);auto t=track(g,l,0,v.rate,checkpoint);
  return {index,std::move(g),std::move(l),std::move(t)};
 }
 struct PulseWitness {unsigned view; Identity id; double bpm, score; std::size_t matched;};

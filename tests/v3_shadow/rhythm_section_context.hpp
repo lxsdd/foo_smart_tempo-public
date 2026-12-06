@@ -7,8 +7,9 @@ namespace smart_tempo::rhythm_r5e {
 // candidate, a learned structural classifier or a tempo-change decision.
 struct SectionInterval {Identity first_source,last_source;double first_bpm,last_bpm;Frame first,last;};
 struct SectionRate {std::vector<SectionInterval> intervals;Frame supported=0;double low=0,high=0;bool sufficient=false;std::size_t first_index=0;};
-inline std::vector<SectionInterval> section_intervals(const View& v,unsigned rate){
- validate_track(v.track,v.global,v.local,rate);
+inline std::vector<SectionInterval> section_intervals(const View& v,unsigned rate,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);
+ validate_track(v.track,v.global,v.local,rate,checkpoint);
  std::vector<SectionInterval> out;std::size_t owner=0;
  auto source_at=[&](Frame t)->const SliceChoice&{
   while(owner<v.track.choices.size()&&t>=v.track.choices[owner].owned.end)++owner;
@@ -20,7 +21,7 @@ inline std::vector<SectionInterval> section_intervals(const View& v,unsigned rat
  // Only bridge owners when the already-replayed observed segment actually
  // contains both endpoints. Never join separate segments across a gap.
  for(const auto& segment:v.track.segments){const SliceChoice* previous=nullptr;Frame last=0;
-  for(auto t:segment.beats){const auto& c=source_at(t);
+  for(auto t:segment.beats){poll.tick();const auto& c=source_at(t);
    if(previous&&near(previous->bpm,c.bpm,.04)){
     const auto supports=[&](double bpm){return std::abs(double(t-last)/(60.*rate/bpm)-1.)<=.10;};
     if(supports(previous->bpm)&&supports(c.bpm))out.push_back({*previous->source,*c.source,previous->bpm,c.bpm,last,t});
@@ -54,10 +55,11 @@ inline SectionRateRelation section_rate_relation(const SectionRate& a,const Sect
  return SectionRateRelation::unresolved;
 }
 inline const char* section_rate_name(SectionRateRelation r){switch(r){case SectionRateRelation::similar:return "similar_selected_rate";case SectionRateRelation::integer_related:return "integer_related_selected_rate";case SectionRateRelation::distinct:return "distinct_selected_rate";default:return "unresolved";}}
-inline void section_context_json(std::ostream& o,const std::vector<SectionEvidence>& sections,const View& v,unsigned rate){
+inline void section_context_json(std::ostream& o,const std::vector<SectionEvidence>& sections,const View& v,unsigned rate,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);
  if(!rate||v.index!=4||v.global.observations.size()!=1||v.global.observations[0].id.analysis!=32769)throw std::invalid_argument("section raw view identity");
  const auto extent=v.global.observations[0].decoded;const auto clock=section_clock(rate);const Frame width=clock.width,step=clock.step,rhythm_width=Frame(rate)*6;
- const auto intervals=section_intervals(v,rate);Frame previous=0;bool first=true;
+ const auto intervals=section_intervals(v,rate,checkpoint);Frame previous=0;bool first=true;
  // One interval board, with half-open index ranges per context. Do not
  // duplicate the same source witnesses across overlapping analysis rows.
  o<<std::setprecision(17)<<"{\"schema\":\"rhythm-section-context-v1\",\"view\":4,\"track_status\":\""<<status_name(v.track.status)<<"\",\"intervals\":[";
@@ -65,7 +67,7 @@ inline void section_context_json(std::ostream& o,const std::vector<SectionEviden
  o<<"],\"sections\":[";
  auto span=[&](Span s){o<<'['<<s.begin<<','<<s.end<<']';};
  auto context=[&](const std::optional<SectionRate>& value,Span s){if(!value){o<<"null";return;}const auto& r=*value;o<<"{\"span\":";span(s);o<<",\"supported_frames\":"<<r.supported<<",\"sufficient\":"<<(r.sufficient?"true":"false")<<",\"interval_range\":["<<r.first_index<<','<<r.first_index+r.intervals.size()<<"]}";};
- for(const auto& e:sections){if(e.left.begin<extent.begin||e.right.end>extent.end||e.left.begin>=e.left.end||e.right.begin>=e.right.end||e.left.end!=e.right.begin||e.left.end-e.left.begin!=width||e.right.end-e.right.begin!=width||(e.left.begin-extent.begin)%step||(!first&&e.left.end<=previous)||!e.nleft||!e.nright||!std::isfinite(e.level_log_ratio)||!std::isfinite(e.flux_log_ratio)||!std::isfinite(e.spectral_distance)||e.spectral_distance<0||e.spectral_distance>1.00000000001||(!e.spectrum_available&&e.spectral_distance!=0))throw std::invalid_argument("section evidence shape");
+ for(const auto& e:sections){poll.tick();if(e.left.begin<extent.begin||e.right.end>extent.end||e.left.begin>=e.left.end||e.right.begin>=e.right.end||e.left.end!=e.right.begin||e.left.end-e.left.begin!=width||e.right.end-e.right.begin!=width||(e.left.begin-extent.begin)%step||(!first&&e.left.end<=previous)||!e.nleft||!e.nright||!std::isfinite(e.level_log_ratio)||!std::isfinite(e.flux_log_ratio)||!std::isfinite(e.spectral_distance)||e.spectral_distance<0||e.spectral_distance>1.00000000001||(!e.spectrum_available&&e.spectral_distance!=0))throw std::invalid_argument("section evidence shape");
   // Longer, separate rhythmic contexts are necessary for slower rates.
   // Do not infer the transition point from the acoustic boundary grid.
   const auto t=e.left.end;Span left{},right{};std::optional<SectionRate> a,b;

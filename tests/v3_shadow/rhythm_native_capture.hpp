@@ -46,25 +46,26 @@ inline Frame capture_features_before(Frame total,Frame boundary,FeatureGeometry 
  if(total<n||boundary<=first)return 0;
  return std::min((total-n)/hop+1,(boundary-1-first)/hop+1);
 }
-inline void validate_capture_events(const std::vector<Event>& events,Span support){validate_board_events(events,support);}
+inline void validate_capture_events(const std::vector<Event>& events,Span support,const Checkpoint& checkpoint={}){validate_board_events(events,support,checkpoint);}
 // Check the complete capture envelope before serializing any derived result.
 // This is consistency/provenance of the in-memory result, not re-decoding or
 // authenticating acoustic scores against the discarded PCM/feature data.
-inline void validate_capture_envelope(const CapturedShadowData& c){
+inline void validate_capture_envelope(const CapturedShadowData& c,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);
  check_contract({c.format,c.frames,c.pcm_sha256});
  const auto& r=c.rhythm;
  if(!c.eof_observed||!r.complete||r.decoded!=c.frames||r.expected!=c.frames||r.rate!=c.format.rate||r.channels!=c.format.channels||!c.data_blocks||c.data_blocks>c.frames||r.views.size()!=8||r.decision.view>=8)throw std::invalid_argument("incomplete receipt");
  const Span extent{0,c.frames};const auto supports=tracking_supports(extent,r.rate);
- for(unsigned i=0;i<8;++i){const auto& v=r.views[i];
+ for(unsigned i=0;i<8;++i){poll.tick();const auto& v=r.views[i];
   if(v.index!=i||v.global.observations.size()!=1||v.global.onsets.size()!=1||v.local.size()!=supports.size()||v.track.choices.size()!=v.local.size())throw std::invalid_argument("capture view/window count");
   const auto& o=v.global.observations[0];
   if(!(o.id==Identity{1+8192ULL*i,1})||!(v.track.observation==o.id)||o.decoded.begin!=extent.begin||o.decoded.end!=extent.end)throw std::invalid_argument("capture observation identity/extent");
-  validate_capture_events(v.global.onsets[0],extent);
+  validate_capture_events(v.global.onsets[0],extent,checkpoint);
   for(std::size_t j=0;j<v.local.size();++j){const auto& w=v.local[j];const auto s=supports[j];
    if(!(w.parent==o.id)||w.support.begin!=s.begin||w.support.end!=s.end||w.analysis.observations.size()!=1||w.analysis.onsets.size()!=1)throw std::invalid_argument("capture local window plan");
    const auto& local=w.analysis.observations[0];
    if(!(local.id==Identity{checked_add(o.id.analysis,j+1),1})||local.decoded.begin!=extent.begin||local.decoded.end!=extent.end)throw std::invalid_argument("capture local identity/extent");
-   validate_capture_events(w.analysis.onsets[0],s);
+   validate_capture_events(w.analysis.onsets[0],s,checkpoint);
   }
  }
  // A complete contiguous PCM capture has every scheduled acoustic window.
@@ -73,7 +74,7 @@ inline void validate_capture_envelope(const CapturedShadowData& c){
  const auto clock=section_clock(r.rate);const auto count=section_count(extent,clock);
  if(count>65536||r.sections.size()!=count)throw std::invalid_argument("capture section count");
  const auto geometry=feature_geometry(r.rate);
- for(std::size_t i=0;i<r.sections.size();++i){const auto& e=r.sections[i];const Frame left=Frame(i)*clock.step,t=left+clock.width,right=t+clock.width;
+ for(std::size_t i=0;i<r.sections.size();++i){poll.tick();const auto& e=r.sections[i];const Frame left=Frame(i)*clock.step,t=left+clock.width,right=t+clock.width;
   if(e.left.begin!=left||e.left.end!=t||e.right.begin!=t||e.right.end!=right||e.nleft!=capture_features_before(c.frames,t,geometry)-capture_features_before(c.frames,left,geometry)||e.nright!=capture_features_before(c.frames,right,geometry)-capture_features_before(c.frames,t,geometry))throw std::invalid_argument("capture section geometry");
  }
 }
