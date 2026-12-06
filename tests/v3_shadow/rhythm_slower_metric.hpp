@@ -8,7 +8,8 @@ inline bool strong_accent(const Accent& a){return !a.observed_flat&&a.cycles>=6&
 inline bool shorter_witness(const SlowerMetric& a,const std::vector<SlowerMetric>& board,Frame tolerance){
  return std::any_of(board.begin(),board.end(),[&](const SlowerMetric& x){return x.ratio>=2&&x.ratio<a.ratio&&a.ratio%x.ratio==0&&matching(a.profile.accents,x.profile.accents,tolerance)>=.85*a.profile.accents.size();});
 }
-inline std::vector<SlowerMetric> slower_metric(const Fusion& f,const std::vector<View>& vs,const FeatureRun& raw,unsigned rate){
+inline std::vector<SlowerMetric> slower_metric(const Fusion& f,const std::vector<View>& vs,const FeatureRun& raw,unsigned rate,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
  std::vector<SlowerMetric> out;
  if(!f.source||f.status!=Track::Status::stable||!f.conflicts.empty())return out;
  if(!rate||vs.size()!=8||f.view>=8||vs[4].index!=4)throw std::invalid_argument("slower metric clock/view");
@@ -18,13 +19,13 @@ inline std::vector<SlowerMetric> slower_metric(const Fusion& f,const std::vector
  if(!repeated(*base,span,rate))return out;
  std::optional<std::vector<Accent>> profiles;
  const auto tol=Frame(std::min(.025*rate,.10*60.*rate/base->bpm));
- for(const auto& p:v.global.pulses){
+ for(const auto& p:v.global.pulses){poll.check();
   if(!std::isfinite(p.bpm)||p.bpm<=0)throw std::invalid_argument("slower metric candidate clock");
   if(p.bpm<30||p.bpm>360)continue;
   const auto ratio=std::lround(base->bpm/p.bpm);if(ratio<2||ratio>4||!near(base->bpm/p.bpm,double(ratio),.015))continue;
-  const auto e=measure(p,v.global.onsets.at(0),span,rate);if(e.occupancy<.75||e.phase_coherence<.8||e.event_fraction<.20||!repeated(p,span,rate))continue;
+  const auto e=measure(p,v.global.onsets.at(0),span,rate,checkpoint);if(e.occupancy<.75||e.phase_coherence<.8||e.event_fraction<.20||!repeated(p,span,rate))continue;
   const auto grid=matching(p.matched,base->matched,tol);if(grid<.85*p.matched.size())continue;
-  if(!profiles)profiles=accent_profiles(base->id,base->bpm,base->matched,raw,rate);
+  if(!profiles)profiles=accent_profiles(base->id,base->bpm,base->matched,raw,rate,false,checkpoint);
   const auto a=std::find_if(profiles->begin(),profiles->end(),[&](const Accent& x){return x.cycle==unsigned(ratio);});if(a==profiles->end()||!strong_accent(*a))continue;
   // Reuse the conservative metric-preference phase matching operating point.
   const auto accent=matching(p.matched,a->accents,tol);if(accent<.85*std::max(p.matched.size(),a->accents.size()))continue;

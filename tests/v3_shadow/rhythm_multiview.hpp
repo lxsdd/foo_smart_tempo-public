@@ -5,18 +5,21 @@ using namespace rhythm_r5;
 // Disjoint spectral regions, plus the full-view reference. These are correlated
 // transformations of the same observations, never independent votes.
 struct View { unsigned index; ResearchResult global; std::vector<LocalSlice> local; Track track; };
-inline Features spectral_view(const Features& f,unsigned index){
+inline Features spectral_view(const Features& f,unsigned index,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
  if(index>3)throw std::invalid_argument("view index");
- validate_features(f);
+ validate_features(f,false,checkpoint);
  Features out=f;
- if(index)for(auto& r:out.runs)for(auto& x:r.frames)for(unsigned b=0;b<bands;++b)if(b/2!=index-1)x.flux[b]=0;
+ if(index)for(auto& r:out.runs)for(auto& x:r.frames){poll.tick();for(unsigned b=0;b<bands;++b)if(b/2!=index-1)x.flux[b]=0;}
  return out;
 }
 inline View analyze_view(const Features& f,unsigned index,const Checkpoint& checkpoint={}){
  if(f.runs.size()!=1)throw std::invalid_argument("single run research contract");
  if(index>7)throw std::invalid_argument("view identity");
- auto v=spectral_view(f,index%4);auto g=analyze(v,1+8192ULL*index,checkpoint);auto l=tracking_windows(v,g,checkpoint);auto t=track(g,l,0,v.rate,checkpoint);
- return {index,std::move(g),std::move(l),std::move(t)};
+ auto run=[&](const Features& v)->View{auto g=analyze(v,1+8192ULL*index,checkpoint);auto l=tracking_windows(v,g,checkpoint);auto t=track(g,l,0,v.rate,checkpoint);
+ return {index,std::move(g),std::move(l),std::move(t)};};
+ if(index%4==0){validate_features(f,false,checkpoint);return run(f);}
+ const auto v=spectral_view(f,index%4,checkpoint);return run(v);
 }
 struct PulseWitness {unsigned view; Identity id; double bpm, score; std::size_t matched;};
 inline std::vector<PulseWitness> witnesses(const View& v,unsigned rate){

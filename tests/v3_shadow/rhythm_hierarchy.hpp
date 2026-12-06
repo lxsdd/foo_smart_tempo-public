@@ -63,12 +63,12 @@ inline MetricPreference metric_preference(const Fusion& f,const Hierarchy& h,uns
 // feature run is still available. No full-family cost or new terminal selector.
 struct MetricAssessment {std::vector<Identity> witnesses;std::vector<Accent> profiles;MetricPreference preference;};
 inline bool metric_cycle(unsigned witness,unsigned cycle){return cycle==2||(witness==2&&cycle==4);}
-inline std::optional<MetricAssessment> assess_metric(const Fusion& f,const FeatureRun& raw,unsigned rate){
+inline std::optional<MetricAssessment> assess_metric(const Fusion& f,const FeatureRun& raw,unsigned rate,const Checkpoint& checkpoint={}){
  if(!metric_eligible(f,rate))return std::nullopt;
  MetricAssessment result;result.witnesses=f.decision_witnesses;
  for(unsigned i=0;i<3;++i){auto id=result.witnesses[i];if(!id.analysis||!id.serial||std::find(result.witnesses.begin(),result.witnesses.begin()+i,id)!=result.witnesses.begin()+i)throw std::invalid_argument("invalid metric witnesses");
   auto m=metric_member(f,id);if(!m)continue;
-  for(auto a:accent_profiles(m->id,m->bpm,m->matched,raw,rate,true))if(metric_cycle(i,a.cycle))result.profiles.push_back(std::move(a));
+  for(auto a:accent_profiles(m->id,m->bpm,m->matched,raw,rate,true,checkpoint))if(metric_cycle(i,a.cycle))result.profiles.push_back(std::move(a));
  }
  Hierarchy h;h.accents=result.profiles;result.preference=metric_preference(f,h,rate);return result;
 }

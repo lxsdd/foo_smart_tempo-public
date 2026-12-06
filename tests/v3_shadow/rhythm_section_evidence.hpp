@@ -15,18 +15,18 @@ inline Frame section_count(Span extent,SectionClock clock){
  const auto length=extent.end-extent.begin;
  return length<2*clock.width?0:(length-2*clock.width)/clock.step+1;
 }
-inline std::vector<SectionEvidence> section_evidence(const Features& f){
- validate_features(f);
+inline std::vector<SectionEvidence> section_evidence(const Features& f,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();validate_features(f,false,checkpoint);
  const auto clock=section_clock(f.rate);const auto width=clock.width,step=clock.step;std::vector<SectionEvidence> out;
  std::size_t budget=65536;
  for(auto& run:f.runs){
  using Vector=std::array<double,bands+1>;std::vector<Vector> prefix(1);std::vector<std::size_t> gaps(1);Frame prev=0;bool first=true;
- for(auto& x:run.frames){const auto delta=first?Frame(f.hop):x.center-prev;if(delta%f.hop)throw std::invalid_argument("off-grid feature clock");gaps.push_back(gaps.back()+(delta!=f.hop));first=false;prev=x.center;auto sum=prefix.back();for(std::size_t b=0;b<bands;++b){sum[b]+=x.flux[b];}sum[bands]+=x.rms*x.rms;if(std::any_of(sum.begin(),sum.end(),[](double v){return !std::isfinite(v);}))throw std::invalid_argument("section prefix overflow");prefix.push_back(sum);}
+ for(auto& x:run.frames){poll.tick();const auto delta=first?Frame(f.hop):x.center-prev;if(delta%f.hop)throw std::invalid_argument("off-grid feature clock");gaps.push_back(gaps.back()+(delta!=f.hop));first=false;prev=x.center;auto sum=prefix.back();for(std::size_t b=0;b<bands;++b){sum[b]+=x.flux[b];}sum[bands]+=x.rms*x.rms;if(std::any_of(sum.begin(),sum.end(),[](double v){return !std::isfinite(v);}))throw std::invalid_argument("section prefix overflow");prefix.push_back(sum);}
  const auto count=section_count(run.decoded,clock);if(!count)continue;
  if(count>budget)throw std::length_error("section window budget");
  budget-=static_cast<std::size_t>(count);
  auto index=[&](Frame t){return std::size_t(std::lower_bound(run.frames.begin(),run.frames.end(),t,[](const Feature& x,Frame y){return x.center<y;})-run.frames.begin());};
- for(Frame t=checked_add(run.decoded.begin,width);t<=run.decoded.end-width;){auto i=index(t-width),j=index(t),k=index(t+width);auto nl=j-i,nr=k-j;
+ for(Frame t=checked_add(run.decoded.begin,width);t<=run.decoded.end-width;){poll.tick();auto i=index(t-width),j=index(t),k=index(t+width);auto nl=j-i,nr=k-j;
  // A truncated feature context is not silently compared against a full one.
  const double expected=double(width)/f.hop;
  // Missing feature centers inside either context or across the shared
@@ -43,6 +43,6 @@ inline std::vector<SectionEvidence> section_evidence(const Features& f){
  if(run.decoded.end-width-t<step)break;
  t=checked_add(t,step);
  }
- }return out;
+ }poll.check();return out;
 }
 } // namespace

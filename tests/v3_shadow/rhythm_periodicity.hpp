@@ -11,7 +11,7 @@ inline ResearchResult analyze(const Features& f,std::uint64_t analysis_id=1,cons
  if(!analysis_id)throw std::invalid_argument("invalid analysis identity");
  validate_feature_layout(f);
  ResearchResult out;std::uint64_t serial=0;
- for(auto& run:f.runs){poll.check();Identity parent{analysis_id,++serial};out.observations.push_back({parent,run.decoded});auto ev=events(run,f.rate,f.hop);out.onsets.push_back(ev);if(ev.size()<4)continue;
+ for(auto& run:f.runs){poll.check();Identity parent{analysis_id,++serial};out.observations.push_back({parent,run.decoded});auto ev=events(run,f.rate,f.hop,checkpoint);out.onsets.push_back(ev);if(ev.size()<4)continue;
   const double step=double(f.hop), min_lag=60.*f.rate/360, max_lag=60.*f.rate/30;
   auto bins=std::size_t(std::ceil(max_lag/step))+2;std::vector<double> h(bins),smooth(bins);
   for(std::size_t i=0;i<ev.size();++i)for(std::size_t j=i+1;j<ev.size();++j){poll.tick();double lag=double(ev[j].frame-ev[i].frame);if(lag>max_lag+step)break;if(lag<min_lag-step)continue;double p=lag/step;auto k=std::size_t(p);if(k+1<bins){double w=std::sqrt(ev[i].strength*ev[j].strength);h[k]+=w*(1-(p-k));h[k+1]+=w*(p-k);}}

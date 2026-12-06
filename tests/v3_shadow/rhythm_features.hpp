@@ -1,6 +1,7 @@
 #pragma once
 // Portable read-only PCM research engine; no foobar SDK or metadata input.
 #include "rhythm_contract.hpp"
+#include "rhythm_work.hpp"
 #include <array>
 #include <complex>
 #include <deque>
@@ -18,10 +19,11 @@ struct Features { std::uint32_t rate; unsigned channels; std::size_t fft_size,ho
 inline void validate_feature_clock(unsigned rate,std::size_t hop){
  if(!rate||rate>192000||!hop||hop>rate)throw std::invalid_argument("feature clock");
 }
-inline void validate_feature_run(const FeatureRun& r,std::size_t contiguous_hop=0){
+inline void validate_feature_run(const FeatureRun& r,std::size_t contiguous_hop=0,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
  if(r.decoded.begin>=r.decoded.end)throw std::invalid_argument("feature extent");
  Frame previous=0;bool first=true;
- for(const auto& x:r.frames){
+ for(const auto& x:r.frames){poll.tick();
   if(x.center<r.decoded.begin||x.center>=r.decoded.end||(!first&&(x.center<=previous||(contiguous_hop&&x.center-previous!=contiguous_hop))))throw std::invalid_argument("feature frame clock");
   if(!std::isfinite(x.rms)||x.rms<0)throw std::invalid_argument("feature rms");
   for(double v:x.flux)if(!std::isfinite(v)||v<0)throw std::invalid_argument("feature flux");
@@ -34,9 +36,9 @@ inline void validate_feature_layout(const Features& f){
  Frame end=0;bool first=true;
  for(const auto& r:f.runs){if(r.decoded.begin>=r.decoded.end||(!first&&r.decoded.begin<end))throw std::invalid_argument("feature run order");end=r.decoded.end;first=false;}
 }
-inline void validate_features(const Features& f,bool contiguous=false){
+inline void validate_features(const Features& f,bool contiguous=false,const Checkpoint& checkpoint={}){
  validate_feature_layout(f);
- for(const auto& r:f.runs)validate_feature_run(r,contiguous?f.hop:0);
+ for(const auto& r:f.runs)validate_feature_run(r,contiguous?f.hop:0,checkpoint);
 }
 inline void fft(std::vector<std::complex<double>>& a) {
  const auto n=a.size();
@@ -110,18 +112,19 @@ class Extractor {
  Features finish(){if(finished_||failed_)throw std::logic_error("extractor closed");finished_=true;return std::move(out_);}
 };
 struct Event {Frame frame; double strength; Band flux;};
-inline std::vector<Event> events(const FeatureRun& r,std::uint32_t rate,std::size_t hop){
+inline std::vector<Event> events(const FeatureRun& r,std::uint32_t rate,std::size_t hop,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
  // Index-based peak neighborhoods require consecutive observed hop centers.
- validate_feature_clock(rate,hop);validate_feature_run(r,hop);
+ validate_feature_clock(rate,hop);validate_feature_run(r,hop,checkpoint);
  std::vector<Event> e;if(r.frames.size()<3)return e;
  // Band normalization is computed once per observed run; no oracle or metadata.
- Band peak{};for(auto& f:r.frames)for(std::size_t b=0;b<bands;++b)peak[b]=std::max(peak[b],f.flux[b]);
- std::vector<double> x;for(auto& f:r.frames){double s=0;for(std::size_t b=0;b<bands;++b)if(peak[b]>1e-5)s+=f.flux[b]/peak[b];x.push_back(s/bands);}
+ Band peak{};for(auto& f:r.frames){poll.tick();for(std::size_t b=0;b<bands;++b)peak[b]=std::max(peak[b],f.flux[b]);}
+ std::vector<double> x;x.reserve(r.frames.size());for(auto& f:r.frames){poll.tick();double s=0;for(std::size_t b=0;b<bands;++b)if(peak[b]>1e-5)s+=f.flux[b]/peak[b];x.push_back(s/bands);}
  double max=*std::max_element(x.begin(),x.end());if(max<1e-4)return e;
  auto radius=std::max<std::size_t>(1,static_cast<std::size_t>(.035*rate/hop));
- for(std::size_t i=1;i+1<x.size();++i){if(x[i]<.12*max||x[i]<=x[i-1]||x[i]<x[i+1])continue;
-  bool best=true;for(std::size_t j=i>radius?i-radius:0;j<std::min(x.size(),i+radius+1);++j)if(x[j]>x[i]||(x[j]==x[i]&&j<i)){best=false;break;}
+ for(std::size_t i=1;i+1<x.size();++i){poll.tick();if(x[i]<.12*max||x[i]<=x[i-1]||x[i]<x[i+1])continue;
+  bool best=true;for(std::size_t j=i>radius?i-radius:0;j<std::min(x.size(),i+radius+1);++j){poll.tick();if(x[j]>x[i]||(x[j]==x[i]&&j<i)){best=false;break;}}
   if(best)e.push_back({r.frames[i].center,x[i],r.frames[i].flux});
- }return e;
+ }poll.check();return e;
 }
 } // namespace

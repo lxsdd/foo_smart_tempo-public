@@ -828,3 +828,17 @@ to F. Local relation allocation calls reduced 44–55%, cumulative requested
 bytes 41–64%, median wall time increased 2–7%. No speedup/RSS or native
 qualification claim. Current 33-suite full gate NOT_RUN. G remains open
 for other long stages, replay and total resource cost.
+
+
+## Full engine review — tranche G2
+
+One background sort per band, reused scratch buffer and shared
+quantile interpolation; two borrowed full-spectrum views; additional
+cooperative feature/accent/structure checkpoints. See
+[FULL_ENGINE_REVIEW.md](FULL_ENGINE_REVIEW.md).
+16 focused suites, 2597/2597 checks per compiler GCC/Clang ASan/UBSan;
+12 full section PCM receipts and three additional 30/90/180-second
+complete captures byte-identical to G1. Local filter allocation
+calls 21 to 4, full cumulative requested bytes reduced about 12%;
+no general speedup, RSS or native qualification claim.
+Full 34-suite gate NOT_RUN. Full review remains OPEN.

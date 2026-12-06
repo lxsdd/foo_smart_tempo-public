@@ -72,16 +72,22 @@ struct TempoStats {
     Frame supported_frames;
     std::size_t interval_count;
 };
-inline double quantile(std::vector<double> x, double q) {
-    if (x.empty() || !std::isfinite(q) || q < 0 || q > 1) throw std::invalid_argument("invalid quantile");
-    if (std::any_of(x.begin(),x.end(),[](double v){return !std::isfinite(v);}))
-        throw std::invalid_argument("nonfinite quantile input");
-    std::sort(x.begin(), x.end());
+namespace detail {
+// Internal interpolation for a validated nonempty sorted finite sample.
+inline double quantile_sorted(const std::vector<double>& x,double q) {
     double p = q * static_cast<double>(x.size()-1);
     auto i = static_cast<std::size_t>(p);
     const double value=x[i] + (x[std::min(i+1,x.size()-1)]-x[i])*(p-static_cast<double>(i));
     if (!std::isfinite(value)) throw std::invalid_argument("nonfinite quantile result");
     return value;
+}
+} // namespace detail
+inline double quantile(std::vector<double> x, double q) {
+    if (x.empty() || !std::isfinite(q) || q < 0 || q > 1) throw std::invalid_argument("invalid quantile");
+    if (std::any_of(x.begin(),x.end(),[](double v){return !std::isfinite(v);}))
+        throw std::invalid_argument("nonfinite quantile input");
+    std::sort(x.begin(), x.end());
+    return detail::quantile_sorted(x,q);
 }
 inline TempoStats tempo_stats(const Hypothesis& h, const Coverage& c, std::uint32_t rate) {
     validate_coverage(c);

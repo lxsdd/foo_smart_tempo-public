@@ -1,6 +1,6 @@
 # Smart Tempo 3.0 — full engine review and consolidation
 
-Status: **OPEN — tranches A/B consolidated; C capture integration and D/E/F/G1 focused tests PASS, full current portable gate NOT_RUN, full review not accepted.**
+Status: **OPEN — tranches A/B consolidated; C capture integration and D/E/F/G1/G2 focused tests PASS, full current portable gate NOT_RUN, full review not accepted.**
 Review baseline: engine commit `6410ebd21ff2aa67043fa00606da058f5afe12d6`, tree
 `e70aec077b208aa903447340d38677c735a1ab27` (source development 14).
 Only the isolated v3 engine and its portable development tests are in
@@ -600,3 +600,107 @@ pending. No writes to PR46, controller, task or Legacy.
 Full review remains OPEN, G partially consolidated: next close remaining
 long-stage cancellation and repeated validated computations, measure
 end-to-end resource costs, and complete current integrated regressions.
+
+
+## Tranche G2 — shared feature work, acoustic cancellation and resource evidence
+
+Baseline: `ad8ff7445b87df3bdfdc8e8c2192889d29b46ab4`. No changes to candidate construction,
+thresholds, arithmetic accumulation order, selected source, Hold,
+receipt schema or native writer. No independent replay removed.
+
+C16: The robust background filter now sorts one validated sample per
+run/band, interpolates the median and 90th percentile using the same
+internal sorted-quantile arithmetic as the checked public quantile,
+and reuses its scratch vector across bands. Preserve original
+max-element peak selection before sorting, including signed zeros.
+Reserve the event normalization vector once. Both full-spectrum
+views (0 and 4) borrow the immutable input Features during synchronous
+analysis rather than copy all feature frames. Masked views still own
+their transformed data. Their original validation is retained.
+
+C17: Propagate optional cooperative Checkpoint through original feature
+validation, event normalization and peak neighborhoods, spectral
+masking, robust filtering (including sort comparisons), acoustic
+accent neighborhoods/cross-validation, slower-metric assessment and
+section prefix/window calculations. Reuse WorkPoll from G1.
+All temporary storage is local; cancellation propagates without
+changing the input Features. No hard deadline guarantee: feature
+copies, some standard-library operations, allocations, FFT and
+remaining matching/metric-replay loops can still run between callbacks.
+The same owner handle must not be concurrently mutated; no new
+threading or global cancellation state.
+
+Verification: exact G1 dependency/test closure plus three restored
+original tests (42 original blob identities verified). New
+test_feature_work 1012/1012 per compiler including 1000 deterministic
+constructed feature samples with empty runs, duplicate values and
+signed zeros, checked against the original two-sort algorithm;
+compare every derived feature and noise field bitwise. Real 24-second
+8 kHz alternating-accent PCM exercises filter, original source,
+event/feature validation, mask, accent and section cancellation and
+unchanged inputs. Both original copied full-view paths agree with the
+borrowed paths. G1 work-checkpoint regression remains 1022/1022.
+Original test_contract 31, test_contract_integrity 30 and
+test_feature_contract 36 checks pass unchanged. Other eleven G1
+suites pass unchanged. Total 2597/2597 checks per compiler (16
+portable suites); GCC C++17 -O2 and Clang C++17 -O1 ASan/UBSan,
+nonrecovering sanitizers and strict warnings. No complete mutation
+campaign or independent musical accuracy inferred.
+
+All twelve full section-capture PCM records byte-identical across
+G1 GCC, G2 GCC and G2 Clang:
+49e53a3fc7614455c69ed533bb0eeebd4115f9e9b1627c84ee6050bb514882b3.
+Additional three complete 30/90/180-second dual-pulse PCM captures
+(8 kHz) including receipts were byte-identical across the two GCC
+versions, concatenated SHA-256:
+ec71ef53633f9846e6faa6a1c57bfea20e0a5efd0f98281500b6b68eb80ba8a8.
+
+Local resource comparison: same generated 180/120 pulse signal as G1,
+both exact source closures, GCC -O2. Filter alone: count scalar
+operator new calls and cumulative requested bytes during one call,
+no callback; median wall time over seven batches of ten calls.
+Complete portable capture and host_result_json: one measured run per
+duration per version in separate processes, a no-op checkpoint
+enabled, 4096-frame chunks. Includes extraction, all eight views,
+replay and full JSON; excludes PCM generation/expected digest setup
+and printing the result. CPU via std::clock, wall via steady_clock,
+process peak RSS via GNU time (includes harness/PCM). Not native
+foobar/SDK or decoder measurement.
+
+| Seconds | G1 filter allocs / bytes | G2 filter allocs / bytes | G1/G2 median us |
+| --- | --- | --- | --- |
+| 30 | 21 / 1247000 | 4 / 431816 | 596.337 / 599.214 |
+| 90 | 21 / 3743000 | 4 / 1295816 | 2411.71 / 2256.95 |
+| 180 | 21 / 7487000 | 4 / 2591816 | 5349.47 / 4902.65 |
+
+| Seconds | G1 full allocs / bytes | G2 full allocs / bytes | G1/G2 wall s | G1/G2 CPU s | G1/G2 peak RSS KiB |
+| --- | --- | --- | --- | --- | --- |
+| 30 | 36665 / 33172071 | 35748 / 29256775 | .0483627 / .0447393 | .048149 / .044738 | 4868 / 4940 |
+| 90 | 104286 / 105368000 | 101593 / 92201376 | .139244 / .135282 | .139232 / .135281 | 11384 / 11360 |
+| 180 | 205021 / 212343665 | 199680 / 185824337 | .269023 / .267991 | .269011 / .267987 | 20812 / 20836 |
+
+Filter allocation calls reduced 81%, cumulative requested bytes about
+65%; full cumulative requested bytes reduced about 12%. Process RSS
+essentially unchanged in these runs; short single-run wall/CPU
+measurements do not establish a general speedup. Filter median
+results varied by duration. No native resource or hard latency
+acceptance claimed. Benchmark harness and outputs were local.
+
+Current portable runner lists 34 suites; 16/34 executed here, full
+34-suite gate NOT_RUN. Direct checkout still unavailable (DNS);
+reuse exact local G1 sources and restore targeted originals via
+connector, rather than invent or omit the absent tests. Inherited
+CI #47710926012 at G1: ordinary Win32/x64 SDK builds and actual host
+loads PASS, frozen Legacy Win32 supplemental diagnostic FAIL at
+diagnostic_live_host_smoke.ps1:547, zero artifacts. Current controller
+cd9005bd9b38d4a42eaa31051ba1f741574c18d5 retains exclusive CHAT/AGENT
+split, registered v3 job. PR46 remains
+1603b89d0da2a256f1b81d47c38da63de6fee847; actual native v3 job NOT_RUN.
+No writes to PR46, controller, task or Legacy.
+
+Review remains OPEN. Next: restore and execute remaining original
+portable suites, measure cancellation/resource limits on denser and
+higher-rate input, review residual repeated validated calculations
+without weakening replay, and close review findings explicitly.
+Do not start new features or infer native qualification from this
+portable development evidence.
