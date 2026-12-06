@@ -1,0 +1,423 @@
+# Smart Tempo 3.0 — isolated research source import 01
+
+This is the first bounded, byte-identical source block from the locally developed
+R6c research package. It is not linked into the ordinary component or native
+probe, and cannot authorize metadata writes. Legacy PR44 and the original
+source workflow are untouched. Frozen comparison commit: 6b7c5445225707848b1fb42bd0bcb89bc04f4e33.
+Controller PR20 authorizes separate CHAT PR45 and AGENT PR46.
+The historical Legacy native CI failed; this import is not Legacy or v3
+native qualification.
+
+Provenance: R6c ZIP SHA256
+90737c0e3438a4d94b1ffd3d9b665e85ae09122b5aa597e5eb72ce5792337add.
+Archive integrity and all 262 listed SHA256 entries checked locally.
+Six first-party research source/test files reviewed and imported by exact
+Git blob identity; no archive, audio, private source, reference manifest,
+raw results, binaries or external dependencies imported. Synthetic constants
+in unit tests are not engine inputs. Source block is original work in the
+current Smart Tempo research conversation, not copied from the historical
+private repository.
+
+Scope: frame/read coverage and source identity, six-band spectral flux with
+per-channel power, observed-onset lag candidates and local window analysis.
+No final selection/fusion, confidence calibration, native host or Legacy
+comparison yet. Keep this explicit research boundary until later reviewed
+blocks are integrated.
+
+Local verification on the exact imported bytes (2026-12-05):
+31/31 contract and 23/23 feature/local tests under GCC and Clang ASan/UBSan.
+For reproduction from this directory:
+
+    g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -O2 test_contract.cpp -o /tmp/stv3-contract
+    /tmp/stv3-contract
+    g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -O2 test_features.cpp -o /tmp/stv3-features
+    /tmp/stv3-features
+    clang++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -g test_contract.cpp -o /tmp/stv3-contract-san
+    /tmp/stv3-contract-san
+    clang++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -g test_features.cpp -o /tmp/stv3-features-san
+    /tmp/stv3-features-san
+
+Review limitations: the R0 witness is structural, not a reconstruction of
+the causal selection; Coverage is a public aggregate and direct callers
+must supply validated spans; external feature boards are not a hardened
+untrusted-input interface. No claim of production performance or musical
+accuracy. Next import the reviewed tracking/multiview/fusion/capture blocks,
+then review R8e native ingress and independent evidence replay; keep
+AGENT qualification on its own branch and pin an actual reviewed engine
+commit/tree, not this incomplete import as a complete candidate. The separate
+native v3 CI remains NOT_RUN until its actual workflow/job is registered.
+
+
+## Source import 02 — tracking, structure, acoustic views and fusion
+
+Ten additional R6c C++ source/test files are imported by exact reviewed blob
+identity. The original source archive and all 262 checksum entries were
+rechecked. No audio, reference corpus, raw research reports, archives,
+binaries or private source were imported. All 16 C++ files remain in the
+isolated research path; no normal component, SDK probe, legacy algorithm,
+writer, or workflow change.
+
+The tracking layer chooses observed local pulses across six-second windows,
+assigns non-overlapping ownership, and returns observed beat segments and
+stable/variable/partial/ambiguous/insufficient status. Structure diagnostics
+estimate recurring accent cycles and bound tempo transitions; they do not
+assert final meter or downbeats. Background suppression retains the raw
+input and timing. Eight correlated full/low/mid/high raw/robust views support
+phase-based grouping and conservative fusion; candidates are not counted as
+independent likelihoods. The selected scalar remains a measured source.
+Experimental TSI and gap estimates are diagnostic, not calibrated confidence
+or invented observed beats.
+
+Exact-source local regression (2026-12-05): six suites, 131 assertions per
+compiler. GCC C++17 -O2 and Clang C++17 ASan/UBSan (-O1 for the two inherited
+suites, -O0 for the four new suites). The first combined run hit a tool
+timeout; all remaining Clang suites were separately compiled and run.
+
+| Suite | GCC | Clang |
+|---|---:|---:|
+| contract | 31 | 31 |
+| features | 23 | 23 |
+| tracking | 21 | 21 |
+| quality | 18 | 18 |
+| multiview | 17 | 17 |
+| fusion | 21 | 21 |
+
+From this directory, compile each test_{contract,features,tracking,quality,multiview,fusion}.cpp
+as its own executable with C++17, -Wall -Wextra -Wpedantic -Werror, then run.
+The fusion regression generates PCM and rejects a different source with
+exactly equal BPM. Additional negative tests reject mutated local source,
+parent, phase witness, score and view identity. DFT recurrence parity is
+checked; microbenchmark timings are not whole-engine performance evidence.
+
+The inherited source workflow run 47561003950 at f26b8d15b5895f1c3d8389706b1d3c76847cabd5
+failed at the same frozen Legacy Win32 supplemental-positive diagnostic
+gate as run 47539797001. Win32/x64 SDK builds and normal host loads passed,
+x64 diagnostic and joined follow-up gates skipped, zero uploaded artifacts.
+The inherited workflow did not exercise the isolated v3 import. No gate
+was weakened or relabeled. Separate v3 native CI is NOT_RUN pending the
+registered qualification workflow on PR46.
+
+Remaining: review/import hierarchy, phase-path and isolated streaming
+capture, then R8e guarded SDK adapter/receipts and independent qualification.
+This is a portable research selection path, not native integration,
+calibrated confidence, musical superiority or product acceptance.
+
+
+## Source import 03 — metric diagnostics, PCM capture and complete evidence
+
+Eleven R6c C++ files and four R8e headers are imported byte-identically.
+The R6c 262-entry SHA256 manifest and R8e 82-entry SHA256 manifest were
+reverified locally. R8e compact ZIP SHA256:
+582e36892a7090348830eec048497f85627949f91829b2be4ddec41b0aecd0bb.
+All 16 inherited source/test blobs match the reviewed local sources; common
+R6c/R8e source bytes match. No internal include dependency is missing.
+First-party research source only; no ZIP, audio, binaries, private source,
+raw research measurements, reference BPM or private library data imported.
+
+- Hierarchy: cycle lengths 2–7, cross-validated recurring accent models,
+  observed nesting, exact-source accent preference. The preference is
+  diagnostic, not terminal; an ambiguous result stays ambiguous.
+- Alternative phase path: retain candidates, disallow incompatible overlap
+  edges, split on unproven continuity. Not promoted over existing fusion.
+- Structure evidence: separate observed level, flux and spectral changes,
+  not a qualified section/downbeat detector.
+- ShadowSession: contiguous known-length PCM, fixed format, bounded sample
+  chunks and feature budget, cooperative cancellation, eight perspectives.
+  Diagnostic raw-pulse conflicts do not change the existing decision.
+- CaptureContract: independent expected PCM SHA256, explicit EOF, exact frame
+  count and channel layout, no seek/resample/pad/clamp. Validates float/double
+  samples before conversion. SHA256 is checked against standard test vectors.
+- R8e receipt: actual all-view onset/candidate boards and selected source/
+  index, terminal/segment evidence; complete string before publication.
+  The C++ replay uses the same implementation; this is not independent
+  verification or proof of native origin.
+- Strict PCM16 WAV carrier admission and before/after digest checks. No
+  decoder callback before successful admission; failed capture or mutation
+  yields no record. The test_guarded_fixture.cpp is an explicitly adapted
+  R8e test (removed the fixed manifest include and three membership checks,
+  leaving all 18 generic capture/admission checks). Qualification owns its
+  own frozen independent corpus. No existing safety condition in the actual
+  engine/capture code was changed.
+- foobar_shadow_capture_candidate.hpp is the exact staged low-level SDK
+  decoder adapter. Both CI macros required. NOT compiled under SDK/MSVC and
+  MUST NOT be called without separately verified physical-path and fixture
+  membership guards. Do not register in the normal analyzer, menu, factory
+  or writer. Windows lease, verified SDK resolution, isolated host entry
+  and independent external runner/decision replay still pending.
+
+Current-turn exact-source regression results: GCC C++17 -O2 and Clang
+C++17 -O0 with ASan/UBSan, -Wall -Wextra -Wpedantic -Werror.
+
+| New suite | GCC | Clang |
+|---|---:|---:|
+| hierarchy | 16 | 16 |
+| phase_path | 17 | 17 |
+| section | 7 | 7 |
+| shadow | 21 | 21 |
+| native_capture | 28 | 28 |
+| guarded_fixture (generic) | 18 | 18 |
+| total | 107 | 107 |
+
+Six unchanged earlier suites have 131/131 historical local assertions per
+compiler; not re-executed in this import. Combined cumulative 238 assertions
+per compiler across 12 suites, not a new whole-corpus run. The original
+R8e 21/21 guarded test was also run locally before the generic adaptation,
+but its three frozen-table assertions are not part of this source import.
+Compile/run each new test separately as in the earlier instructions.
+
+Inherited source CI #47564308793 on 357953b4940fa7676e3c4040c84afef3862c7edb: actual Win32/x64 SDK builds and
+normal host loads PASS, legacy Win32 diagnostic fails with "Decoded host did
+not prove a selected supplemental source through the indexed terminal writer";
+x64 diagnostic/joined gates skipped, zero artifacts. Same frozen Legacy
+failure, v3 tests are not part of inherited workflow. No modification,
+downgrade or bypass of Legacy gates. Independent v3 native CI remains NOT_RUN.
+
+Next: complete guarded Windows physical-file binding and isolated SDK entry,
+review source-only no-write handoff to PR46. The separate v3 native
+qualification workflow, independent input/decision replay and actual host
+results belong to AGENT, not this CHAT-only engine route. No confidence
+calibration, musical superiority, real media or release authorization.
+
+
+## Source import 04 — guarded native host entry and qualification boundary
+
+Six R8e path/lease/request source and test files imported byte-identically.
+The R8e archive SHA256 remains
+582e36892a7090348830eec048497f85627949f91829b2be4ddec41b0aecd0bb;
+82/82 manifest entries verified. Four new/adapted C++ files connect the
+native lease, generic input-only fixture contract and isolated host entry.
+The lease is retained across receipt publication, unlike the earlier R8e
+prototype. The original research fixture table is deliberately NOT imported.
+No engine selection, production writer, existing Legacy probe, test gate,
+or workflow is changed.
+
+Qualification integration contract (PR46 owns the independent generator,
+table, CI, supervisor, scorer and acceptance):
+Generate tests/v3_shadow/qualification_fixture_specs.hpp before building
+with /p:SmartTempoV3SyntheticShadow=true. It must include
+probe_fixture_contract.hpp and provide, in namespace
+smart_tempo::rhythm_v3_qualification:
+- inline constexpr std::size_t fixture_count (1..1000).
+- inline rhythm_r8c::ProbeFixture fixture_spec(std::size_t index), rejecting
+  out-of-range indices. Each result contains only sample rate, channel
+  count, frame count, expected WAV and normalized PCM SHA256, and independently
+  specified nonzero channel mask. No reference BPM, labels, music paths or
+  selection hints. Count/index and hashes must be independently frozen.
+
+The native entry is excluded from normal and Legacy builds; the explicit
+MSBuild option rejects simultaneous Legacy and v3 probe properties, and
+requires the generated header. Ordinary project content is otherwise
+unchanged. No separate workflow is authored or run by CHAT.
+The isolated runner must establish a fresh trusted local NTFS directory,
+verify DLL/process identity, set GITHUB_ACTIONS=true, SMART_TEMPO_V3_PROBE=1,
+RUNNER_TEMP, SMART_TEMPO_V3_TOKEN (32 lowercase hex) and
+SMART_TEMPO_V3_INDEX (canonical decimal); no SMART_TEMPO_CI_FIXTURE.
+The request derives smart-tempo-v3-<token>/fixture-NNN.wav. The runner must
+create receipt-NNN.json.ready only after actual host readiness, impose an
+external hard timeout, verify byte/metadata identity and inspect the
+complete receipt-NNN.json. The 90s cooperative deadline does not bound a
+blocked decoder. No result file overwrite; temporary output may remain on
+process kill and must fail qualification. No public raw output/artifacts.
+
+Portable current-turn exact-source tests (GCC C++17 -O2 and Clang C++17
+-O1 ASan/UBSan, warnings as errors): path policy 63/63, request/one-shot
+27/27, generic fixture contract 11/11 per compiler, 101/101 total.
+Previous 238/238 per compiler retained as historical local evidence, not
+rerun. Native lease test source provided, NOT_RUN on Windows. The native
+adapter and project switch have not been compiled with MSVC or the SDK.
+The strict path/NTFS/format restrictions apply only to synthetic CI.
+Actual Windows sharing, hardlink/reparse behavior, SDK reported path,
+decoder's internal file handle, layout, result publication, cancellation
+and no-write behavior must be established by independent native tests.
+No hostile concurrent-process/ACL security proof or musical superiority.
+No generated fixture header is shipped by CHAT, so this is not yet a
+standalone runnable v3 qualification build.
+
+Use this source commit/tree as the candidate for independent review and
+pinning on PR46. The separate v3 native CI remains NOT_RUN until the actual
+workflow/job is registered. Legacy source CI is separate and retains its
+known failure, not a basis for a v3 PASS.
+
+
+## Source development 05 — exact-arithmetic feature extraction optimization
+
+The isolated feature extractor now caches its per-instance FFT bit reversal,
+twiddle recurrence and bin-to-band map. It reuses FFT and magnitude buffers
+across windows/channels. The reference direct FFT remains unchanged and is
+used by the regression. No shared mutable cache or new dependency. No change
+to analysis geometry, arithmetic accumulation order, thresholds, tie breaks,
+candidate/source identities, fusion, warnings, holds or writer paths.
+The extra per-instance scratch/plan memory is O(FFT size), bounded at 8192
+points for the existing supported rates. Whole-process peak RSS and parallel
+resource behavior are not yet qualified. Native MSVC parity remains required.
+
+Current-turn local exact-source verification, GCC C++17 -O2 and Clang C++17
+-O1 ASan/UBSan, -Wall -Wextra -Wpedantic -Werror:
+- test_fft_plan.cpp: 74/74 per compiler. Bitwise complex FFT parity (8 sizes,
+  3 inputs); independent direct-window feature comparison at 7 sample rates
+  (8–192 kHz), 1/2/8 channels, irregular PCM blocks, discontinuity reset,
+  invalid plan size/extent and exhausted feature budget.
+- Existing features 23/23, native_capture 28/28, fusion 21/21 per compiler
+  re-executed, total 146 current-turn assertions per compiler.
+- 99/99 complete portable R8e fixture receipts byte-identical to frozen
+  per-compiler prior output, on EACH compiler (198 actual decodes; checked
+  before/after carrier hash). This includes all original candidates, local
+  boards, Source-IDs, indices, beat segments and replay observations.
+  No native decoder, independent holdout or accuracy improvement claim.
+  Existing local disposable synthetic inputs/receipts were reused; no
+  research fixture files, raw receipts, labels or archives added to Git.
+
+Reproduction of the new regression: compile test_fft_plan.cpp separately
+with the same options as the other portable C++ tests and execute it.
+Local GCC exploratory timing, alternating old/new, one warmup each,
+median of three timed runs per configuration, same PCM and frame count:
+| Rate / channels / seconds | Old ms | New ms |
+|---|---:|---:|
+| 16000 / 1 / 6 | 24.884 | 16.282 |
+| 44100 / 2 / 6 | 158.662 | 98.091 |
+| 48000 / 2 / 6 | 159.028 | 103.770 |
+| 96000 / 2 / 3 | 176.422 | 100.779 |
+| 192000 / 8 / 2 | 910.402 | 550.654 |
+
+This is extraction including plan setup and PCM pushes, not native
+end-to-end performance. Six existing portable guarded-receipt cases timed
+with the same alternating method (whole subprocess including admission,
+decode, analysis, serialization and output capture) showed old/new median
+ratios 1.137–1.892 with byte-identical results. Small local samples, not
+a qualified resource scorecard or speed guarantee.
+
+The previous exact-SHA inherited CI #47567671438 built both architectures
+and loaded both ordinary hosts successfully, then failed at the existing
+Legacy Win32 diagnostic/no-write gate; x64/joined gates skipped, zero
+artifacts. No Legacy source/gate change. The isolated v3 native path is
+NOT_RUN until independent qualification registers and runs its workflow.
+PR46 may pin this commit or the earlier import-04 commit after review;
+do not silently change a pinned comparison baseline. Reuse the same
+inputs and report actual native resource costs and source identity.
+
+
+## Source development 06 — fail-closed native probe startup
+
+The isolated v3 host callback now distinguishes a genuinely missing ready
+marker from denied or invalid attribute lookups. Only ERROR_FILE_NOT_FOUND
+permits waiting; directories, reparse points, device objects, and other
+lookup failures reject the case. Existing final or partial receipt objects
+also reject before fixture admission/decoder work, including while waiting.
+Stale timer callbacks are ignored, and rejected requests stop the timer and
+clear the pending request. The no-replace publication guard remains in place
+to reject a later collision; no stale output is deleted by startup.
+The portable request entry also rejects fixture counts outside 1..1000.
+
+Local exact-source C++17 GCC -O2 and Clang -O1 ASan/UBSan, warnings as errors:
+test_probe_start.cpp 39/39 and original test_shadow_probe_request.cpp 27/27
+per compiler. The new suite exhaustively tests 27 combinations of marker,
+final and partial path status, unknown states and manifest count bounds.
+Five independently compiled GCC mutations (accept stale final, accept stale
+partial, accept invalid marker, start before readiness, accept oversized
+manifest) were all detected. Native Win32/x64 adapter compilation and actual
+filesystem error/marker/timer/no-write behavior remain NOT_RUN here.
+Qualification should exercise denied lookup, missing parent, directory/reparse
+marker, stale final/partial, late output collision and a valid ready transition
+in its disposable runner environment. Path attributes are not proof of
+hostile-process isolation; existing lease, atomic publication, runner ACL and
+external timeout requirements are unchanged.
+
+No change to the BPM algorithm, measured source identity, confidence, writer,
+normal host entry or frozen Legacy diagnostic. Inherited source workflow
+47569578891 at b4972c912cc94b197babfaf2e901b7a4b847d154 built and loaded both
+normal hosts but failed the existing Win32 supplemental-positive diagnostic;
+x64 diagnostic/joined gates skipped, zero uploaded artifacts. This inherited
+workflow does not qualify the v3 probe. The independent v3 native path still
+requires its own registered qualification workflow and actual execution.
+
+
+## Source development 07–08 — coverage integrity and complete track replay
+
+Reject malformed coverage summaries (including a forged denominator yielding
+200 percent), nonfinite quantile input or result, and unknown terminal enum
+values. Complete the existing tracker replay checks for derived coverage,
+all six tempo-statistics fields, all five local evidence fields, alternative
+source identity/order, and the complete relation ledger (identity, ratio,
+exclusive support). This does not change the valid path-selection algorithm,
+thresholds, source ordering, receipt schema, native adapter, or writer.
+Same-implementation replay verifies internal consistency, not independent
+musical truth or authenticity of the input board.
+
+Current-turn C++17 GCC -O2 and Clang -O1 ASan/UBSan, warnings as errors:
+test_contract 31/31, test_contract_integrity 30/30, test_tracking 21/21,
+test_tracking_integrity 42/42, totaling 124 assertions per compiler.
+The unchanged source dependencies and original test sources were verified
+against their original Git blob SHAs. The new tracking test fails on the
+original validator (forged coverage), then passes on the cumulative candidate.
+It includes six actual synthetic PCM extraction/tracking/replay cases and
+separate deliberately constructed board controls for competing 3:2 pulses
+and local alternatives; the latter are not native audio accuracy evidence.
+Six separately compiled mutations of the new replay checks were detected:
+coverage, statistics, alternatives, relation count (bounded traversal),
+relation fields, and local scores. The earlier block-07 local parity harness
+was rerun: 1000 tempo-statistic and 5000 quantile cases bitwise identical on
+each compiler, compared with the original implementation. That local
+harness is not a new checked-in independent corpus. The complete portable
+eight-view receipt corpus was not rerun in this block.
+
+Reproduce the four checked-in suites by compiling each separately with
+C++17 and -Wall -Wextra -Wpedantic -Werror. No calibrated confidence or
+analytical superiority claim. Native qualification belongs to PR46.
+
+Inherited CI #47570917915 on 53fc2d0f22c149df8cf2f60cdedd26a4005884af:
+both native SDK builds, normal host loads and diagnostic dispatcher builds
+PASS. Existing Legacy Win32 supplemental-positive diagnostic FAIL at
+tests/diagnostic_live_host_smoke.ps1:547; x64 diagnostic and joined gates
+skipped, zero uploaded artifacts. This is the known frozen Legacy failure,
+not a v3 result. No changes to its source, tests or gates. New v3 native
+qualification remains NOT_RUN until separately registered and executed.
+
+
+## Source development 09 — phase-supported beat-segment continuity
+
+The primary research tracker previously joined adjacent locally selected
+pulses whenever a boundary interval was plausible and the BPMs were close.
+Equal tempo does not establish a shared phase. Require actual overlap,
+adjacent ownership, at least two observed matches per side, one-to-one
+matching within min(25 ms, 10 percent of the faster period), and support
+of at least 70 percent of the larger overlap board. Reuse the existing
+exploratory phase-path tempo similarity (.04 log ratio) and phase operating
+point. Split at unproven continuity, tempo transitions or gaps; do not
+interpolate a missing beat or replace an observed candidate.
+
+This is an isolated research algorithm change, not just validation. The DP
+candidate path and its scoring, exact local sources and measured BPMs are
+unchanged. Segment membership and interval statistics may change; downstream
+coverage-related research status and fusion may consequently change.
+The separate experimental phase-path implementation is unchanged; shared
+implementation consolidation and broader comparative evaluation remain open.
+No production writer, metadata prior, Legacy code or gate is changed.
+
+Exact local source, C++17 GCC -O2 and Clang -O1 ASan/UBSan, warnings as errors:
+test_track_phase_continuity 71/71; previous contract 31/31, contract_integrity
+30/30, tracking 21/21, tracking_integrity 42/42; 195 assertions per compiler.
+The pre-fix tracker failed four of nine constructed segment-control cases:
+26 ms and 100 ms phase displacement at equal BPM, touching supports without
+overlap and an overlap containing only one observed beat. The boundary
+control used 120 BPM with the 25 ms tolerance inclusive. Six independently
+compiled GCC mutations were detected: missing bridge guard, expanded
+tolerance, one-event admission, smaller denominator, weaker shared fraction
+and ignored ownership gap.
+
+Ten actual synthetic PCM inputs (8/16 kHz, five phase shifts, 24 seconds)
+were analyzed using the original extractor, periodicity and tracking
+pipeline on each compiler. Stable versus partial status, observed segment
+provenance and local window count passed. A separate local comparison of
+the original and new trackers returned identical source IDs, BPMs, matched
+frames, segment frames, status, coverage and hexfloat tempo statistics for
+all ten inputs per compiler. These are development controls, not evidence
+of improved musical accuracy or a held-out independent corpus. The old
+tracker already handles the larger phase shifts in those PCM controls.
+Full eight-view receipt parity, Win32/x64 SDK analysis, native resources
+and independent superiority comparison remain NOT_RUN for this change.
+
+Inherited CI #47572203178 at 4f8fef942b476badea8d40b05b22d23698e207e4:
+both normal native builds and host loads PASS; known Legacy supplemental
+selection diagnostic fails at tests/diagnostic_live_host_smoke.ps1:547,
+zero uploaded artifacts. This is separate from the isolated v3 algorithm
+and must not be interpreted as a native v3 test or be downgraded.

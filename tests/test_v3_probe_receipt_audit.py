@@ -1,0 +1,129 @@
+"""Structural positive/negative tests for the native v3 probe receipt audit."""
+from __future__ import annotations
+
+import copy
+import hashlib
+import importlib.util
+import unittest
+
+ROOT = __import__("pathlib").Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("v3_probe_audit", ROOT / "tools/audit_smart_tempo_v3_probe_receipts.py")
+audit_module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(audit_module)
+
+
+def make_fixture(index=0):
+    pcm_hash = hashlib.sha256(f"pcm-{index}".encode()).hexdigest()
+    wav_hash = hashlib.sha256(f"wav-{index}".encode()).hexdigest()
+    case_id = f"v3f_{index + 1:04d}"
+    source = [100 + index, 1]
+    boards = [[{"index": 0, "id": [100 + index, view + 1], "bpm": 120.0,
+                "matched": [0, 8000, 16000]}] for view in range(8)]
+    board = boards[0]
+    window = {"support": [0, 384000], "owned": [0, 384000], "selected_index": 0,
+              "selected_source": source, "board": board}
+    views = [{"view": i, "selected_index": 0, "board": boards[i]} for i in range(8)]
+    evidence = {"schema": "rhythm-decision-evidence-v1",
+                "views": [{"view": i, "status": "stable_research", "events": [],
+                           "windows": [{"support": [0, 384000], "owned": [0, 384000],
+                                        "selected_index": 0, "events": [], "board": boards[i]}]}
+                          for i in range(8)]}
+    receipt = {"schema": "rhythm-capture-receipt-v1", "pcm_sha256": pcm_hash,
+               "frames": 384000, "rate": 16000, "channels": 1, "channel_mask": 1,
+               "data_blocks": 1, "eof": True, "complete": True, "terminal_view": 0,
+               "terminal_index": 0, "terminal_source": source, "terminal_bpm": 120.0,
+               "status": "stable_research", "views": views, "coverage": 1.0,
+               "windows": [window], "segments": [[0, 8000, 16000]]}
+    result = {"rate": 16000, "decoded": 384000, "complete": True, "status": "stable_research",
+              "source": source, "bpm": 120.0, "reason": "measured", "warnings": [], "sources": [],
+              "write_enabled": False, "confidence": None, "pcm_sha256": pcm_hash,
+              "data_blocks": 1, "eof_observed": True, "receipt": receipt,
+              "decision_evidence": evidence,
+              "sources": [{"id": boards[v][0]["id"], "bpm": 120.0, "view": v,
+                           "matched": [0, 8000, 16000]} for v in range(8)]}
+    case = {"index": index, "case_id": case_id, "wav_sha256": wav_hash,
+            "pcm_sha256": pcm_hash,
+            "runtime": {"cpu_ms": 4.0, "wall_ms": 7.0, "rss_bytes": 1024, "decode_frames": 384000},
+            "result": result}
+    return case, {"index": index, "case_id": case_id,
+                  "cohort": "development" if index < 6 else "prospective",
+                  "file": f"fixture_{index:03d}.wav", "wav_sha256": wav_hash, "pcm_sha256": pcm_hash}
+
+
+def manifest_and_run():
+    cases, rows = zip(*(make_fixture(i) for i in range(12)))
+    manifest = {"schema": "smart_tempo_v3_native_inputs_v1", "seed": 1,
+                "sample_rate": 16000, "channels": 1, "bits_per_sample": 16,
+                "frames": 384000, "fixture_count": 12, "fixtures": list(rows)}
+    run = {"schema": "smart_tempo_v3_probe_run_v1", "run_id": "win32-v3-fixtures",
+           "engine_sha": audit_module.PINNED_ENGINE_SHA, "architecture": "x86",
+           "variant": "v3", "fixtures": list(cases)}
+    return manifest, run
+
+
+class ProbeReceiptAuditTests(unittest.TestCase):
+    def test_complete_native_receipt_with_object_provenance_passes(self):
+        manifest, run = manifest_and_run()
+        report = audit_module.audit(manifest, run)
+        self.assertEqual(report["fixture_count"], 12)
+        self.assertEqual(report["cases"][0]["terminal_source"], [100, 1])
+        self.assertEqual(report["cases"][0]["beat_count"], 3)
+
+    def test_same_bpm_with_swapped_terminal_index_fails(self):
+        manifest, run = manifest_and_run()
+        result = run["fixtures"][0]["result"]
+        source_b = [100, 2]
+        result["receipt"]["views"][0]["board"].append(
+            {"index": 1, "id": source_b, "bpm": 120.0, "matched": [0, 8000, 16000]})
+        result["receipt"]["terminal_index"] = 1
+        result["receipt"]["views"][0]["selected_index"] = 1
+        result["sources"].append({"id": source_b, "bpm": 120.0, "view": 0,
+                                  "matched": [0, 8000, 16000]})
+        with self.assertRaisesRegex(audit_module.ReceiptError, "terminal object mismatch"):
+            audit_module.audit(manifest, run)
+
+    def test_missing_terminal_provenance_fails(self):
+        manifest, run = manifest_and_run()
+        run["fixtures"][0]["result"]["receipt"]["terminal_source"] = None
+        with self.assertRaisesRegex(audit_module.ReceiptError, "terminal selected source identity"):
+            audit_module.audit(manifest, run)
+
+    def test_changed_pcm_hash_or_incomplete_views_fails(self):
+        manifest, run = manifest_and_run()
+        run["fixtures"][0]["result"]["receipt"]["pcm_sha256"] = "0" * 64
+        with self.assertRaisesRegex(audit_module.ReceiptError, "nested capture receipt"):
+            audit_module.audit(manifest, run)
+        manifest, run = manifest_and_run()
+        run["fixtures"][0]["result"]["receipt"]["views"].pop()
+        with self.assertRaisesRegex(audit_module.ReceiptError, "eight ordered"):
+            audit_module.audit(manifest, run)
+
+    def test_nonempty_write_and_metadata_leak_fails(self):
+        manifest, run = manifest_and_run()
+        run["fixtures"][0]["result"]["write_enabled"] = True
+        with self.assertRaisesRegex(audit_module.ReceiptError, "no-write invariant"):
+            audit_module.audit(manifest, run)
+        manifest, run = manifest_and_run()
+        run["fixtures"][0]["result"]["filename"] = "private.wav"
+        with self.assertRaisesRegex(audit_module.ReceiptError, "private/selection metadata"):
+            audit_module.audit(manifest, run)
+
+    def test_unwitnessed_segment_beat_fails(self):
+        manifest, run = manifest_and_run()
+        run["fixtures"][0]["result"]["receipt"]["segments"] = [[4000, 8000, 16000]]
+        with self.assertRaisesRegex(audit_module.ReceiptError, "lacks selected local-source support"):
+            audit_module.audit(manifest, run)
+
+    def test_run_pin_and_architecture_are_required(self):
+        manifest, run = manifest_and_run()
+        run["engine_sha"] = "f" * 40
+        with self.assertRaisesRegex(audit_module.ReceiptError, "engine SHA"):
+            audit_module.audit(manifest, run)
+        manifest, run = manifest_and_run()
+        run["architecture"] = "arm64"
+        with self.assertRaisesRegex(audit_module.ReceiptError, "architecture"):
+            audit_module.audit(manifest, run)
+
+
+if __name__ == "__main__":
+    unittest.main()

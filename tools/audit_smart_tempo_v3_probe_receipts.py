@@ -1,0 +1,337 @@
+#!/usr/bin/env python3
+"""Validate isolated native v3 host receipts against frozen synthetic inputs.
+
+This structural audit consumes no reference labels and never selects a tempo.
+It is not a Legacy comparison, accuracy score, or native-host execution claim.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from pathlib import Path
+
+PINNED_ENGINE_SHA = "c6327542a48c5cf36c5572442d2931a985326326"
+ARCHITECTURES = {"x86", "x64"}
+
+
+class ReceiptError(ValueError):
+    pass
+
+
+def _number(value, label, *, integer=False):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ReceiptError(f"{label}: finite numeric value required")
+    if value < 0 or (integer and not isinstance(value, int)):
+        raise ReceiptError(f"{label}: nonnegative {'integer' if integer else 'number'} required")
+    return value
+
+
+def _identity(value, label):
+    if (not isinstance(value, list) or len(value) != 2 or
+            any(isinstance(v, bool) or not isinstance(v, int) or v <= 0 for v in value)):
+        raise ReceiptError(f"{label}: stable two-part source identity required")
+    return tuple(value)
+
+
+def _privacy_walk(value, where="receipt"):
+    forbidden = {"path", "filename", "title", "artist", "album", "genre", "url"}
+    if isinstance(value, dict):
+        bad = forbidden.intersection(k.lower() for k in value if isinstance(k, str))
+        if bad:
+            raise ReceiptError(f"{where}: private/selection metadata field present")
+        for key, child in value.items():
+            _privacy_walk(child, f"{where}.{key}")
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            _privacy_walk(child, f"{where}[{index}]")
+
+
+def _validate_board(board, label):
+    if not isinstance(board, list):
+        raise ReceiptError(f"{label}: candidate board required")
+    identities = set()
+    for index, candidate in enumerate(board):
+        if not isinstance(candidate, dict) or candidate.get("index") != index:
+            raise ReceiptError(f"{label}: candidate indices must be complete and ordered")
+        identity = _identity(candidate.get("id"), f"{label}[{index}].id")
+        if identity in identities:
+            raise ReceiptError(f"{label}: duplicate candidate source identity")
+        identities.add(identity)
+        _number(candidate.get("bpm"), f"{label}[{index}].bpm")
+        matched = candidate.get("matched")
+        if not isinstance(matched, list) or any(
+                isinstance(frame, bool) or not isinstance(frame, int) or frame < 0 for frame in matched):
+            raise ReceiptError(f"{label}[{index}].matched: observed frame list required")
+        if matched != sorted(set(matched)):
+            raise ReceiptError(f"{label}[{index}].matched: frames must be unique and ordered")
+    return board
+
+
+def _validate_events(events, label, frame_count):
+    if not isinstance(events, list):
+        raise ReceiptError(f"{label}: event list required")
+    for event in events:
+        if (not isinstance(event, list) or len(event) != 2 or
+                isinstance(event[0], bool) or not isinstance(event[0], int) or
+                not 0 <= event[0] < frame_count):
+            raise ReceiptError(f"{label}: invalid observed event frame")
+        _number(event[1], f"{label}.strength")
+
+
+def validate_case(case, input_row, manifest, label):
+    required = {"index", "case_id", "wav_sha256", "pcm_sha256", "runtime", "result"}
+    if not isinstance(case, dict) or set(case) != required:
+        raise ReceiptError(f"{label}: exact case envelope required")
+    if (case["index"], case["case_id"], case["wav_sha256"], case["pcm_sha256"]) != (
+            input_row["index"], input_row["case_id"], input_row["wav_sha256"], input_row["pcm_sha256"]):
+        raise ReceiptError(f"{label}: fixture identity or hash mismatch")
+    runtime = case["runtime"]
+    if not isinstance(runtime, dict) or set(runtime) != {"cpu_ms", "wall_ms", "rss_bytes", "decode_frames"}:
+        raise ReceiptError(f"{label}: complete runtime record required")
+    for key in ("cpu_ms", "wall_ms", "rss_bytes", "decode_frames"):
+        _number(runtime[key], f"{label}.runtime.{key}", integer=key in {"rss_bytes", "decode_frames"})
+    if runtime["decode_frames"] != manifest["frames"]:
+        raise ReceiptError(f"{label}: runtime decoded frame count differs from frozen input")
+
+    result = case["result"]
+    if not isinstance(result, dict):
+        raise ReceiptError(f"{label}: host result object required")
+    _privacy_walk(result, label)
+    for key in ("rate", "decoded", "complete", "status", "source", "bpm", "write_enabled",
+                "confidence", "pcm_sha256", "data_blocks", "eof_observed", "receipt", "decision_evidence"):
+        if key not in result:
+            raise ReceiptError(f"{label}: missing host result field {key}")
+    if not isinstance(result.get("reason"), str) or not result["reason"] or not isinstance(result.get("warnings"), list):
+        raise ReceiptError(f"{label}: terminal reason and diagnostic warnings required")
+    confidence = result.get("confidence")
+    if confidence is not None and not 0 <= _number(confidence, f"{label}.confidence") <= 1:
+        raise ReceiptError(f"{label}: confidence outside reported range")
+    if (result["rate"], result["decoded"], result["complete"], result["eof_observed"],
+            result["pcm_sha256"], result["write_enabled"]) != (
+            manifest["sample_rate"], manifest["frames"], True, True, input_row["pcm_sha256"], False):
+        raise ReceiptError(f"{label}: host decode, PCM digest, or no-write invariant failed")
+    if _number(result["data_blocks"], f"{label}.data_blocks", integer=True) < 1:
+        raise ReceiptError(f"{label}: decoded data block evidence required")
+    if result["status"] not in {"stable_research", "variable_research", "ambiguous", "partial", "insufficient"}:
+        raise ReceiptError(f"{label}: unknown terminal status")
+
+    raw = result["receipt"]
+    if not isinstance(raw, dict) or raw.get("schema") != "rhythm-capture-receipt-v1":
+        raise ReceiptError(f"{label}: native capture receipt schema required")
+    if (raw.get("pcm_sha256"), raw.get("frames"), raw.get("rate"), raw.get("channels"), raw.get("eof"), raw.get("complete")) != (
+            input_row["pcm_sha256"], manifest["frames"], manifest["sample_rate"], manifest["channels"], True, True):
+        raise ReceiptError(f"{label}: nested capture receipt does not match exact decoded PCM")
+    if raw.get("status") != result["status"]:
+        raise ReceiptError(f"{label}: outer and nested terminal statuses differ")
+    channel_mask = _number(raw.get("channel_mask"), f"{label}.channel_mask", integer=True)
+    if channel_mask == 0:
+        raise ReceiptError(f"{label}: channel mask missing")
+    _number(raw.get("data_blocks"), f"{label}.receipt.data_blocks", integer=True)
+
+    views = raw.get("views")
+    if not isinstance(views, list) or len(views) != 8 or [v.get("view") for v in views] != list(range(8)):
+        raise ReceiptError(f"{label}: all eight ordered analysis views required")
+    terminal_view = raw.get("terminal_view")
+    if isinstance(terminal_view, bool) or not isinstance(terminal_view, int) or not 0 <= terminal_view < len(views):
+        raise ReceiptError(f"{label}: terminal view index invalid")
+    terminal = views[terminal_view]
+    for view in views:
+        _validate_board(view.get("board"), f"{label}.view[{view['view']}].board")
+    source_rows = result.get("sources")
+    if not isinstance(source_rows, list):
+        raise ReceiptError(f"{label}: complete candidate source ledger required")
+    expected_sources = {}
+    for view in views:
+        for candidate in view["board"]:
+            expected_sources[(view["view"], tuple(candidate["id"]))] = (candidate["bpm"], candidate["matched"])
+    actual_sources = {}
+    for source in source_rows:
+        if not isinstance(source, dict):
+            raise ReceiptError(f"{label}: malformed candidate source ledger row")
+        view_index = source.get("view")
+        if isinstance(view_index, bool) or not isinstance(view_index, int) or not 0 <= view_index < len(views):
+            raise ReceiptError(f"{label}: source ledger view index invalid")
+        identity = _identity(source.get("id"), f"{label}.sources.id")
+        bpm = _number(source.get("bpm"), f"{label}.sources.bpm")
+        matched = source.get("matched")
+        if not isinstance(matched, list) or any(isinstance(v, bool) or not isinstance(v, int) or v < 0 for v in matched):
+            raise ReceiptError(f"{label}: malformed candidate matched-frame ledger")
+        key = (view_index, identity)
+        if key in actual_sources:
+            raise ReceiptError(f"{label}: duplicate candidate source ledger row")
+        actual_sources[key] = (bpm, matched)
+    if actual_sources != expected_sources:
+        raise ReceiptError(f"{label}: candidate IDs/BPM/observed frames do not reconcile to indexed boards")
+
+    selected = result["source"]
+    terminal_source = raw.get("terminal_source")
+    terminal_index = raw.get("terminal_index")
+    if selected is None:
+        if result["bpm"] is not None or terminal_source is not None or terminal_index is not None or terminal.get("selected_index") is not None:
+            raise ReceiptError(f"{label}: held decision contains a terminal source or BPM")
+    else:
+        selected_id = _identity(selected, f"{label}.source")
+        if terminal_source != list(selected_id):
+            raise ReceiptError(f"{label}: terminal selected source identity differs from host decision")
+        bpm = _number(result["bpm"], f"{label}.bpm")
+        index = terminal_index
+        if isinstance(index, bool) or not isinstance(index, int) or index < 0:
+            raise ReceiptError(f"{label}: terminal source index required")
+        if terminal.get("selected_index") != index:
+            raise ReceiptError(f"{label}: terminal source index differs from selected board index")
+        board = terminal["board"]
+        if index >= len(board):
+            raise ReceiptError(f"{label}: terminal source index outside board")
+        candidate = board[index]
+        if _identity(candidate["id"], f"{label}.terminal_candidate.id") != selected_id or candidate["bpm"] != bpm:
+            raise ReceiptError(f"{label}: same-BPM source substitution or terminal object mismatch")
+
+    windows = raw.get("windows")
+    if not isinstance(windows, list):
+        raise ReceiptError(f"{label}: terminal view window provenance required")
+    for wi, window in enumerate(windows):
+        support, owned = window.get("support"), window.get("owned")
+        for span, span_label in ((support, "support"), (owned, "owned")):
+            if (not isinstance(span, list) or len(span) != 2 or
+                    any(isinstance(x, bool) or not isinstance(x, int) for x in span) or
+                    span[0] < 0 or span[1] <= span[0] or span[1] > manifest["frames"]):
+                raise ReceiptError(f"{label}.windows[{wi}].{span_label}: invalid frame span")
+        board = _validate_board(window.get("board"), f"{label}.windows[{wi}].board")
+        index = window.get("selected_index")
+        if index is None:
+            if window.get("selected_source") is not None:
+                raise ReceiptError(f"{label}.windows[{wi}]: missing selected index but source present")
+        else:
+            if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(board):
+                raise ReceiptError(f"{label}.windows[{wi}]: selected index outside local board")
+            if _identity(window.get("selected_source"), f"{label}.windows[{wi}].selected_source") != _identity(board[index]["id"], f"{label}.windows[{wi}].board_source"):
+                raise ReceiptError(f"{label}.windows[{wi}]: selected source/index object mismatch")
+
+    segments = raw.get("segments")
+    if not isinstance(segments, list):
+        raise ReceiptError(f"{label}: observed beat segments required")
+    seen = set()
+    for si, segment in enumerate(segments):
+        if not isinstance(segment, list) or len(segment) < 2:
+            raise ReceiptError(f"{label}.segments[{si}]: segment needs observed beats")
+        if any(isinstance(x, bool) or not isinstance(x, int) or not 0 <= x < manifest["frames"] for x in segment):
+            raise ReceiptError(f"{label}.segments[{si}]: beat frame outside decoded audio")
+        if segment != sorted(set(segment)) or seen.intersection(segment):
+            raise ReceiptError(f"{label}.segments[{si}]: duplicate or unordered observed beat")
+        seen.update(segment)
+        for beat in segment:
+            supported = False
+            for wi, window in enumerate(windows):
+                index = window["selected_index"]
+                if index is None:
+                    continue
+                candidate = window["board"][index]
+                if window["owned"][0] <= beat < window["owned"][1] and beat in candidate["matched"]:
+                    supported = True
+                    break
+            if not supported:
+                raise ReceiptError(f"{label}: segment beat lacks selected local-source support")
+
+    evidence = result["decision_evidence"]
+    if not isinstance(evidence, dict) or evidence.get("schema") != "rhythm-decision-evidence-v1":
+        raise ReceiptError(f"{label}: separate decision-event evidence required")
+    evidence_views = evidence.get("views")
+    if not isinstance(evidence_views, list) or len(evidence_views) != 8 or [v.get("view") for v in evidence_views] != list(range(8)):
+        raise ReceiptError(f"{label}: complete ordered eight-view decision evidence required")
+    for evidence_view in evidence_views:
+        _validate_events(evidence_view.get("events"), f"{label}.decision_evidence.events", manifest["frames"])
+        evidence_windows = evidence_view.get("windows")
+        if not isinstance(evidence_windows, list):
+            raise ReceiptError(f"{label}: decision-evidence window ledger required")
+        for wi, evidence_window in enumerate(evidence_windows):
+            _validate_events(evidence_window.get("events"), f"{label}.decision_evidence.windows[{wi}].events", manifest["frames"])
+            _validate_board(evidence_window.get("board"), f"{label}.decision_evidence.windows[{wi}].board")
+    terminal_evidence = evidence_views[terminal_view].get("windows", [])
+    if len(terminal_evidence) != len(windows):
+        raise ReceiptError(f"{label}: terminal local-evidence window count differs")
+    for wi, (window, ev_window) in enumerate(zip(windows, terminal_evidence)):
+        for key in ("support", "owned", "selected_index"):
+            if window.get(key) != ev_window.get(key):
+                raise ReceiptError(f"{label}: terminal local-evidence {key} mismatch at window {wi}")
+        left = [(x["id"], x["bpm"], x["matched"]) for x in window["board"]]
+        right = [(x["id"], x["bpm"], x["matched"]) for x in ev_window["board"]]
+        if left != right:
+            raise ReceiptError(f"{label}: terminal local-evidence candidate board mismatch at window {wi}")
+    return {"case_id": input_row["case_id"], "selected": selected is not None,
+            "terminal_view": terminal_view, "terminal_index": terminal_index,
+            "terminal_source": selected, "segment_count": len(segments),
+            "beat_count": sum(map(len, segments)), "decoded_frames": manifest["frames"]}
+
+
+def audit(manifest, run):
+    if not isinstance(manifest, dict) or manifest.get("schema") != "smart_tempo_v3_native_inputs_v1":
+        raise ReceiptError("invalid frozen input manifest")
+    if (manifest.get("sample_rate"), manifest.get("channels"), manifest.get("bits_per_sample"), manifest.get("frames")) != (16000, 1, 16, 384000):
+        raise ReceiptError("input manifest PCM format differs from frozen protocol")
+    fixtures = manifest.get("fixtures")
+    if not isinstance(fixtures, list) or len(fixtures) != 12 or manifest.get("fixture_count") != 12:
+        raise ReceiptError("input fixture inventory incomplete")
+    if set(manifest) != {"schema", "seed", "sample_rate", "channels", "bits_per_sample", "frames", "fixture_count", "fixtures"}:
+        raise ReceiptError("input manifest contains non-input or oracle fields")
+    expected_cases = {f"v3f_{i:04d}" for i in range(1, 13)}
+    if {row.get("case_id") for row in fixtures} != expected_cases:
+        raise ReceiptError("input case identities differ from frozen fixture cohort")
+    for index, row in enumerate(fixtures):
+        if (set(row) != {"index", "case_id", "cohort", "file", "wav_sha256", "pcm_sha256"} or
+                row.get("index") != index or
+                row.get("cohort") != ("development" if index < 6 else "prospective") or
+                not isinstance(row.get("wav_sha256"), str) or len(row["wav_sha256"]) != 64 or
+                not isinstance(row.get("pcm_sha256"), str) or len(row["pcm_sha256"]) != 64):
+            raise ReceiptError("input fixture metadata/hash malformed")
+    if not isinstance(run, dict) or run.get("schema") != "smart_tempo_v3_probe_run_v1" or set(run) != {
+            "schema", "run_id", "engine_sha", "architecture", "variant", "fixtures"}:
+        raise ReceiptError("invalid native probe run schema")
+    if run.get("engine_sha") != PINNED_ENGINE_SHA:
+        raise ReceiptError("probe run engine SHA differs from reviewed pin")
+    if run.get("architecture") not in ARCHITECTURES or run.get("variant") != "v3":
+        raise ReceiptError("probe run must identify native architecture and v3 variant")
+    run_id = run.get("run_id")
+    if not isinstance(run_id, str) or not run_id or len(run_id) > 96:
+        raise ReceiptError("stable native run id required")
+    rows = run.get("fixtures")
+    if not isinstance(rows, list) or len(rows) != len(fixtures):
+        raise ReceiptError("native probe run must contain every frozen fixture")
+    by_index = {row.get("index"): row for row in fixtures}
+    if len(by_index) != len(fixtures):
+        raise ReceiptError("duplicate fixture index")
+    out = []
+    seen = set()
+    for case in rows:
+        if not isinstance(case, dict) or case.get("index") not in by_index or case["index"] in seen:
+            raise ReceiptError("unknown or duplicate native fixture index")
+        seen.add(case["index"])
+        inp = by_index[case["index"]]
+        out.append(validate_case(case, inp, manifest, f"fixture[{case['index']}]") )
+    if seen != set(by_index):
+        raise ReceiptError("native probe run does not cover every frozen fixture")
+    return {"schema": "smart_tempo_v3_probe_audit_v1", "run_id": run_id,
+            "engine_sha": PINNED_ENGINE_SHA, "architecture": run["architecture"],
+            "variant": "v3", "fixture_count": len(out), "cases": out}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--manifest", required=True, type=Path)
+    parser.add_argument("--run", required=True, type=Path)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    try:
+        manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+        run = json.loads(args.run.read_text(encoding="utf-8"))
+        report = audit(manifest, run)
+    except (OSError, json.JSONDecodeError, ReceiptError) as exc:
+        raise SystemExit(f"v3 native receipt rejected: {exc}") from exc
+    encoded = json.dumps(report, sort_keys=True, indent=2) + "\n"
+    if args.output:
+        args.output.write_text(encoded, encoding="utf-8")
+    print(encoded, end="")
+
+
+if __name__ == "__main__":
+    main()
