@@ -793,3 +793,13 @@ integration closure and envelope/warning consolidation. D 120/120 checks
 per compiler across three focused suites; twelve complete PCM receipts
 byte-identical to prior evidence. Full 30-suite portable gate and native
 qualification NOT_RUN. No selector or threshold change.
+
+
+## Full engine review — tranche E
+
+Canonical global/local candidate admission now checks all original boards before
+tracking, window generation and relations, including unselected/empty boards.
+See [FULL_ENGINE_REVIEW.md](FULL_ENGINE_REVIEW.md). New 51/51 plus unchanged
+134/134 focused tests per compiler, 28 baseline failures corrected, six
+compiled mutations detected, 16 valid comparison outputs byte-identical.
+Current full 31-suite gate and integrated native receipt NOT_RUN.

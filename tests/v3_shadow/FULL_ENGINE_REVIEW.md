@@ -1,6 +1,6 @@
 # Smart Tempo 3.0 — full engine review and consolidation
 
-Status: **OPEN — tranches A/B consolidated; C capture integration and D focused tests PASS, full current portable gate NOT_RUN, full review not accepted.**
+Status: **OPEN — tranches A/B consolidated; C capture integration and D/E focused tests PASS, full current portable gate NOT_RUN, full review not accepted.**
 Review baseline: engine commit `6410ebd21ff2aa67043fa00606da058f5afe12d6`, tree
 `e70aec077b208aa903447340d38677c735a1ab27` (source development 14).
 Only the isolated v3 engine and its portable development tests are in
@@ -348,3 +348,82 @@ Next: restore complete portable test manifest and run all 30 suites
 on exact D source, then consolidate remaining canonical board checks
 and optional acoustic evidence ownership/completeness. Keep functional
 expansion paused until review findings are dispositioned.
+
+
+## Tranche E — canonical candidate board admission
+
+Baseline: `c73643db1c67c542bc5f6191539d4f9ee6069940`. No changes to candidate construction, decision
+thresholds, diagnostic schemas or terminal policy.
+
+C12: Introduce one structural ResearchResult admission contract
+(rhythm_board.hpp) for all supplied global and local observations, events
+and pulses, not just the selected candidates. Validate matching event-board
+cardinality, nonzero unique serials within a shared analysis identity,
+chronological disjoint observation extents, exact parent IDs, half-open
+support, strict event and matched-frame order, finite nonnegative event
+strength/flux and finite accumulated weight, positive finite tempo and
+derived period, finite unit-range candidate support measures and actual
+matched-event membership. Parent lookup is indexed; match membership
+uses a chronological cursor. Sparse local subsets retain their original
+decoded extent but must have events and matches inside their actual
+support. This is structural consistency, not independent authentication
+of acoustic values.
+
+Use the same validator in both original window schedules, the public
+relation/diagnostic entry points and primary tracking. Validate all local
+windows, including those outside the selected observation, before early
+Hold/insufficient returns: reject orphan parents, reused local analysis
+IDs across observations, mismatched original extents, support outside the
+parent, unordered start/midpoint, and more than the existing 4096-window
+budget. Do not require the full capture's exact tail-anchored schedule
+for this general research API. Preserve the existing scoring and selected
+path; the internal relation calculation reuses admission already done
+by track. Direct measure retains its own defensive input contract. No
+change to native capture envelope or its separate event checks here;
+unifying those and measuring additional validation/replay overhead remain
+open.
+
+New test_board_integrity: 51/51 under GCC C++17 -O2 and Clang C++17 -O1
+ASan/UBSan, nonrecovering sanitizers and strict warnings. Exact baseline
+with the same test: 23 PASS / 28 FAIL under GCC, reproducing the missing
+rejections. All 28 now pass. Six deliberately compiled GCC mutants were
+behaviorally detected: bypass flux validation, match membership, pulse
+support ranges, local analysis identity uniqueness, foreign local parent
+rejection and both window schedules' board admission.
+
+Unchanged test_tracking 21/21, test_tracking_integrity 42/42 and
+test_track_phase_continuity 71/71 on both compilers. Total 185/185 checks
+per compiler (4 focused suites). Ten original source/test blob IDs of
+the exact D closure were independently checked. Actual PCM controls:
+six disjoint-run cases at 8/16 kHz, 90/120/150 BPM, plus two 24-second
+180/120 dual-pulse signals at both rates. Fourteen tracking outputs
+(two constructed, twelve actual observed-run paths), and two actual
+ordered relation ledgers (all fields, time bins and source witnesses)
+were byte-identical across baseline GCC, candidate GCC and candidate
+Clang ASan/UBSan, SHA-256
+873d01a4bc43622cfd9cf9447e9a2f109755337173e1a7ff1040f1d16e37ded0.
+This is not full receipt parity, independent music accuracy, or native
+qualification.
+
+The current session's local checkout was unavailable; direct Git still
+fails DNS. Exact relevant sources restored from connector and verified,
+not replaced with mock headers. Runner manifest now lists 31 portable
+suites. Current complete 31/31 gate NOT_RUN; only the four focused suites
+above were executed. The full host receipt/capture translation unit,
+other existing portable suites, native compilation, memory/time overhead
+and cancellation inside board scans are NOT_RUN in this tranche.
+Do not infer current full-suite PASS from B. Need full integrated
+regression before final review acceptance.
+
+Inherited CI #47700011761 on the D SHA: ordinary Win32/x64 SDK builds
+and host loads PASS, existing frozen Legacy Win32 supplemental diagnostic
+FAIL at diagnostic_live_host_smoke.ps1:547, zero artifacts. PR46 at
+1603b89d0da2a256f1b81d47c38da63de6fee847 contains the separate staged
+native workflow; actual controller required_jobs still empty, NOT_RUN.
+Portfolio registration and AGENT execution remain separate; no writes to
+PR46, controller, task or Legacy.
+
+Next: restore full portable closure and execute all 31 suites; close
+remaining evidence ownership/completeness (raw acoustic summaries),
+repeat/replay and resource/cancellation findings. Functional expansion
+remains paused. Full review remains OPEN.

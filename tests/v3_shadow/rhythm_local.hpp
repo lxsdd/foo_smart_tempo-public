@@ -1,5 +1,5 @@
 #pragma once
-#include "rhythm_periodicity.hpp"
+#include "rhythm_board.hpp"
 namespace smart_tempo::rhythm_r1 {
 // Local observations refer back to the original decoded run. Windows overlap
 // for temporal context; their scores are NOT independent or additive evidence.
@@ -11,7 +11,7 @@ struct LocalSlice {
 // Both window schedules must validate before binary-searching feature centers.
 // A single analyze() board has one analysis identity and distinct parents.
 inline void validate_local_parents(const Features& f,const ResearchResult& g){
- validate_features(f,true);
+ validate_features(f,true);validate_research_board(g,f.rate);
  if(g.observations.size()!=f.runs.size()||g.onsets.size()!=f.runs.size())throw std::invalid_argument("local parent count");
  std::unordered_set<std::uint64_t> ids;
  for(std::size_t i=0;i<f.runs.size();++i){const auto& r=f.runs[i];const auto& o=g.observations[i];

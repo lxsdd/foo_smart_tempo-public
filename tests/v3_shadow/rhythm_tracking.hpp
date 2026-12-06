@@ -27,7 +27,8 @@ inline bool near(double a,double b,double tol){return std::abs(std::log(a/b))<=t
 // Retain the original decision predicate and optionally expose its covering
 // source and local evidence. No change to decision thresholds or Hold.
 struct RelationEvidence {Relation pair;std::optional<Identity> covering_source;double covering_fraction;std::vector<RelationWindow> windows;};
-inline std::vector<Relation> analyze_relations(const ResearchResult& r,std::size_t i,unsigned rate,std::vector<RelationEvidence>* ledger){
+namespace detail {
+inline std::vector<Relation> analyze_valid_relations(const ResearchResult& r,std::size_t i,unsigned rate,std::vector<RelationEvidence>* ledger){
  std::vector<Relation> out;auto span=r.observations.at(i).decoded;auto& ev=r.onsets.at(i);std::vector<const Pulse*> eligible;
  for(auto& p:r.pulses)if(p.observation==r.observations[i].id){auto e=measure(p,ev,span,rate);if(e.occupancy>=.75&&e.phase_coherence>=.8&&e.event_fraction>=.20)eligible.push_back(&p);}
  for(auto a:eligible)for(auto b:eligible){if(a->bpm<=b->bpm)continue;double ratio=a->bpm/b->bpm;unsigned num=0,den=0;double err=.015;
@@ -43,12 +44,12 @@ inline std::vector<Relation> analyze_relations(const ResearchResult& r,std::size
  if(ledger)ledger->push_back({q,covering?std::optional<Identity>{covering->id}:std::nullopt,covering_fraction,relation_windows(*a,*b,span,rate)});}}
  return out;
 }
+} // namespace detail
+inline std::vector<Relation> analyze_relations(const ResearchResult& r,std::size_t i,unsigned rate,std::vector<RelationEvidence>* ledger){
+ validate_research_board(r,rate);return detail::analyze_valid_relations(r,i,rate,ledger);
+}
 inline std::vector<Relation> relations(const ResearchResult& r,std::size_t i,unsigned rate){return analyze_relations(r,i,rate,nullptr);}
 inline std::vector<RelationEvidence> relation_evidence(const ResearchResult& r,std::size_t i,unsigned rate){
- const auto& obs=r.observations.at(i);
- if(!rate||!obs.id.analysis||!obs.id.serial||obs.decoded.begin>=obs.decoded.end||r.observations.size()!=r.onsets.size())throw std::invalid_argument("relation evidence observation");
- std::unordered_set<std::uint64_t> ids{obs.id.serial};
- for(const auto& p:r.pulses)if(p.observation==obs.id){if(p.id.analysis!=obs.id.analysis||!p.id.serial||!ids.insert(p.id.serial).second)throw std::invalid_argument("relation evidence source identity");}
  std::vector<RelationEvidence> out;(void)analyze_relations(r,i,rate,&out);return out;
 }
 inline double transition_cost(bool a,bool b,double bpm_a,double bpm_b){if(!a&&!b)return 0;if(!a||!b)return .04;return .10*std::min(2.,std::abs(std::log(bpm_a/bpm_b)))+(near(bpm_a,bpm_b,.15)?0:.08);}
@@ -107,25 +108,41 @@ inline PhaseOverlap phase_overlap(const SliceChoice& a,const SliceChoice& b,unsi
 inline bool coherent_overlap(const SliceChoice& a,const SliceChoice& b,unsigned rate){
  return a.source&&b.source&&a.owned.end==b.owned.begin&&valid_phase_clock(a,b,rate)&&phase_overlap(a,b,rate).kind==PhaseEdge::coherent;
 }
+// A tracking call may select one observation, but all supplied windows must
+// belong to this board. Never let a foreign or malformed unused window hide
+// behind a gap, Hold, or another observation's selected path.
+inline void validate_tracking_boards(const ResearchResult& global,const std::vector<LocalSlice>& local,unsigned rate){
+ validate_research_board(global,rate);
+ if(local.size()>4096)throw std::length_error("window budget");
+ std::unordered_map<std::uint64_t,const Observation*> parents;
+ for(const auto& o:global.observations)parents.emplace(o.id.serial,&o);
+ std::unordered_set<std::uint64_t> analyses;
+ std::unordered_map<std::uint64_t,Span> previous;
+ const auto midpoint=[](Span s){return s.begin+(s.end-s.begin)/2;};
+ for(const auto& w:local){auto parent=parents.find(w.parent.serial);
+  if(parent==parents.end()||!(w.parent==parent->second->id))throw std::invalid_argument("foreign local parent");
+  const auto extent=parent->second->decoded;
+  if(w.support.begin<extent.begin||w.support.end>extent.end||w.support.begin>=w.support.end)throw std::invalid_argument("invalid local support");
+  auto before=previous.find(w.parent.serial);
+  if(before!=previous.end()&&(w.support.begin<=before->second.begin||midpoint(w.support)<=midpoint(before->second)))throw std::invalid_argument("invalid local order");
+  previous[w.parent.serial]=w.support;
+  if(w.analysis.observations.size()!=1)throw std::invalid_argument("invalid window source");
+  const auto& o=w.analysis.observations.front();
+  if(o.decoded.begin!=extent.begin||o.decoded.end!=extent.end||o.id.analysis==w.parent.analysis||!analyses.insert(o.id.analysis).second)throw std::invalid_argument("invalid window parent");
+  validate_research_board(w.analysis,rate,w.support);
+ }
+}
 inline Track track(const ResearchResult& global,const std::vector<LocalSlice>& local,std::size_t i,unsigned rate){
- if(!rate)throw std::invalid_argument("invalid rate");
+ validate_tracking_boards(global,local,rate);
  auto& obs=global.observations.at(i);Track out{};out.observation=obs.id;
- if(!obs.id.analysis||!obs.id.serial||obs.decoded.begin>=obs.decoded.end||global.observations.size()!=global.onsets.size())throw std::invalid_argument("global observation contract");
- std::unordered_set<std::uint64_t> global_ids;
- for(auto& o:global.observations){if(o.id.analysis!=obs.id.analysis||!o.id.serial||!global_ids.insert(o.id.serial).second)throw std::invalid_argument("duplicate global observation");}
- for(auto& p:global.pulses){if(p.id.analysis!=obs.id.analysis||!p.id.serial||!global_ids.insert(p.id.serial).second||std::none_of(global.observations.begin(),global.observations.end(),[&](const Observation& o){return o.id==p.observation;}))throw std::invalid_argument("invalid global source identity");}
- std::unordered_set<std::uint64_t> window_analyses;
  std::vector<const LocalSlice*> windows;for(auto& l:local)if(l.parent==obs.id)windows.push_back(&l);
  std::vector<std::vector<Node>> nodes;std::vector<Span> owned;std::vector<std::vector<double>> dp;std::vector<std::vector<std::size_t>> back;
  const auto midpoint=[](Span s){return s.begin+(s.end-s.begin)/2;};
- for(std::size_t j=0;j<windows.size();++j){auto& w=*windows[j];if(w.support.begin<obs.decoded.begin||w.support.end>obs.decoded.end||w.support.begin>=w.support.end||(j&&w.support.begin<=windows[j-1]->support.begin))throw std::invalid_argument("invalid local order");
+ for(std::size_t j=0;j<windows.size();++j){auto& w=*windows[j];
  Frame left=j?midpoint({midpoint(windows[j-1]->support),midpoint(w.support)}):obs.decoded.begin;
  Frame right=j+1<windows.size()?midpoint({midpoint(w.support),midpoint(windows[j+1]->support)}):obs.decoded.end;
  owned.push_back({std::max(left,w.support.begin),std::min(right,w.support.end)});if(owned.back().begin>=owned.back().end)throw std::invalid_argument("empty ownership");
- if(w.analysis.observations.size()!=1||w.analysis.onsets.size()!=1)throw std::invalid_argument("invalid window source");
- const auto& parent=w.analysis.observations.front();if(parent.decoded.begin!=obs.decoded.begin||parent.decoded.end!=obs.decoded.end||!parent.id.analysis||parent.id.analysis==obs.id.analysis||!parent.id.serial||!window_analyses.insert(parent.id.analysis).second)throw std::invalid_argument("invalid window parent");
- std::unordered_set<std::uint64_t> ids{parent.id.serial};
- nodes.push_back({Node{}});for(auto& p:w.analysis.pulses){if(!(p.observation==parent.id)||p.id.analysis!=parent.id.analysis||!p.id.serial||!ids.insert(p.id.serial).second)throw std::invalid_argument("invalid local pulse identity");auto e=measure(p,w.analysis.onsets.at(0),w.support,rate);if(e.score>=.58)nodes.back().push_back({&p,e});}
+ nodes.push_back({Node{}});for(auto& p:w.analysis.pulses){auto e=measure(p,w.analysis.onsets.at(0),w.support,rate);if(e.score>=.58)nodes.back().push_back({&p,e});}
  dp.emplace_back(nodes.back().size(),-1e100);back.emplace_back(nodes.back().size(),0);double weight=double(owned.back().end-owned.back().begin)/(3.*rate);
  for(std::size_t k=0;k<nodes[j].size();++k){double emission=weight*(nodes[j][k].pulse?nodes[j][k].evidence.score-.58:0);if(!j){dp[j][k]=emission;continue;}for(std::size_t h=0;h<nodes[j-1].size();++h){double v=dp[j-1][h]+emission-transition(nodes[j-1][h],nodes[j][k]);if(v>dp[j][k]){dp[j][k]=v;back[j][k]=h;}}}
  }
@@ -143,7 +160,7 @@ inline Track track(const ResearchResult& global,const std::vector<LocalSlice>& l
  if(out.coverage<.95||out.stats->covered_interval_fraction<.5){out.status=Track::Status::partial;return out;}
  double lo=1e100,hi=0;for(auto& c:out.choices)if(c.source){lo=std::min(lo,c.bpm);hi=std::max(hi,c.bpm);}
  if(!near(lo,hi,.04)){out.status=Track::Status::variable;return out;}
- out.relations=relations(global,i,rate);if(!out.relations.empty()){out.status=Track::Status::ambiguous;return out;}
+ out.relations=detail::analyze_valid_relations(global,i,rate,nullptr);if(!out.relations.empty()){out.status=Track::Status::ambiguous;return out;}
  const Pulse* winner=nullptr;double score=0;for(auto& p:global.pulses)if(p.observation==obs.id&&near(p.bpm,(lo+hi)/2,.04)){auto e=measure(p,global.onsets.at(i),obs.decoded,rate);if(e.score>score){winner=&p;score=e.score;}}
  if(winner&&score>=.65){out.stable_source=winner->id;out.status=Track::Status::stable;}else out.status=Track::Status::partial;
  return out;
