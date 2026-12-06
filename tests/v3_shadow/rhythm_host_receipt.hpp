@@ -2,6 +2,8 @@
 // Shared portable/native synthetic read-only evidence writer. No host access,
 // no file/tag writer and no oracle. Consumes the actual captured result.
 #include "rhythm_native_capture.hpp"
+#include "rhythm_relation_receipt.hpp"
+#include "rhythm_section_context.hpp"
 #include <ostream>
 #include <sstream>
 #include <iomanip>
@@ -46,6 +48,22 @@ inline void decision_evidence_json(std::ostream& o,const CapturedShadow& c){
   }o<<"]}";
  }o<<"]}";
 }
+// Versioned, non-terminal diagnostic. Flat observations have neither a
+// predictive R2 nor an accent phase; JSON null is not numerical zero.
+inline void metric_evidence_json(std::ostream& o,const std::optional<MetricAssessment>& value,const Fusion& f,unsigned rate){
+ validate_metric_assessment(value,f,rate);if(!value){o<<"null";return;}
+ const auto& a=*value;const auto& p=a.preference;
+ o<<std::setprecision(17)<<"{\"schema\":\"rhythm-metric-evidence-v1\",\"witnesses\":[";
+ for(std::size_t i=0;i<a.witnesses.size();++i){if(i)o<<',';id_json(o,a.witnesses[i]);}o<<"],\"profiles\":[";
+ for(std::size_t i=0;i<a.profiles.size();++i){const auto& x=a.profiles[i];if(i)o<<',';o<<"{\"source\":";id_json(o,x.source);o<<",\"cycle\":"<<x.cycle<<",\"cycles\":"<<x.cycles<<",\"observed_flat\":"<<(x.observed_flat?"true":"false")<<",\"phase\":";if(x.observed_flat)o<<"null";else o<<x.phase;o<<",\"r2\":";if(x.observed_flat)o<<"null";else o<<x.r2;o<<",\"contrast\":";if(x.observed_flat)o<<"null";else o<<x.contrast;o<<",\"cycle_starts\":";frames_json(o,x.cycle_starts);o<<",\"accents\":";frames_json(o,x.accents);o<<'}';}
+ o<<"],\"preference_source\":";if(p.source)id_json(o,*p.source);else o<<"null";o<<",\"preference_bpm\":";if(p.source)o<<p.bpm;else o<<"null";o<<",\"reason\":\""<<p.reason<<"\"}";
+}
+// Separate diagnostic only; not a terminal candidate or a calibrated score.
+inline void slower_metric_json(std::ostream& o,const ShadowResult& r){
+ validate_slower_metric(r.slower,r.decision,r.views,r.rate);
+ o<<std::setprecision(17)<<"{\"schema\":\"rhythm-slower-metric-v1\",\"witnesses\":[";
+ for(std::size_t i=0;i<r.slower.size();++i){const auto& x=r.slower[i];const auto& a=x.profile;if(i)o<<',';o<<"{\"incumbent\":";id_json(o,x.incumbent);o<<",\"alternative\":";id_json(o,x.alternative);o<<",\"ratio\":"<<x.ratio<<",\"shared_grid\":"<<x.shared_grid<<",\"shared_accents\":"<<x.shared_accents<<",\"shorter_pattern\":"<<(x.shorter_pattern?"true":"false")<<",\"phase\":"<<a.phase<<",\"r2\":"<<a.r2<<",\"contrast\":"<<a.contrast<<",\"cycle_starts\":";frames_json(o,a.cycle_starts);o<<",\"accents\":";frames_json(o,a.accents);o<<'}';}o<<"]}";
+}
 // Build a complete record before publishing: exceptions leave no partial output.
 inline std::string host_result_json(const CapturedShadow& captured){
  std::ostringstream o;o.imbue(std::locale::classic());
@@ -53,7 +71,7 @@ inline std::string host_result_json(const CapturedShadow& captured){
  o<<std::setprecision(12)<<"{\"rate\":"<<captured.format.rate<<",\"decoded\":"<<r.decoded<<",\"complete\":true,\"status\":\""<<status_name(f.status)<<"\",\"source\":";if(f.source)id(*f.source);else o<<"null";o<<",\"bpm\":";if(f.source)o<<f.bpm;else o<<"null";o<<",\"reason\":\""<<f.reason<<"\",\"warnings\":[";
  bool sep=false;for(auto w:r.diagnostic){if(sep)o<<',';sep=true;o<<"{\"kind\":\""<<w.kind<<"\",\"incumbent\":";id(w.incumbent);o<<",\"alternative\":";id(w.alternative);o<<",\"corroborator\":";id(w.corroborator);o<<",\"view\":"<<w.view<<'}';}
  o<<"],\"sources\":[";sep=false;for(auto& v:r.views)for(auto& p:v.global.pulses){if(sep)o<<',';sep=true;o<<"{\"id\":";id(p.id);o<<",\"bpm\":"<<p.bpm<<",\"view\":"<<v.index<<",\"matched\":[";bool ms=false;for(auto t:p.matched){if(ms)o<<',';ms=true;o<<t;}o<<"]}";}
- o<<"],\"write_enabled\":false,\"confidence\":null,\"pcm_sha256\":\""<<captured.pcm_sha256<<"\",\"data_blocks\":"<<captured.data_blocks<<",\"eof_observed\":true,\"receipt\":";receipt_json(o,captured);o<<",\"decision_evidence\":";decision_evidence_json(o,captured);o<<"}\n";
+ o<<"],\"write_enabled\":false,\"confidence\":null,\"pcm_sha256\":\""<<captured.pcm_sha256<<"\",\"data_blocks\":"<<captured.data_blocks<<",\"eof_observed\":true,\"receipt\":";receipt_json(o,captured);o<<",\"decision_evidence\":";decision_evidence_json(o,captured);o<<",\"metric_evidence\":";metric_evidence_json(o,r.metric,f,r.rate);o<<",\"slower_metric_evidence\":";slower_metric_json(o,r);o<<",\"noninteger_relation_evidence\":";smart_tempo::rhythm_r3::relation_raw_views_json(o,r.views,r.rate);o<<",\"section_context_evidence\":";section_context_json(o,r.sections,r.views.at(4),r.rate);o<<"}\n";
  if(!o)throw std::runtime_error("receipt serialization failed");
  return o.str();
 }

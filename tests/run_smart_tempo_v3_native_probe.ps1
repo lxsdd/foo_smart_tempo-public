@@ -1,0 +1,164 @@
+#requires -Version 7.2
+[CmdletBinding()]
+param(
+  [Parameter(Mandatory)][ValidateSet('Win32','x64')][string]$Architecture,
+  [Parameter(Mandatory)][string]$ComponentDll,
+  [Parameter(Mandatory)][string]$CorpusRoot,
+  [Parameter(Mandatory)][string]$OutputPath,
+  [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string]$EngineSha
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -cne 'true' -or -not $env:RUNNER_TEMP) { throw 'Disposable GitHub runner required' }
+if (Get-Process foobar2000 -ErrorAction SilentlyContinue) { throw 'Unexpected pre-existing foobar2000 process' }
+$spec = @{
+  Win32 = @('https://www.foobar2000.org/files/foobar2000_v2.26.1.exe','849BC4424326DA81049746E9A2255A3A707E56B76CC69ED11714ED23C69ECE52',332,'x86')
+  x64 = @('https://www.foobar2000.org/files/foobar2000-x64_v2.26.1.exe','72FE15A88B085EE4E49D68114E2BB9655000C2E0FDF40DCC128BBEF8BCAF3600',34404,'x64')
+}[$Architecture]
+function Assert-PE([string]$path,[int]$machine) {
+  $b=[IO.File]::ReadAllBytes($path)
+  if ($b.Length -lt 512 -or $b[0] -ne 77 -or $b[1] -ne 90) { throw "Not a PE image: $path" }
+  $n=[BitConverter]::ToInt32($b,60)
+  if ($n -lt 64 -or $n+6 -gt $b.Length -or [Text.Encoding]::ASCII.GetString($b,$n,4) -ne ("PE"+[char]0+[char]0) -or [BitConverter]::ToUInt16($b,$n+4) -ne $machine) { throw "Wrong PE architecture: $path" }
+}
+Add-Type @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class V3HostUi {
+  public delegate bool Callback(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(Callback cb, IntPtr p);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
+  [DllImport("user32.dll", EntryPoint="IsWindow")] public static extern bool IsWindow(IntPtr h);
+  public static IntPtr Find(int expected,string text) {
+    IntPtr result=IntPtr.Zero;
+    EnumWindows((h,p)=>{ uint pid; GetWindowThreadProcessId(h,out pid); if(pid!=(uint)expected)return true; var s=new StringBuilder(512); GetWindowText(h,s,s.Capacity); if(s.ToString().Contains(text)){result=h;return false;} return true; },IntPtr.Zero);
+    return result;
+  }
+}
+'@
+function Stamp([string]$path) {
+  $f=Get-Item -LiteralPath $path
+  return [pscustomobject]@{ hash=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant(); length=$f.Length; write_ticks=$f.LastWriteTimeUtc.Ticks }
+}
+$corpus=(Resolve-Path -LiteralPath $CorpusRoot).Path
+$tempRoot=[IO.Path]::GetFullPath($env:RUNNER_TEMP).TrimEnd([IO.Path]::DirectorySeparatorChar)+'\'
+$outputFull=[IO.Path]::GetFullPath($OutputPath)
+if (-not $corpus.StartsWith($tempRoot,[StringComparison]::OrdinalIgnoreCase) -or -not $outputFull.StartsWith($tempRoot,[StringComparison]::OrdinalIgnoreCase)) { throw 'Corpus and receipt output must remain under RUNNER_TEMP' }
+$component=(Resolve-Path -LiteralPath $ComponentDll).Path
+$manifest=Get-Content -LiteralPath (Join-Path $corpus 'input_manifest.json') -Raw | ConvertFrom-Json
+if ($manifest.fixture_count -ne 12 -or $manifest.fixtures.Count -ne 12) { throw 'Frozen input manifest incomplete' }
+Assert-PE $component $spec[2]
+$hostBase=Join-Path $env:RUNNER_TEMP ('v3-host-'+$Architecture)
+$installer=Join-Path $env:RUNNER_TEMP ('foobar-'+$Architecture+'.exe')
+Invoke-WebRequest -Uri $spec[0] -OutFile $installer
+if ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -cne $spec[1]) { throw 'Official foobar installer hash mismatch' }
+$install=Start-Process -FilePath $installer -ArgumentList @('/S',"/D=$hostBase") -Wait -PassThru
+if ($install.ExitCode -ne 0) { throw 'Official foobar installation failed' }
+$exe=Join-Path $hostBase 'foobar2000.exe'
+Assert-PE $exe $spec[2]
+$componentDir=Join-Path $hostBase 'components'
+New-Item -ItemType Directory -Force -Path $componentDir | Out-Null
+Copy-Item -LiteralPath $component -Destination (Join-Path $componentDir 'foo_smart_tempo.dll')
+New-Item -ItemType File -Path (Join-Path $hostBase 'portable_mode_enabled') -Force | Out-Null
+$fixtures=[Collections.Generic.List[object]]::new()
+foreach ($row in $manifest.fixtures) {
+  $index=[int]$row.index
+  $token=[Guid]::NewGuid().ToString('N').ToLowerInvariant()
+  $fixtureRoot=Join-Path $env:RUNNER_TEMP ('smart-tempo-v3-'+$token)
+  New-Item -ItemType Directory -Path $fixtureRoot | Out-Null
+  $name=('fixture-{0:D3}.wav' -f $index)
+  $target=Join-Path $fixtureRoot $name
+  $source=Join-Path (Join-Path $corpus 'inputs') ([string]$row.file)
+  Copy-Item -LiteralPath $source -Destination $target
+  $before=Stamp $target
+  if ($before.hash -cne ([string]$row.wav_sha256)) { throw "Fixture WAV hash mismatch at index $index" }
+  $receipt=Join-Path $fixtureRoot ('receipt-{0:D3}.json' -f $index)
+  $ready=$receipt+'.ready'
+  $partial=$receipt+'.partial'
+  if ((Test-Path $receipt) -or (Test-Path $ready) -or (Test-Path $partial)) { throw 'Stale receipt object before case' }
+  $oldProbe=$env:SMART_TEMPO_V3_PROBE
+  $oldToken=$env:SMART_TEMPO_V3_TOKEN
+  $oldIndex=$env:SMART_TEMPO_V3_INDEX
+  $hadLegacy=Test-Path Env:SMART_TEMPO_CI_FIXTURE
+  $oldLegacy=$env:SMART_TEMPO_CI_FIXTURE
+  $proc=$null
+  $timer=[Diagnostics.Stopwatch]::StartNew()
+  try {
+    $env:SMART_TEMPO_V3_PROBE='1'
+    $env:SMART_TEMPO_V3_TOKEN=$token
+    $env:SMART_TEMPO_V3_INDEX=[string]$index
+    Remove-Item Env:SMART_TEMPO_CI_FIXTURE -ErrorAction SilentlyContinue
+    $proc=Start-Process -FilePath $exe -PassThru
+    $loadedUntil=[DateTime]::UtcNow.AddSeconds(40)
+    $loaded=$false
+    while ([DateTime]::UtcNow -lt $loadedUntil) {
+      Start-Sleep -Milliseconds 500
+      $proc.Refresh()
+      if ($proc.HasExited) { throw 'foobar exited during v3 probe startup' }
+      try { $loaded=@((Get-Process -Id $proc.Id).Modules | Where-Object ModuleName -EQ 'foo_smart_tempo.dll').Count -gt 0 } catch {}
+      $quick=[V3HostUi]::Find($proc.Id,'Quick Appearance Setup')
+      if ($quick -ne [IntPtr]::Zero) {
+        if ([V3HostUi]::GetDlgItem($quick,1) -eq [IntPtr]::Zero) { throw 'Unrecognized first-run setup window' }
+        [void][V3HostUi]::SendMessage($quick,0x111,[IntPtr]::new(1),[IntPtr]::Zero)
+        Start-Sleep -Milliseconds 500
+        if ([V3HostUi]::IsWindow($quick)) { throw 'Could not close identified first-run setup' }
+      }
+      if ($loaded) { break }
+    }
+    if (-not $loaded) { throw 'Isolated v3 probe component did not load in original host' }
+    $quick=[V3HostUi]::Find($proc.Id,'Quick Appearance Setup')
+    if ($quick -ne [IntPtr]::Zero) {
+      if ([V3HostUi]::GetDlgItem($quick,1) -eq [IntPtr]::Zero) { throw 'Unrecognized first-run setup window' }
+      [void][V3HostUi]::SendMessage($quick,0x111,[IntPtr]::new(1),[IntPtr]::Zero)
+      Start-Sleep -Milliseconds 500
+      if ([V3HostUi]::IsWindow($quick)) { throw 'Could not close identified first-run setup' }
+    }
+    New-Item -ItemType File -Path $ready -ErrorAction Stop | Out-Null
+    $deadline=[DateTime]::UtcNow.AddSeconds(180)
+    while ([DateTime]::UtcNow -lt $deadline) {
+      $proc.Refresh()
+      if ($proc.HasExited) { throw 'foobar exited before native receipt publication' }
+      if (Test-Path -LiteralPath $receipt -PathType Leaf) { break }
+      Start-Sleep -Milliseconds 250
+    }
+    if (-not (Test-Path -LiteralPath $receipt -PathType Leaf)) { throw 'Timed out waiting for actual v3 host decode receipt' }
+  } finally {
+    if ($proc -and -not $proc.HasExited) {
+      [void]$proc.CloseMainWindow()
+      if (-not $proc.WaitForExit(5000)) { $proc.Kill(); $proc.WaitForExit() }
+    }
+    $timer.Stop()
+    if ($null -ne $oldProbe) { $env:SMART_TEMPO_V3_PROBE=$oldProbe } else { Remove-Item Env:SMART_TEMPO_V3_PROBE -ErrorAction SilentlyContinue }
+    if ($null -ne $oldToken) { $env:SMART_TEMPO_V3_TOKEN=$oldToken } else { Remove-Item Env:SMART_TEMPO_V3_TOKEN -ErrorAction SilentlyContinue }
+    if ($null -ne $oldIndex) { $env:SMART_TEMPO_V3_INDEX=$oldIndex } else { Remove-Item Env:SMART_TEMPO_V3_INDEX -ErrorAction SilentlyContinue }
+    if ($hadLegacy) { $env:SMART_TEMPO_CI_FIXTURE=$oldLegacy }
+    Remove-Item -LiteralPath $ready -ErrorAction SilentlyContinue
+  }
+  $after=Stamp $target
+  if ($before.hash -cne $after.hash -or $before.length -ne $after.length -or $before.write_ticks -ne $after.write_ticks) { throw "No-write fixture identity changed at index $index" }
+  if (Test-Path -LiteralPath $partial) { throw "Atomic receipt left a partial file at index $index" }
+  $names=@(Get-ChildItem -LiteralPath $fixtureRoot -File | Select-Object -ExpandProperty Name | Sort-Object)
+  $expectedNames=@($name,('receipt-{0:D3}.json' -f $index)) | Sort-Object
+  if (Compare-Object $names $expectedNames) { throw "Unexpected file/metadata/CUE output in isolated fixture directory at index $index" }
+  $result=Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json -AsHashtable
+  $fixtures.Add(@{
+    index=$index; case_id=[string]$row.case_id; wav_sha256=[string]$row.wav_sha256; pcm_sha256=[string]$row.pcm_sha256
+    runtime=@{ cpu_ms=[double]$proc.TotalProcessorTime.TotalMilliseconds; wall_ms=[double]$timer.Elapsed.TotalMilliseconds; rss_bytes=[long]$proc.PeakWorkingSet64; decode_frames=[int]$manifest.frames }
+    result=$result
+  })
+  Write-Host ("V3_NATIVE_CASE_{0}_{1}=RECEIPT" -f $Architecture,$index)
+}
+$run=@{
+ schema='smart_tempo_v3_probe_run_v1'
+ run_id=("gha-{0}-{1}-{2}" -f $env:GITHUB_RUN_ID,$env:GITHUB_RUN_ATTEMPT,$spec[3])
+ engine_sha=$EngineSha
+ architecture=$spec[3]
+ variant='v3'
+ fixtures=@($fixtures)
+}
+$run | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $OutputPath -Encoding utf8
+Write-Host ("V3_NATIVE_RUN={0};ARCH={1};CASES={2}" -f $run.run_id,$spec[3],$fixtures.Count)

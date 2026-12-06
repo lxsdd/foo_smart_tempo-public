@@ -1,0 +1,37 @@
+"""Static contract for the manual-only v3 native workflow."""
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = (ROOT / ".github/workflows/smart-tempo-v3-qualification.yml").read_text(encoding="utf-8")
+RUNNER = (ROOT / "tests/run_smart_tempo_v3_native_probe.ps1").read_text(encoding="utf-8")
+
+
+class V3NativeWorkflowContract(unittest.TestCase):
+    def test_manual_only_and_exact_registered_job_identity(self):
+        self.assertIn("workflow_dispatch:", WORKFLOW)
+        self.assertNotIn("\n  pull_request:", WORKFLOW)
+        self.assertNotIn("\n  push:", WORKFLOW)
+        self.assertIn("  smart-tempo-v3-qualification:", WORKFLOW)
+        self.assertIn("Smart Tempo v3 Win32 x64 native No-Write host evidence", WORKFLOW)
+        self.assertIn("expected_sha", WORKFLOW)
+
+    def test_both_real_host_architectures_and_exact_receipt_audits_are_mandatory(self):
+        for token in ("Run real Win32 foobar2000 decoder", "Run real x64 foobar2000 decoder",
+                      "Audit exact Win32 native receipts", "Audit exact x64 native receipts",
+                      "audit_smart_tempo_v3_probe_receipts.py"):
+            self.assertIn(token, WORKFLOW)
+
+    def test_probe_is_temp_only_and_does_not_receive_oracle_labels(self):
+        for token in ("SMART_TEMPO_V3_PROBE", "SMART_TEMPO_V3_TOKEN", "SMART_TEMPO_V3_INDEX",
+                      "SMART_TEMPO_CI_FIXTURE", "Stamp $target", "No-write fixture identity changed",
+                      "Unexpected file/metadata/CUE output"):
+            self.assertIn(token, RUNNER)
+        self.assertNotIn("references.json", RUNNER)
+        self.assertNotIn("reference_bpm", RUNNER.lower())
+        self.assertIn("audit_smart_tempo_v3_probe_receipts.py", WORKFLOW)
+        self.assertNotIn("upload-artifact", WORKFLOW.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()

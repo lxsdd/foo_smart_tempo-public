@@ -1,0 +1,179 @@
+name: Smart Tempo v3 native source gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact PR #46 source commit to qualify
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smart-tempo-v3-qualification-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  smart-tempo-v3-qualification:
+    name: Smart Tempo v3 Win32 x64 native No-Write host evidence
+    if: github.ref == 'refs/heads/work/smart-tempo-v3-qualification'
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 120
+    env:
+      V3_ENGINE_SHA: 6410ebd21ff2aa67043fa00606da058f5afe12d6
+    steps:
+      - name: Checkout exact manually selected qualification commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.expected_sha }}
+          persist-credentials: false
+
+      - name: Assert authorized branch, exact source and reviewed v3 subtree
+        shell: pwsh
+        run: |
+          $expected = '${{ inputs.expected_sha }}'.ToLowerInvariant()
+          $actual = ((git rev-parse HEAD) | Out-String).Trim().ToLowerInvariant()
+          if ($env:GITHUB_REF -cne 'refs/heads/work/smart-tempo-v3-qualification') { throw 'Wrong qualification branch' }
+          if ($expected -notmatch '^[0-9a-f]{40}$' -or $expected -cne $actual) { throw "Exact source checkout mismatch: expected $expected, got $actual" }
+          $tree = ((git rev-parse 'HEAD:tests/v3_shadow') | Out-String).Trim().ToLowerInvariant()
+          if ($tree -cne 'a3fcb4249856c4769c7363d0c22181157cd562a8') { throw "v3 source subtree differs from reviewed pin: $tree" }
+          Write-Host "SMART_TEMPO_QUALIFICATION_SHA=$actual"
+          Write-Host "SMART_TEMPO_ENGINE_SHA=$env:V3_ENGINE_SHA"
+          Write-Host "SMART_TEMPO_ENGINE_SUBTREE=$tree"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Run frozen qualification and adversarial receipt contracts
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p 'test_v3_qualification_foundation.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen corpus/scorecard/identity contract failed' }
+          python -m unittest discover -s tests -p 'test_v3_probe_receipt_audit.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Native receipt positive/negative contract failed' }
+          python -m unittest discover -s tests -p 'test_v3_native_workflow_contract.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Manual workflow/no-artifact safety contract failed' }
+
+      - name: Generate labels-separated synthetic inputs and input-only C++ header
+        shell: pwsh
+        run: |
+          $tmp = Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-corpus'
+          $refs = Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-references.json'
+          $header = Join-Path $env:GITHUB_WORKSPACE 'tests/v3_shadow/qualification_fixture_specs.hpp'
+          python tools/generate_smart_tempo_v3_corpus.py $tmp --references $refs --header $header
+          if ($LASTEXITCODE -ne 0) { throw 'Deterministic v3 corpus generation failed' }
+          $input = Get-Content -LiteralPath (Join-Path $tmp 'input_manifest.json') -Raw | ConvertFrom-Json
+          if ($input.fixtures.Count -ne 12) { throw 'Expected exactly twelve input-only fixtures' }
+          $headerText = Get-Content -LiteralPath $header -Raw
+          if ($headerText -match '(?i)bpm|reference|beat_grid|class|tempo_label') { throw 'Oracle data leaked into generated native input header' }
+          "V3_CORPUS=$tmp" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Checkout pinned public foobar2000 SDK
+        uses: actions/checkout@v4
+        with:
+          repository: reupen/foobar2000-sdk-unmodified
+          ref: 9e4823ee802dfb704de1ce42401b48b407a54180
+          path: sdk
+          persist-credentials: false
+
+      - name: Prepare official WTL headers
+        shell: pwsh
+        run: |
+          $url = 'https://api.nuget.org/v3-flatcontainer/wtl/10.1.0/wtl.10.1.0.nupkg'
+          $archive = Join-Path $env:RUNNER_TEMP 'wtl-10.1.0.nupkg'
+          $unpacked = Join-Path $env:RUNNER_TEMP 'wtl-10.1.0-extracted'
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [IO.Compression.ZipFile]::ExtractToDirectory($archive, $unpacked)
+          $headers = @(Get-ChildItem -LiteralPath $unpacked -Recurse -File -Filter atlapp.h)
+          if ($headers.Count -ne 1) { throw "Expected one WTL atlapp.h, got $($headers.Count)" }
+          New-Item -ItemType Directory -Force -Path 'wtl/Include' | Out-Null
+          Copy-Item -Path (Join-Path $headers[0].Directory.FullName '*') -Destination 'wtl/Include' -Recurse -Force
+          foreach ($name in @('atlapp.h','atlgdi.h','atlctrls.h','atlwinx.h')) {
+            if (-not (Test-Path (Join-Path 'wtl/Include' $name))) { throw "WTL header missing: $name" }
+          }
+          Write-Host "WTL_10_1_0_ARCHIVE_SHA256=$hash"
+
+      - name: Verify required public dependency notices
+        shell: pwsh
+        run: |
+          foreach ($file in @('sdk/sdk-license.txt','sdk/foobar2000/shared/shared-Win32.lib','sdk/foobar2000/shared/shared-x64.lib','wtl/Include/atlapp.h','licenses/wtl-MS-PL.txt')) {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing public build input: $file" }
+          }
+
+      - name: Build isolated v3 probe DLLs for Win32 and x64
+        shell: pwsh
+        run: |
+          $wtl = Join-Path $env:GITHUB_WORKSPACE 'wtl/Include'
+          $env:INCLUDE = $wtl + ';' + $env:INCLUDE
+          $env:CL = '/Zc:twoPhase- /I"' + $wtl + '" ' + $env:CL
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $msbuild = @(& $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe')[0]
+          if (-not $msbuild -or -not (Test-Path $msbuild)) { throw 'MSBuild is unavailable' }
+          $root = (Get-Location).Path
+          foreach ($arch in @('Win32','x64')) {
+            $out = Join-Path $root ('build/v3-host/' + $arch)
+            $obj = Join-Path $root ('build/v3-obj/' + $arch)
+            New-Item -ItemType Directory -Force -Path $out,$obj | Out-Null
+            & $msbuild 'src/foo_smart_tempo/foo_smart_tempo.vcxproj' '/t:Rebuild' '/p:Configuration=Release' "/p:Platform=$arch" '/p:PlatformToolset=v145' '/p:CppLanguageStandard=cpp23' '/p:SmartTempoV3SyntheticShadow=true' "/p:SolutionDir=$root\" "/p:OutDir=$out\" "/p:IntDir=$obj\"
+            if ($LASTEXITCODE -ne 0) { throw "Isolated v3 probe build failed for $arch" }
+            $dll = Join-Path $out 'foo_smart_tempo.dll'
+            if (-not (Test-Path $dll)) { throw "v3 probe DLL missing for $arch" }
+            Write-Host "SMART_TEMPO_V3_PROBE_BUILD_$arch=PASS"
+          }
+
+      - name: Run native Windows fixture-lease adversarial controls
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = @(& $vswhere -latest -products '*' -property installationPath)[0]
+          $devcmd = Join-Path $vs 'Common7/Tools/VsDevCmd.bat'
+          if (-not (Test-Path $devcmd)) { throw 'Visual Studio developer command script missing' }
+          $testexe = Join-Path $env:RUNNER_TEMP 'v3-fixture-lease-test.exe'
+          $source = (Resolve-Path 'tests/v3_shadow/test_windows_fixture_lease.cpp').Path
+          $cmd = '"' + $devcmd + '" -no_logo -arch=x64 -host_arch=x64 && cl /nologo /std:c++17 /EHsc /W4 /WX /O2 /DSMART_TEMPO_CI_ORACLE_PROBE /DSMART_TEMPO_V3_SYNTHETIC_SHADOW "' + $source + '" /Fe:"' + $testexe + '" /link /SUBSYSTEM:CONSOLE'
+          & cmd.exe /d /s /c $cmd
+          if ($LASTEXITCODE -ne 0) { throw 'Native fixture-lease negative test compilation failed' }
+          $leaseRoot = Join-Path $env:RUNNER_TEMP 'v3-lease-fresh'
+          if (Test-Path $leaseRoot) { throw 'Lease test directory is not fresh' }
+          New-Item -ItemType Directory -Path $leaseRoot | Out-Null
+          & $testexe $leaseRoot
+          if ($LASTEXITCODE -ne 0) { throw 'Native file identity/write/delete negative tests failed' }
+          if (@(Get-ChildItem -LiteralPath $leaseRoot -Force).Count -ne 0) { throw 'Native lease test did not remove its synthetic files' }
+          Remove-Item -LiteralPath $leaseRoot -Force
+
+      - name: Run real Win32 foobar2000 decoder with no-write fixture leases
+        shell: pwsh
+        run: |
+          ./tests/run_smart_tempo_v3_native_probe.ps1 -Architecture Win32 -ComponentDll 'build/v3-host/Win32/foo_smart_tempo.dll' -CorpusRoot $env:V3_CORPUS -OutputPath (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-Win32.json') -EngineSha $env:V3_ENGINE_SHA
+
+      - name: Audit exact Win32 native receipts without reference labels
+        shell: pwsh
+        run: |
+          python tools/audit_smart_tempo_v3_probe_receipts.py --manifest (Join-Path $env:V3_CORPUS 'input_manifest.json') --run (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-Win32.json')
+          if ($LASTEXITCODE -ne 0) { throw 'Win32 v3 host receipt audit failed' }
+
+      - name: Run real x64 foobar2000 decoder with no-write fixture leases
+        shell: pwsh
+        run: |
+          ./tests/run_smart_tempo_v3_native_probe.ps1 -Architecture x64 -ComponentDll 'build/v3-host/x64/foo_smart_tempo.dll' -CorpusRoot $env:V3_CORPUS -OutputPath (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-x64.json') -EngineSha $env:V3_ENGINE_SHA
+
+      - name: Audit exact x64 native receipts without reference labels
+        shell: pwsh
+        run: |
+          python tools/audit_smart_tempo_v3_probe_receipts.py --manifest (Join-Path $env:V3_CORPUS 'input_manifest.json') --run (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-x64.json')
+          if ($LASTEXITCODE -ne 0) { throw 'x64 v3 host receipt audit failed' }
+
+      - name: Assert source-only and no uploaded-artifact boundary
+        shell: pwsh
+        run: |
+          $forbidden = @(git ls-files | Where-Object { $_ -match '\.(exe|dll|lib|pdb|wav|flac|mp3|zip)$' })
+          if ($forbidden.Count -gt 0) { throw ('Disallowed tracked binary/media: ' + ($forbidden -join ', ')) }
+          Write-Host 'SMART_TEMPO_V3_NATIVE_RECEIPTS=WIN32_X64_AUDITED'
+          Write-Host 'SMART_TEMPO_V3_LEGACY_PAIRED_SCORECARD=NOT_RUN'
+          Write-Host 'SMART_TEMPO_V3_PRODUCT_ACCEPTANCE=NOT_ATTESTED'

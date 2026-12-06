@@ -1,31 +1,15 @@
 #pragma once
 #include "rhythm_fusion.hpp"
-#include <map>
+#include "rhythm_accent.hpp"
 namespace smart_tempo::rhythm_r5d {
 using namespace rhythm_r5c;
 // Research-only: use original novelty spectra, not metadata or duplicated view votes.
 // A grid cell without an observed onset is missing, never a zero accent or a beat.
-struct Accent { Identity source; unsigned cycle,phase; std::size_t cycles; double r2,contrast; std::vector<Frame> accents; };
 struct Nesting { Identity slow,fast; unsigned ratio; double slow_match,fast_match; std::size_t shared; };
 struct PhaseLink { Identity before,after; Span overlap; std::size_t before_count,after_count,shared; bool coherent; std::vector<Frame> before_events,after_events; Frame tolerance; };
 struct Hierarchy { std::vector<Accent> accents; std::vector<Nesting> nested; std::vector<PhaseLink> links; };
 inline std::vector<Accent> accent_profiles(const Member& m,const FeatureRun& raw,unsigned rate){
- if(!rate||!std::isfinite(m.bpm)||m.bpm<30||m.bpm>360||!m.id.analysis||!m.id.serial||!std::is_sorted(m.matched.begin(),m.matched.end())||std::adjacent_find(m.matched.begin(),m.matched.end())!=m.matched.end())throw std::invalid_argument("accent source");
- if(m.matched.size()<8)return {};
- const double period=60.*rate/m.bpm; const Frame radius=Frame(std::min(.045*rate,.16*period));
- Band maxband{};for(auto& x:raw.frames)for(std::size_t b=0;b<bands;++b){if(!std::isfinite(x.flux[b])||x.flux[b]<0)throw std::invalid_argument("invalid accent flux");maxband[b]=std::max(maxband[b],x.flux[b]);}
- std::map<long long,std::pair<Frame,Band>> cells;
- for(auto t:m.matched){if(t<raw.decoded.begin||t>=raw.decoded.end)throw std::invalid_argument("accent outside observation");double pos=double(t-m.matched.front())/period;auto cell=std::llround(pos);if(std::abs(pos-cell)>.20)return {};Band vec{};auto begin=t>radius?t-radius:0;auto end=checked_add(t,radius);auto it=std::lower_bound(raw.frames.begin(),raw.frames.end(),begin,[](const Feature& a,Frame b){return a.center<b;});for(;it!=raw.frames.end()&&it->center<=end;++it)for(std::size_t b=0;b<bands;++b)if(maxband[b]>1e-5)vec[b]=std::max(vec[b],it->flux[b]/maxband[b]);if(!cells.emplace(cell,std::make_pair(t,vec)).second)return {};}
- std::vector<Accent> out;
- if(cells.empty()||cells.rbegin()->first>3600000)return out;
- for(unsigned k=2;k<=7;++k){std::vector<std::vector<std::pair<Frame,Band>>> cycles;for(long long j=0;j+k-1<=cells.rbegin()->first;j+=k){std::vector<std::pair<Frame,Band>> cycle;for(unsigned p=0;p<k;++p){auto it=cells.find(j+p);if(it!=cells.end())cycle.push_back(it->second);}if(cycle.size()==k)cycles.push_back(std::move(cycle));}if(cycles.size()<6)continue;
- // Averages per phase and band, trained on alternating complete cycles. Compare
- // to training-only constant model. No fill-in of missing beat cells.
- double sse=0,base=0;std::array<Band,7> full{};
- for(auto& c:cycles)for(unsigned p=0;p<k;++p)for(std::size_t b=0;b<bands;++b)full[p][b]+=c[p].second[b]/cycles.size();
- for(unsigned fold=0;fold<2;++fold){std::array<Band,7> fit{};Band mean{};unsigned n=0;for(std::size_t j=fold;j<cycles.size();j+=2){++n;for(unsigned p=0;p<k;++p)for(std::size_t b=0;b<bands;++b)fit[p][b]+=cycles[j][p].second[b];}for(unsigned p=0;p<k;++p)for(std::size_t b=0;b<bands;++b){fit[p][b]/=n;mean[b]+=fit[p][b]/k;}for(std::size_t j=1-fold;j<cycles.size();j+=2)for(unsigned p=0;p<k;++p)for(std::size_t b=0;b<bands;++b){double a=cycles[j][p].second[b]-fit[p][b],z=cycles[j][p].second[b]-mean[b];sse+=a*a;base+=z*z;}}
- std::vector<double> strength;for(unsigned p=0;p<k;++p)strength.push_back(std::accumulate(full[p].begin(),full[p].end(),0.));double mean=std::accumulate(strength.begin(),strength.end(),0.)/k;auto hi=std::max_element(strength.begin(),strength.end());auto lo=std::min_element(strength.begin(),strength.end());if(base<1e-10||mean<1e-8)continue;unsigned phase=unsigned(hi-strength.begin());Accent a{m.id,k,phase,cycles.size(),1-sse/base,(*hi-*lo)/mean,{}};for(auto& c:cycles)a.accents.push_back(c[phase].first);out.push_back(std::move(a));}
- return out;
+ return accent_profiles(m.id,m.bpm,m.matched,raw,rate);
 }
 inline std::vector<PhaseLink> phase_links(const Track& t,unsigned rate){
  if(!rate)throw std::invalid_argument("phase clock");
@@ -38,7 +22,7 @@ inline Hierarchy hierarchy(const Fusion& f,const std::vector<View>& vs,const Fea
  // Family representative AND exact decision witnesses. A witness may not be
  // the best-scoring representative; never borrow another source's phase fit.
  for(auto& m:fam.members)if(m.id==fam.anchor.id||(f.source&&m.id==*f.source)||std::find(f.decision_witnesses.begin(),f.decision_witnesses.end(),m.id)!=f.decision_witnesses.end()){
- auto a=accent_profiles(m,raw,rate);h.accents.insert(h.accents.end(),a.begin(),a.end());}}
+ auto a=accent_profiles(m.id,m.bpm,m.matched,raw,rate,true);h.accents.insert(h.accents.end(),a.begin(),a.end());}}
  for(std::size_t i=0;i<f.families.size();++i)for(std::size_t j=i+1;j<f.families.size();++j){auto a=&f.families[i].anchor,b=&f.families[j].anchor;if(a->bpm>b->bpm)std::swap(a,b);auto n=std::lround(b->bpm/a->bpm);if(n<2||n>4||!near(b->bpm/a->bpm,double(n),.015))continue;auto tol=Frame(std::min(.025*rate,.10*60.*rate/b->bpm));auto shared=matching(a->matched,b->matched,tol);double s=double(shared)/a->matched.size(),q=double(shared)/b->matched.size();if(s>=.70)h.nested.push_back({a->id,b->id,unsigned(n),s,q,shared});}
  // Local phase continuity of the actual selected view; no beat interpolation.
  h.links=phase_links(vs.at(f.view).track,rate);return h;
@@ -46,12 +30,19 @@ inline Hierarchy hierarchy(const Fusion& f,const std::vector<View>& vs,const Fea
 // A distinct research preference, not the terminal fusion result or writer.
 // Evidence of a repeated metrical unit is not an objective proof of tactus.
 struct MetricPreference { std::optional<Identity> source; double bpm=0; std::string reason="no_metric_preference"; std::vector<Identity> witnesses; };
+inline bool metric_eligible(const Fusion& f,unsigned rate){
+ return rate&&!f.source&&f.status==Track::Status::ambiguous&&f.reason=="unresolved_metric_hierarchy"&&f.conflicts.empty()&&f.decision_witnesses.size()==3;
+}
+inline const Member* metric_member(const Fusion& f,Identity id){
+ const Member* result=nullptr;
+ for(const auto& family:f.families)for(const auto& m:family.members)if(m.id==id){if(result)throw std::invalid_argument("duplicate metric witness");result=&m;}
+ return result;
+}
 inline MetricPreference metric_preference(const Fusion& f,const Hierarchy& h,unsigned rate){
  MetricPreference result;
- if(!rate||f.source||f.status!=Track::Status::ambiguous||f.reason!="unresolved_metric_hierarchy"||!f.conflicts.empty()||f.decision_witnesses.size()!=3)return result;
+ if(!metric_eligible(f,rate))return result;
  const auto slow=f.decision_witnesses[0],mid=f.decision_witnesses[1],fast=f.decision_witnesses[2];
- auto get=[&](Identity x)->const Member*{for(auto& fam:f.families)for(auto& m:fam.members)if(m.id==x)return &m;return nullptr;};
- auto a=get(slow),b=get(mid),c=get(fast);if(!a||!b||!c)return result;
+ auto a=metric_member(f,slow),b=metric_member(f,mid),c=metric_member(f,fast);if(!a||!b||!c)return result;
  // Check the actual source objects; do not substitute a different phase by BPM.
  if(!near(b->bpm/a->bpm,2.,.015)||!near(c->bpm/b->bpm,2.,.015))return result;
  auto tol=Frame(std::min(.025*rate,.10*60.*rate/c->bpm));
@@ -60,12 +51,46 @@ inline MetricPreference metric_preference(const Fusion& f,const Hierarchy& h,uns
  auto m2=profile(mid,2),f2=profile(fast,2),f4=profile(fast,4),s2=profile(slow,2);
  if(!m2||!f2||!f4||!s2)return result;
  for(auto x:{m2,f2,f4,s2})if(!std::isfinite(x->r2)||!std::isfinite(x->contrast)||x->cycles<6)return result;
- if(m2->accents.empty()||f4->accents.empty())return result;
+ if(m2->observed_flat||f4->observed_flat||m2->accents.empty()||f4->accents.empty())return result;
  // Frozen exploratory operating point (derived from development examples).
  // The two models must agree on repeated accents, not merely on a score.
  if(m2->r2<.70||f4->r2<.70||f2->r2>.20||s2->r2>.20||m2->contrast<.25||f4->contrast<.25)return result;
  if(matching(m2->accents,f4->accents,tol)<.85*std::max(m2->accents.size(),f4->accents.size()))return result;
  if(matching(a->matched,m2->accents,tol)<.85*std::max(a->matched.size(),m2->accents.size()))return result;
  result.source=mid;result.bpm=b->bpm;result.reason="nested_repeated_accent_preference";result.witnesses={slow,mid,fast};return result;
+}
+// Evaluate only the original three decision witnesses, while the actual raw
+// feature run is still available. No full-family cost or new terminal selector.
+struct MetricAssessment {std::vector<Identity> witnesses;std::vector<Accent> profiles;MetricPreference preference;};
+inline bool metric_cycle(unsigned witness,unsigned cycle){return cycle==2||(witness==2&&cycle==4);}
+inline std::optional<MetricAssessment> assess_metric(const Fusion& f,const FeatureRun& raw,unsigned rate){
+ if(!metric_eligible(f,rate))return std::nullopt;
+ MetricAssessment result;result.witnesses=f.decision_witnesses;
+ for(unsigned i=0;i<3;++i){auto id=result.witnesses[i];if(!id.analysis||!id.serial||std::find(result.witnesses.begin(),result.witnesses.begin()+i,id)!=result.witnesses.begin()+i)throw std::invalid_argument("invalid metric witnesses");
+  auto m=metric_member(f,id);if(!m)continue;
+  for(auto a:accent_profiles(m->id,m->bpm,m->matched,raw,rate,true))if(metric_cycle(i,a.cycle))result.profiles.push_back(std::move(a));
+ }
+ Hierarchy h;h.accents=result.profiles;result.preference=metric_preference(f,h,rate);return result;
+}
+// Check the diagnostic ledger against the original candidate identities and
+// replay the preference. Raw spectral scores cannot be independently replayed
+// here after the raw feature run has been discarded.
+inline void validate_metric_assessment(const std::optional<MetricAssessment>& value,const Fusion& f,unsigned rate){
+ if(bool(value)!=metric_eligible(f,rate))throw std::invalid_argument("metric assessment gate mismatch");
+ if(!value)return;
+ const auto& a=*value;if(a.witnesses!=f.decision_witnesses||a.profiles.size()>4)throw std::invalid_argument("metric witness ledger");
+ for(unsigned i=0;i<3;++i)if(!a.witnesses[i].analysis||!a.witnesses[i].serial||std::find(a.witnesses.begin(),a.witnesses.begin()+i,a.witnesses[i])!=a.witnesses.begin()+i)throw std::invalid_argument("invalid metric witnesses");
+ for(std::size_t i=0;i<a.profiles.size();++i){const auto& p=a.profiles[i];auto w=std::find(a.witnesses.begin(),a.witnesses.end(),p.source);auto m=metric_member(f,p.source);
+  if(w==a.witnesses.end()||!m||!metric_cycle(unsigned(w-a.witnesses.begin()),p.cycle)||p.phase>=p.cycle||p.cycles<6||p.cycle_starts.size()!=p.cycles||!std::isfinite(p.r2)||p.r2>1||!std::isfinite(p.contrast)||p.contrast<0||std::any_of(a.profiles.begin(),a.profiles.begin()+i,[&](const Accent& q){return q.source==p.source&&q.cycle==p.cycle;}))throw std::invalid_argument("metric profile shape");
+  if(!std::isfinite(m->bpm)||m->bpm<30||m->bpm>360||m->matched.empty()||!std::is_sorted(m->matched.begin(),m->matched.end())||std::adjacent_find(m->matched.begin(),m->matched.end())!=m->matched.end())throw std::invalid_argument("metric candidate clock");
+  auto observed_cell=[&](Frame t){if(t<m->matched.front()||!std::binary_search(m->matched.begin(),m->matched.end(),t))throw std::invalid_argument("metric frame outside source");double pos=double(t-m->matched.front())/(60.*rate/m->bpm);if(pos>3600000.)throw std::invalid_argument("metric cell limit");auto cell=std::llround(pos);if(std::abs(pos-cell)>.20)throw std::invalid_argument("metric cell residual");return cell;};
+  std::vector<long long> cells;cells.reserve(m->matched.size());for(auto t:m->matched){auto cell=observed_cell(t);if(!cells.empty()&&cell<=cells.back())throw std::invalid_argument("metric grid order");cells.push_back(cell);}
+  if(p.observed_flat){if(p.phase||p.r2||p.contrast||!p.accents.empty()||p.cycles!=std::size_t((observed_cell(m->matched.back())+1)/p.cycle))throw std::invalid_argument("flat metric shape");}
+  else if(p.accents.size()!=p.cycles)throw std::invalid_argument("metric accent count");
+  long long previous=-1;
+  for(std::size_t j=0;j<p.cycles;++j){auto cell=observed_cell(p.cycle_starts[j]);if(cell%p.cycle||cell<=previous||(p.observed_flat&&cell!=static_cast<long long>(j)*p.cycle))throw std::invalid_argument("metric cycle start");for(unsigned k=0;k<p.cycle;++k)if(!std::binary_search(cells.begin(),cells.end(),cell+k))throw std::invalid_argument("metric incomplete source cycle");if(!p.observed_flat&&observed_cell(p.accents[j])!=cell+p.phase)throw std::invalid_argument("metric accent phase");previous=cell;}
+ }
+ Hierarchy h;h.accents=a.profiles;auto expected=metric_preference(f,h,rate);const auto& p=a.preference;
+ if(!(p.source==expected.source)||p.bpm!=expected.bpm||p.reason!=expected.reason||p.witnesses!=expected.witnesses)throw std::invalid_argument("metric preference replay mismatch");
 }
 } // namespace

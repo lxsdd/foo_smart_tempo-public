@@ -7,10 +7,14 @@ It does not claim musical superiority or product acceptance.
 ## Candidate pin and separation
 
 - Engine source: CHAT PR #45, branch `chat/smart-tempo-v3-engine`, reviewed
-  commit `c6327542a48c5cf36c5572442d2931a985326326`, full tree
-  `e1c20a5d2d1a87e788408c415005a02774f0db64`; isolated
-  `tests/v3_shadow/` subtree `4ab205ee71c2449b638b2f2a1cb41ed37bd705d8`.
-- That commit is authored and committed by `lxsdd`; it directly descends
+  commit `6410ebd21ff2aa67043fa00606da058f5afe12d6`, full tree
+  `e70aec077b208aa903447340d38677c735a1ab27`; isolated
+  `tests/v3_shadow/` subtree `a3fcb4249856c4769c7363d0c22181157cd562a8`.
+- This is the newest independently reviewed source baseline on PR #45, authored
+and committed by `lxsdd`; its independent full-engine review is explicitly
+OPEN and incomplete (17/27 portable suites, no acceptance). The current PR #45
+head is newer and is not substituted for this reviewed pin. The pinned source
+directly descends
   from the previously reviewed `4f8fef942b476badea8d40b05b22d23698e207e4`.
   The new phase-continuity block requires observed one-to-one beat support
   across overlapping adjacent windows before joining beat segments. It can
@@ -122,6 +126,26 @@ contract tests pass locally. This is structural receipt validation only: it
 does not execute a host, prove that a decoder item reached a product writer,
 or provide a Legacy comparison. No receipt or timing was fabricated as native
 evidence.
+
+## Current source pin and review boundary
+
+At qualification bootstrap, PR #45 head was
+`448bf813262e9026ac562cd0cd4d9d753f021246`; the newest independent review
+baseline was `6410ebd21ff2aa67043fa00606da058f5afe12d6`. Git tree `e70aec077b208aa903447340d38677c735a1ab27` and the complete
+`tests/v3_shadow/` subtree `a3fcb4249856c4769c7363d0c22181157cd562a8` were verified at that commit.
+PR #46 imports the 59-file subtree by exact blob identity. The review report
+at the newer CHAT head says its full review is OPEN and incomplete; this pin
+is a research candidate, not an accepted engine. No later CHAT source is
+imported. Source review does not grant binary redistribution clearance;
+issue #2 remains open.
+
+The manual workflow exercises only the isolated v3 capture probe on synthetic
+fixtures and audits receipts without labels. It is not the Legacy comparison
+or accuracy scorecard. Process CPU/wall/RSS are collected for each isolated
+host invocation; they include host startup and are not an engine-only
+performance claim. Native cancellation, metadata/CUE/mixed-selection safety,
+paired Legacy/v3 scoring and independent musical holdout remain separate
+qualification work unless a later registered job explicitly proves them.
 
 ## CI registration gate
 

@@ -421,3 +421,313 @@ both normal native builds and host loads PASS; known Legacy supplemental
 selection diagnostic fails at tests/diagnostic_live_host_smoke.ps1:547,
 zero uploaded artifacts. This is separate from the isolated v3 algorithm
 and must not be interpreted as a native v3 test or be downgraded.
+
+
+## Source development 10 — distinguish missing acoustic context from zero accents
+
+Move the existing spectral accent-profile calculation into a directly
+testable header rhythm_accent.hpp; the existing hierarchy Member overload
+delegates using the exact candidate identity, BPM and matched frames.
+A beat whose raw feature neighborhood is absent no longer becomes a zero
+accent. Exclude its incomplete cycles instead. Actual observed zero flux
+remains a valid observation. Validate raw feature extent, chronological
+order, finite/nonnegative flux and all matched positions even for short
+sources. Bound cell conversion before rounding and clip the feature search
+to the observed extent without unsigned overflow. Enumerate potential
+complete cycles from actual occupied cell starts, rather than scanning
+empty cell ranges. The existing alternating-complete-cycle fit, operating
+points and scalar fusion decision are unchanged. This is research metric
+evidence, not new terminal meter/tactus selection, confidence or a native
+receipt schema change.
+
+Exact original hierarchy blob 8897b6667490ad15d5f99dd468740c2522839120
+was verified locally. For the before/after unit test the exact original
+accent function and struct were extracted, using a Member adapter matching
+the source fields. The original implementation failed six of 33 controls:
+incomplete cycle admission, false periodic accent evidence from missing
+contexts, unordered/duplicate/out-of-extent feature clocks and a foreign
+short source. The new actual header passed 33/33 under GCC -O2 and Clang
+-O1 ASan/UBSan with warnings as errors, including six generated PCM inputs
+at 8/16 kHz, with measured candidate selection for the test only and
+2/3/4-beat accent motifs and exact source witnesses. The 120 BPM proximity
+is used by the test to inspect a measured candidate, not by the engine
+to decide a BPM. These controls are not an independent accuracy corpus.
+
+GCC previous five suites passed 195/195, giving 228/228 in this block.
+Clang previous contract, contract-integrity, tracking and tracking-integrity
+suites passed 124/124, plus the 33 new controls, giving 157/157 completed.
+The longer Clang phase-continuity rerun timed out (not PASS this turn).
+The full hierarchy wrapper and eight-view native integration were not
+compiled/tested locally in this block; the wrapper is a direct delegation
+and requires downstream qualification. No new mutation-suite result or
+resource benchmark claimed. No production writer or Legacy changes.
+
+Inherited CI #47573740700 at c6327542a48c5cf36c5572442d2931a985326326:
+both SDK builds and normal host loads PASS, existing Legacy Win32
+supplemental-selection diagnostic FAIL at diagnostic_live_host_smoke.ps1:547,
+zero artifacts. Separate v3 native qualification remains NOT_RUN.
+
+
+## Source development 11 — observed-flat metric evidence and isolated capture
+
+Distinguish a nonzero, observed flat accent profile from missing or silent
+evidence. The new opt-in flat profile is emitted only if every complete
+cycle within the measured candidate's grid from its first to last matched
+cell is present and the existing zero-baseline/mean thresholds are met.
+This is not proof of entire-track acoustic coverage. It has no defined
+predictive R2 or accent phase. Existing nonflat-only accent_profiles calls
+remain compatible; hierarchy explicitly requests the additional evidence.
+Retain actual cycle start frames for flat and nonflat profiles. A flat
+profile is never a positive accent witness.
+
+The original 1:2:4 metric preference can now distinguish missing negative
+evidence from observed absence of contrast. Do not change its exploratory
+decision thresholds, fusion, terminal BPM, Hold or writer. Evaluate this
+separate preference in ShadowSession only for the existing unresolved
+metric-hierarchy gate, using the original three decision witnesses and raw
+features before disposal. At most four diagnostic profiles are retained.
+Other outcomes, including noninteger conflict, do not enter this gate.
+Reject duplicated or foreign witness identities, malformed profile shapes,
+nonfinite values, non-observed cycle/phase frames, incomplete source cycles,
+and mismatched preference replay. The structural/replay check cannot
+independently authenticate spectral scores after raw features are discarded.
+
+host_result_json adds the separate top-level metric_evidence field: null
+when the gate is not applicable, otherwise rhythm-metric-evidence-v1 with
+ordered witnesses, profiles, cycle starts, observed accents, exact measured
+preference_source/BPM (or null) and reason. Flat profiles expose phase,
+R2 and contrast as null, not an invented number. The existing nested
+rhythm-capture-receipt-v1 and rhythm-decision-evidence-v1 formats are
+unchanged. Native scorecard compatibility and independent score
+interpretation belong to PR46; this is not a native qualification result.
+No new metadata/owner input, no terminal override and no write eligibility.
+
+Exact source dependencies and original test sources checked against Git blob
+IDs. C++17 GCC -O2 and Clang -O1 ASan/UBSan, warnings as errors:
+test_hierarchy 16/16, test_accent_context 33/33, test_shadow 21/21,
+test_native_capture 28/28, test_metric_observed_flat 44/44; 142 assertions
+per compiler. The new suite includes thirteen deliberately altered ledger
+rejection cases, two actual PCM inputs at 8/16 kHz through full eight-view
+fusion and complete portable capture/serialization (stable unchanged
+result, metric field null), and a constructed 60/120/240 candidate/feature
+board control. An exact-source original/new comparison of that constructed
+control returns no preference on the original and the measured 120 BPM
+source on the new implementation; terminal Hold remains unchanged.
+This is not an audio-derived positive metric-gate result. Six additional
+exploratory layered 60/120/240 PCM signals all returned stable 240 BPM
+with no metric gate. No threshold tuning or claims of correctness from
+these results. Positive metric-gate reachability from actual decoded PCM,
+broader rhythm quality, resource overhead, native Win32/x64 integration,
+no-write and independent comparative superiority remain to be qualified.
+No new compiled-code mutation suite or complete receipt-corpus parity
+claimed.
+
+Inherited CI #47575521187 at 7a8b7a523a356f441a777ac3c8ec34b81a1b9394:
+both SDK builds and ordinary host loads PASS, existing frozen Legacy
+Win32 supplemental diagnostic FAIL at diagnostic_live_host_smoke.ps1:547,
+zero artifacts. Separate v3 native qualification NOT_RUN.
+
+
+## Source development 12 — detect slower accented grids under a stable incumbent
+
+A stable fast pulse can mask a slower rhythmic level even without the
+existing unresolved-metric-hierarchy gate. The new isolated diagnostic
+examines the exact measured incumbent and candidates from original full
+raw view 4, for integer ratios 2, 3 and 4. Require the existing sustained
+pulse evidence, phase alignment and a cross-validated spectral accent
+profile at that ratio. Require matching observed accent frames, not only
+a matching numeric tempo. Reuse the exploratory occupancy (.75), coherence
+(.8), event fraction (.20), repetition and accent (R2 .70, contrast .25,
+six cycles) thresholds; phase tolerance min(25 ms, 10 percent of the
+incumbent period), 85 percent matched support. Compute profiles lazily
+after the first eligible nested candidate. Out-of-range research candidates
+are skipped. A larger ratio containing an already evidenced shorter
+pattern is marked correlated, not an independent vote. This does not prove
+that a slower level is the perceived tactus, or that its absence proves
+the incumbent is correct. Do not select or halve the terminal BPM.
+
+Add rhythm-slower-metric-v1 as separate top-level slower_metric_evidence
+with ordered source identities, ratio, observed cycle starts/accents,
+shared grid/accents, profile metrics and shorter_pattern flag. Existing
+terminal and receipt schemas remain unchanged. Validate exact candidate
+identity/order, support, observed cell/phase membership, cycle shape,
+counts and correlation marker before serialization. This validates
+structure and candidate support, not independent replay of spectral
+scores or completeness after discarding raw features.
+
+Actual C++17 portable capture tests, GCC -O2 and Clang -O1 ASan/UBSan
+with warnings as errors: test_slower_metric 68/68, test_hierarchy 16/16,
+test_accent_context 33/33, test_shadow 21/21, test_native_capture 28/28,
+test_metric_observed_flat 44/44, total 210 per compiler. Fifteen modified
+ledger cases rejected; no new compiled-code mutation suite claimed.
+Eight synthetic PCM controls (8/16 kHz, 20 s, 240 pulse/minute, cycles
+1/2/3/4) used the complete original extraction, eight-view analysis,
+fusion, PCM fingerprint/EOF and host-result serialization path. Both
+rates show no diagnostic for flat pulses; a measured 120 BPM alternative
+for alternating accents plus a correlated fourfold candidate, a measured
+80 BPM alternative for triple accents and a measured 60 BPM alternative
+for fourfold accents. The stable incumbent remains 240 BPM in each case.
+Weak accents produce no witness; a counterfactual opposite phase using
+actual observed onsets is rejected. Diagnostic is invariant to capture
+chunking in the tested case. Eight GCC original/new receipts were parsed
+and were byte-identical after removing only the newly added final
+slower_metric_evidence field. These are development controls, not blind
+accuracy or native qualification. Existing diagnostic is read-only and
+the experiment does not override Hold or adjust confidence.
+
+Native scorecard must explicitly interpret this field and distinguish
+correlated metric levels from evidence of distinct concurrent rhythms.
+No native CPU/wall/RSS overhead measured yet. Native source and no-write
+qualification, broader music evidence and paired superiority still open.
+Inherited CI #47577232885 at 7fe65a329e2450d283a610efbe752267618c941e:
+Win32/x64 ordinary SDK builds and host loads PASS, existing frozen Legacy
+Win32 supplemental diagnostic FAIL at diagnostic_live_host_smoke.ps1:547,
+zero artifacts. Separate v3 native qualification NOT_RUN.
+
+
+## Source development 13 — temporal support of noninteger pulse relations
+
+Keep the existing noninteger relation decision predicate, including its
+global eligibility, ratio fit, exclusive-event fraction and covering-grid
+suppression. An optional diagnostic ledger retains eligible pairs passing
+the existing exclusivity requirement even when a third measured pulse
+explains at least 90 percent of their union. Record the first covering
+source in original board order and its measured coverage, not a fabricated
+tempo or a proof of musical meter. Both normal and diagnostic calls return
+the same unsuppressed relation list.
+
+Partition each pair's observed extent into disjoint six-second bins,
+merging a final tail shorter than three seconds. Count the two sources'
+observed matched frames and their exact same-view intersection. Each local
+support flag requires three observed beats, at least 65 percent of the
+expected count and at least 35 percent exclusive events. These are research
+support flags, reusing existing exploratory criteria, not newly calibrated
+confidence or a local tempo reestimation. Joint support in a bin does not
+prove that two independent musical voices coexist throughout the bin.
+The existing global eligibility can omit short-lived relations. No inferred
+beats, metadata, terminal change, Hold override or production writer.
+
+The separate noninteger_relation_evidence field uses schema
+rhythm-noninteger-relations-v1 and the four original raw perspectives
+4 through 7, irrespective of selected source or tracking status. It
+recomputes directly from the actual candidate/event boards when serializing.
+Include exact source identities, ratio, global exclusivity, optional
+covering source and coverage, and time bins with observed counts. Validate
+the view/observation clock and source identities. Correlated perspectives
+are not independent votes. Window allocation is bounded at 4096 per pair;
+the diagnostic's overall resource overhead remains unmeasured.
+
+Local exact Git-blob verified source closure: original contract, features,
+periodicity, local, tracking, structure, robust, quality and multiview
+headers and test_tracking.cpp. GCC C++17 -O2 and Clang -O1 ASan/UBSan,
+warnings as errors: test_relation_time 102/102 and original test_tracking
+21/21 per compiler. Eight synthetic 24-second PCM controls at 8 and
+16 kHz, with measured 180/120 candidates, showed joint support in all
+four windows for a continuous pair and only the middle two for a partial
+overlap. The uniform pulse control yielded only explained noninteger pairs.
+A weak third pulse control retained the measured pair; constructed
+covering-grid and purely alternating time-bin controls passed. Exact
+event counts conserved across half-open bins. Two additional executions
+of the full eight-view extraction/tracking pipeline exercised the actual
+raw-view serialization adapter, with malformed view identity/extent
+rejected. Ten serialized JSON records parsed locally.
+
+An original/new parity harness used the exact prior tracking header with
+only its namespace renamed; 208/208 per compiler (eight actual PCM with
+local tracking and 200 deterministic constructed boards without local
+windows). Exact prior relation list, tracker status/source, coverage,
+statistics, choices, alternatives, segments and replay preserved. Six
+compiled GCC mutations detected: missing exclusivity, inclusive window
+boundary, missing tail merge, discarded covering ledger, changed
+optional-ledger relation result and duplicate source admission. The
+optional-ledger output mutation initially survived and was detected
+after adding the explicit combined-output control. Parity and mutation
+harnesses are local evidence, not additional published test files.
+The original host_result_json header receives only a new include and
+one call to the locally compiled/tested serialization adapter. The
+complete ShadowSession/Capture/host_result_json translation unit and
+native foobar hosts were not compiled or run locally in this block.
+Independent music accuracy, resource measurements, scorecard compatibility
+and native parity remain NOT_RUN. No accuracy superiority inferred.
+
+Inherited CI #47579891757 at 6933d5d71b2e4b8732550b1683c0799a9afc71d4:
+both SDK builds and ordinary Win32/x64 host loads PASS, existing frozen
+Legacy Win32 supplemental diagnostic FAIL at diagnostic_live_host_smoke.ps1:547.
+Separate native v3 qualification NOT_RUN.
+
+
+## Source development 14 — acoustic structure and selected local-rate context
+
+Harden section_evidence before using it in the full isolated capture.
+Check decoded run order, all finite/nonnegative features even in short
+runs, regular hop lattice, finite prefix sums, and continuity throughout
+the two adjacent acoustic contexts. A feature count alone cannot prove
+continuity. Permit the existing FFT edge margin only at actual run
+boundaries. Retain the existing two-second contexts, quarter-second
+boundary grid, 80 percent count floor, novelty-band distance, level and
+flux ratios. Compute log differences instead of overflowing ratios.
+Bound candidate window scans at 65536 across runs; no fill-in.
+
+While raw features are available in ShadowSession, collect those
+descriptive acoustic summaries. At serialization join them with separate
+six-second rhythmic contexts from the actual full raw view 4. Replay its
+original tracker and use only consecutive observed beats inside its
+already connected segments. Resolve both endpoints to their exact local
+selected source, ownership and observed matched frames. Allow a cross-
+owner interval only within the same replayed segment and with both
+measured candidate rates within the existing .04 log-distance and 10
+percent interval residual criteria. No inferred beats across phase or
+silence breaks. Two consecutive intervals, at least half the context
+duration and coherent rate support are needed to compare contexts.
+Report similar, integer-related, distinct or unresolved selected rate,
+using exploratory .04/.15 distance and .015 integer ratio tolerances.
+These are descriptions of the selected path, not proof of perceived
+tactus, a unique tempo change, exact transition time, or a learned music
+structure classifier. Track status remains explicit; do not override Hold.
+
+New top-level section_context_evidence uses rhythm-section-context-v1.
+Store one chronological interval board with exact identities, candidate
+BPMs and observed endpoint frames; each available rhythmic context
+references a half-open index range. Unavailable edge contexts and
+unavailable spectral distance are null. No duplicated interval payload
+per overlapping acoustic row. Validate local replay and acoustic shape
+before completing the receipt. Acoustic summary values are produced
+before feature disposal and cannot be independently replayed afterward.
+No terminal fusion, confidence, writer, or previous receipt-field change.
+
+Actual local original/candidate C++17 closure verified by Git blob IDs.
+The original function admitted an interior gap, a missing boundary
+center, off-grid centers and malformed short runs, and produced
+nonfinite output on finite extreme RMS. Five original failure controls
+reproduced. GCC -O2 with warnings as errors: test_section_context 88/88,
+test_section_capture 46/46, original test_section 7/7, total 141/141.
+Clang -O1 ASan/UBSan with warnings as errors: context 88/88 and original
+section 7/7 complete, total 95/95 completed. Full capture sanitizer
+translation unit compiled and first two PCM records (8 assertions)
+passed, but the complete longer execution hit the tool timeout, so
+the capture suite is INCOMPLETE, not PASS for Clang. No new compiled-code
+mutation-suite result claimed.
+
+Ten 24-second focused PCM cases (8/16 kHz, five patterns) and two
+additional phase-reset/silence-gap controls plus silence show stationary
+pulse, instrumentation-frequency proxy change with similar 120 BPM,
+level change with similar 120 BPM, distinct selected 120/180 BPM,
+integer-related selected 120/60 BPM, and no inferred bridge over actual
+segment breaks. Reusing the observed coherent cross-owner interval
+allows the 120/60 control to attain sufficient right context support.
+Twelve full portable eight-view capture cases at both rates include
+the five patterns and silence, PCM SHA256/explicit EOF and real
+host_result_json serialization, plus chunk invariance and invalid
+summary rejection. Exact prior and new GCC receipts for the same twelve
+inputs were byte-identical after removing only the final new field.
+An additional local parser verified 972 new acoustic rows, interval
+ranges, supported frame sums and both endpoint identities/BPM/ownership
+against the original raw local selected candidate boards. No native
+foobar host/SDK execution, independent musical accuracy, native resource
+cost or scorecard compatibility inferred. These are development controls,
+not a blind corpus. Resource overhead is still unmeasured.
+
+Inherited CI #47588994346 at d75725264e0c98b989a2b386b9948c558fddeb36:
+ordinary Win32/x64 SDK builds and host loads PASS, existing frozen Legacy
+Win32 supplemental diagnostic FAIL at diagnostic_live_host_smoke.ps1:547,
+zero artifacts. Separate native v3 qualification remains NOT_RUN.
