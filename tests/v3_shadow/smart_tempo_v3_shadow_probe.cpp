@@ -30,7 +30,7 @@ bool env_present(const wchar_t* key){::SetLastError(ERROR_SUCCESS);wchar_t b[2]{
 void publish(const Request& r,const std::string& data){
  const auto final=receipt_path(r,qual::fixture_count);
  const auto temporary=final+L".partial";
- if(data.size()>64u*1024u*1024u)throw std::runtime_error("probe receipt size");
+ if(data.size()>smart_tempo::rhythm_r6c::receipt_byte_limit)throw std::runtime_error("probe receipt size");
  HANDLE h=::CreateFileW(temporary.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
  if(h==INVALID_HANDLE_VALUE)throw std::runtime_error("probe output create");
  bool ok=true;std::size_t offset=0;

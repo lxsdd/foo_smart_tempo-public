@@ -15,7 +15,10 @@ int main(int argc,char** argv){try{
   if(mode==5)check(!r.decision.source&&intervals.empty()&&evidence.find("\"spectral_distance\":null")!=std::string::npos,"silence no terminal or structural claim");
   if(argc>1)std::cerr<<record;
   if(sr==8000&&mode==1){auto another=capture_pcm(sr,pcm,997);check(section_json(another.rhythm)==evidence&&another.rhythm.decision.source==r.decision.source&&another.pcm_sha256==c.pcm_sha256,"section evidence and decision invariant to chunking");
-   auto bad=c;bad.rhythm.sections[0].nleft=0;bool rejected=false;try{(void)host_result_json(bad);}catch(const std::invalid_argument&){rejected=true;}check(rejected,"invalid acoustic summary cannot publish complete receipt");}
+   auto bad=c;bad.rhythm.sections[0].nleft=0;bool rejected=false;try{(void)host_result_json(bad);}catch(const std::invalid_argument&){rejected=true;}check(rejected,"invalid acoustic summary cannot publish complete receipt");
+   rejected=false;try{(void)host_result_json(c,{},64);}catch(const std::exception&){rejected=true;}check(rejected,"complete host result cannot exceed configured receipt limit");
+   unsigned calls=0;rejected=false;try{(void)host_result_json(c,[&]{if(++calls==2)throw std::runtime_error("receipt cancellation");});}catch(const std::runtime_error&){rejected=true;}check(rejected&&calls==2,"host result cancellation prevents delivery");
+   check(host_result_json(c)==record,"budget and cancellation failures leave original capture unchanged");}
  }
  (void)argv;std::cout<<"TOTAL "<<passed<<" PASS / "<<failed<<" FAIL\n";return failed?1:0;
 }catch(const std::exception& e){std::cerr<<"ERROR "<<e.what()<<'\n';return 2;}}

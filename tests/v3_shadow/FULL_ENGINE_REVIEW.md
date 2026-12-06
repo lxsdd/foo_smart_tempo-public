@@ -1,6 +1,6 @@
 # Smart Tempo 3.0 — full engine review and consolidation
 
-Status: **OPEN — tranches A and B consolidated; full portable suite PASS, full review not accepted.**
+Status: **OPEN — tranches A/B consolidated; tranche C focused tests PASS, integrated/full current gate NOT_RUN, full review not accepted.**
 Review baseline: engine commit `6410ebd21ff2aa67043fa00606da058f5afe12d6`, tree
 `e70aec077b208aa903447340d38677c735a1ab27` (source development 14).
 Only the isolated v3 engine and its portable development tests are in
@@ -183,3 +183,85 @@ bounded cancellation and serialization/resource cost, static analysis and
 broader targeted mutations remain open. No functional expansion until
 those review findings are resolved or explicitly dispositioned with
 evidence. Native-only gates remain independently owned by PR46.
+
+
+## Tranche C — digest integrity and bounded receipt serialization
+
+Baseline: `448bf813262e9026ac562cd0cd4d9d753f021246`. No changes to candidate construction,
+thresholds, decision policy, Hold or previous receipt-field definitions.
+
+C08: PCM digest updates now validate the complete supplied block and
+its byte extent before modifying SHA-256 state. The original implementation
+could retain a valid prefix of an otherwise rejected PCM block and silently
+accept an empty update after finalization. Both failures reproduced with the
+exact original digest header and both fixed. The caller must keep PCM memory
+immutable throughout the synchronous call. Raw SHA-256 consumes chunks into
+its existing 64-byte compression block; canonical IEEE binary32 little-
+endian PCM bytes are batched in fixed 4096-byte scratch storage rather than
+calling SHA update once for each sample. Signed zero, subnormal handling,
+normalized range and input byte ordering remain unchanged. No altered
+fingerprint format, waveform processing or decode contract.
+
+C09: Enforce the existing 64 MiB synthetic receipt limit during
+serialization rather than only at native publication. ReceiptBuffer owns a
+bounded logical byte string, checks the limit before append, checks for
+cancellation at each 65536-byte boundary and final delivery, and never
+returns a partial result after a failed append or callback. The stream
+preserves the prior classic locale and precision formatting. The logical
+byte limit is not an RSS ceiling; allocation capacity and analysis state
+still require measurement. The host serializer now uses this buffer,
+with the existing native guard checkpoint forwarded through serialization
+and called between major evidence stages. The native publication cap uses
+the same constant and remains a defense in depth. The actual serialization
+stage may still contain lengthy uninterrupted computation between checks;
+this is not a hard in-process deadline or a proof of native cancellation.
+
+New test_digest_receipt: 96/96 per compiler, GCC C++17 -O2 and Clang
+C++17 -O1 ASan/UBSan, nonrecovering sanitizers and strict warnings as errors.
+Sixty checks against independently calculated hashlib SHA-256 references
+(12 generated sample lengths, five chunkings), signed zero/subnormal and
+raw SHA reference vectors, all-or-none invalid PCM block handling, invalid
+extent and closed digest controls. Actual stereo PCM16 fixture admission
+using the original fixture_admission.hpp across the 4096-frame boundary
+(4101 frames, 16 kHz), independently calculated WAV and PCM hashes;
+changed final sample, truncation, appended byte and cancellation rejected.
+Standard formatted JSON byte parity at exact output limit, negative one-
+byte/bulk overruns, callback cancellation, clearing stream after failure,
+and double-finalization controls. Six compiled GCC mutants were behaviorally
+detected: byte order, partial digest mutation, closed-empty update,
+missing receipt limit, missing checkpoint and missing poison on failure.
+
+Local exploratory digest-only benchmark (GCC -O2, 15 seconds stereo
+48 kHz equivalent samples hashed eight times, three alternating runs):
+original 249.276/245.763/232.399 ms, new 219.224/195.867/241.328 ms.
+All six digests identical, aa68062a175754c33e2a097c4eb5af52444d661384396b7c76e5795ef1525f18.
+Timing variability precludes an engine/native speedup claim. No whole-
+engine resource measurement.
+
+Scope: exact local original pcm_digest.hpp and fixture_admission.hpp
+Git blobs verified. New digest, buffer, test and runner blobs independently
+match the locally executed bytes. Runner reports PARTIAL_PORTABLE 1/29
+PASS for both compilers. The prior 28/28 full-suite result is historical,
+not a PASS for this commit. Direct Git connection fails DNS; public raw
+access unavailable; remaining original source closure is not materialized
+in this session. The source-reviewed host receipt, guarded-capture adapter,
+native probe and three additional original test_section_capture assertions
+were edited in the exact repository sources but their integrated
+translation unit and full 29-suite run are NOT_RUN locally. The runner
+correctly rejects the incomplete full checkout. No full receipt byte
+parity or native compile/runtime result is inferred from the standalone
+formatted-stream test. Complete integrated regression, including original
+fixture/section capture and byte-level full receipt comparisons, is
+required before accepting this tranche. No new accuracy, native
+performance, source identity or no-write qualification inferred.
+
+Inherited CI #47594109142 at the tranche-B SHA: ordinary Win32/x64 SDK
+builds and host loads PASS, existing frozen Legacy Win32 supplemental
+diagnostic FAIL at diagnostic_live_host_smoke.ps1:547, zero artifacts.
+Native v3 qualification remains NOT_RUN, independently owned by PR46.
+
+Next review: restore and execute complete source closure (29/29 portable),
+validate the original host receipt adapter, then close warning-ledger
+integrity, capture-envelope validation, evidence completeness and
+redundant replay/resource checks. Full review remains OPEN. No new
+functional expansion, Legacy changes, production writer or release.

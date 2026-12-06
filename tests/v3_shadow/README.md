@@ -771,3 +771,16 @@ Clang ASan/UBSan, both exit zero. Twelve complete PCM receipts remain
 byte-identical to tranche A. See FULL_ENGINE_REVIEW.md for the superseding
 gate and still-open register. Native Win32/x64 v3 qualification and
 resource/accuracy comparison NOT_RUN; no production writer or release.
+
+
+## Full engine review — tranche C
+
+Digest block integrity and bounded receipt serialization; see
+[FULL_ENGINE_REVIEW.md](FULL_ENGINE_REVIEW.md). New focused suite 96/96
+under GCC and Clang ASan/UBSan, six compiled mutants detected, two
+original digest faults reproduced, actual original PCM16 fixture admission
+verified. The portable runner now lists 29 suites. Only the focused suite
+was executed against this change; the original host adapter integration
+and complete current suite are NOT_RUN, prior full 28/28 is historical.
+No changed terminal decision, thresholds, or receipt-field definitions.
+Full review remains OPEN; native qualification is independently owned.

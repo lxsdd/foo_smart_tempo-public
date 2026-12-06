@@ -23,6 +23,6 @@ std::string guarded_receipt(std::istream& carrier,const FixtureSpec& spec,std::u
  if(!result.eof_observed||result.frames!=before.frames||result.pcm_sha256!=before.pcm_sha256||!rhythm_r6b::same_format(result.format,c.format))throw std::invalid_argument("capture identity mismatch");
  rewind_carrier(carrier);auto after=admit(carrier,spec,checkpoint);check();
  if(before.frames!=after.frames||before.bytes!=after.bytes||before.wav_sha256!=after.wav_sha256||before.pcm_sha256!=after.pcm_sha256)throw std::invalid_argument("fixture changed during capture");
- auto output=rhythm_r6c::host_result_json(result);check();return output;
+ auto output=rhythm_r6c::host_result_json(result,checkpoint);check();return output;
 }
 }
