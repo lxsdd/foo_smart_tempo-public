@@ -1,0 +1,67 @@
+#include "rhythm_relation_receipt.hpp"
+#include <iostream>
+#include <sstream>
+#include <locale>
+using namespace smart_tempo::rhythm_r3;
+unsigned pass=0,fail=0;
+void check(bool ok,const char* name){std::cout<<(ok?"PASS ":"FAIL ")<<name<<'\n';ok?++pass:++fail;}
+template<class F> void reject(F f,const char* name){bool caught=false;try{f();}catch(const std::invalid_argument&){caught=true;}check(caught,name);}
+std::vector<float> signal(unsigned sr,unsigned mode){
+ std::vector<float> pcm(sr*24);
+ auto pulse=[&](double time,double hz,double amp){auto at=std::size_t(std::llround(time*sr));for(unsigned j=0;j<100&&at+j<pcm.size();++j)pcm[at+j]+=float(amp*std::exp(-double(j)/40)*std::sin(2*pi*hz*j/sr));};
+ // The fixture parameters are used only to generate audio. No reference
+ // tempo, class or grid is passed to the extractor or candidate analyzer.
+ for(unsigned i=0;i<72;++i){double t=.15+i/3.;if(mode!=2||t<18)pulse(t,240,.42);}
+ for(unsigned i=0;i<48;++i){double t=.15+i/2.;if(mode!=1&&(mode!=2||t>=6))pulse(t,730,.42);}
+ if(mode==3)for(unsigned i=0;i<144;++i)pulse(.15+i/6.,1500,.1);
+ return pcm;
+}
+const Pulse& source(const ResearchResult& r,Identity id){auto it=std::find_if(r.pulses.begin(),r.pulses.end(),[&](const Pulse& p){return p.id==id;});if(it==r.pulses.end())throw std::logic_error("foreign source");return *it;}
+void exact_counts(const RelationEvidence& q,const ResearchResult& g){
+ const auto& a=source(g,q.pair.a);const auto& b=source(g,q.pair.b);const auto extent=g.observations.at(0).decoded;
+ std::size_t na=0,nb=0,ns=0;Frame next=extent.begin;bool valid=true;
+ for(auto w:q.windows){std::size_t aa=0,bb=0,ss=0;for(auto t:a.matched)if(t>=w.span.begin&&t<w.span.end){++aa;ss+=std::binary_search(b.matched.begin(),b.matched.end(),t);}for(auto t:b.matched)if(t>=w.span.begin&&t<w.span.end)++bb;
+  valid=valid&&w.span.begin==next&&w.span.end>w.span.begin&&w.span.end<=extent.end&&aa==w.matched_a&&bb==w.matched_b&&ss==w.shared;next=w.span.end;na+=aa;nb+=bb;ns+=ss;
+ }
+ check(valid&&next==extent.end&&na==a.matched.size()&&nb==b.matched.size()&&q.pair.exclusive_a==1.-double(ns)/na&&q.pair.exclusive_b==1.-double(ns)/nb,"window counts conserve original observed event identities");
+}
+int main(int argc,char** argv){try{
+ const unsigned rate=1200;const Span span{0,24*rate};Pulse a{{1,2},{1,1},180,1,1,1,{}},b{{1,3},{1,1},120,1,1,1,{}};
+ for(Frame t=100;t<span.end;t+=400)a.matched.push_back(t);
+ for(Frame t=100;t<span.end;t+=600)b.matched.push_back(t);
+ auto w=relation_windows(a,b,span,rate);check(w.size()==4&&std::all_of(w.begin(),w.end(),[](auto x){return x.supported_a&&x.supported_b&&x.matched_a==18&&x.matched_b==12&&x.shared==6;}),"complete 3:2 co-occurring support");
+ auto x=a,y=b;x.matched.erase(std::lower_bound(x.matched.begin(),x.matched.end(),18*rate),x.matched.end());y.matched.erase(y.matched.begin(),std::lower_bound(y.matched.begin(),y.matched.end(),6*rate));w=relation_windows(x,y,span,rate);check(w.size()==4&&w[0].supported_a&&!w[0].supported_b&&w[1].supported_a&&w[1].supported_b&&w[2].supported_a&&w[2].supported_b&&!w[3].supported_a&&w[3].supported_b,"local coexistence versus separate sections");
+ x=a;y=b;x.matched.erase(std::lower_bound(x.matched.begin(),x.matched.end(),12*rate),x.matched.end());y.matched.erase(y.matched.begin(),std::lower_bound(y.matched.begin(),y.matched.end(),12*rate));w=relation_windows(x,y,span,rate);check(std::none_of(w.begin(),w.end(),[](auto q){return q.supported_a&&q.supported_b;}),"alternating sections not joint support");
+ w=relation_windows(a,a,span,rate);check(std::none_of(w.begin(),w.end(),[](auto q){return q.supported_a||q.supported_b;}),"identical grid has no exclusive evidence");
+ x=a;y=b;x.matched.clear();y.matched.clear();w=relation_windows(x,y,{0,8*rate},rate);check(w.size()==1&&w[0].span.end==8*rate&&!w[0].supported_a&&!w[0].supported_b,"short tail merged and empty observation not evidence");
+ w=relation_windows(x,y,{0,9*rate},rate);check(w.size()==2&&w[0].span.end==6*rate&&w[1].span.begin==6*rate&&w[1].span.end==9*rate,"three-second tail retained");
+ const Frame max=std::numeric_limits<Frame>::max();w=relation_windows(x,y,{max-8*rate,max},rate);check(w.size()==1&&w.front().span.end==max,"near-maximum frame clock");
+ x.matched={0,6*rate};y.matched={0,6*rate};w=relation_windows(x,y,{0,9*rate},rate);check(w[0].shared==1&&w[1].shared==1&&!w[0].supported_a&&!w[1].supported_b,"half-open boundary and insufficient counts");
+ reject([&]{relation_windows(a,b,span,0);},"zero sample rate rejected");reject([&]{relation_windows(a,b,{100,100},rate);},"empty extent rejected");x=a;x.bpm=std::numeric_limits<double>::quiet_NaN();reject([&]{relation_windows(x,b,span,rate);},"nonfinite tempo rejected");x=a;std::swap(x.matched[0],x.matched[1]);reject([&]{relation_windows(x,b,span,rate);},"unordered matches rejected");x=a;x.matched[1]=x.matched[0];reject([&]{relation_windows(x,b,span,rate);},"duplicate matches rejected");x=a;x.matched.push_back(span.end);reject([&]{relation_windows(x,b,span,rate);},"exclusive extent end rejected");
+ bool bounded=false;try{relation_windows(Pulse{{1,2},{1,1},180,1,1,1,{}},Pulse{{1,3},{1,1},120,1,1,1,{}},{0,Frame(4097)*6*rate},rate);}catch(const std::length_error&){bounded=true;}check(bounded,"bounded time-window allocation");
+ ResearchResult board{{{{1,1},span}},{a,b},{{}}};std::vector<Frame> events;std::set_union(a.matched.begin(),a.matched.end(),b.matched.begin(),b.matched.end(),std::back_inserter(events));for(auto t:events)board.onsets[0].push_back({t,1.,{}});
+ auto rel=relations(board,0,rate);auto ledger=relation_evidence(board,0,rate);check(rel.size()==1&&ledger.size()==1&&same_relation(rel[0],ledger[0].pair)&&!ledger[0].covering_source,"unexplained pair retains original relation");exact_counts(ledger.at(0),board);
+ Pulse c{{1,4},{1,1},360,1,1,1,{}};for(Frame t=100;t<span.end;t+=200)c.matched.push_back(t);board.pulses.push_back(c);board.onsets[0].clear();for(auto t:c.matched)board.onsets[0].push_back({t,1.,{}});rel=relations(board,0,rate);ledger=relation_evidence(board,0,rate);check(rel.empty()&&ledger.size()==1&&ledger[0].covering_source==std::optional<Identity>{c.id}&&ledger[0].covering_fraction==1.,"measured covering source explains union without erasing diagnostic");exact_counts(ledger.at(0),board);
+ std::vector<RelationEvidence> direct;check(analyze_relations(board,0,rate,&direct).empty()&&direct.size()==1&&direct[0].covering_source==ledger[0].covering_source,"optional ledger does not change relation output");
+ auto bad=board;bad.pulses[1].id=bad.pulses[0].id;reject([&]{relation_evidence(bad,0,rate);},"duplicate source identity rejected");bad=board;bad.pulses[1].id.analysis=2;reject([&]{relation_evidence(bad,0,rate);},"foreign source identity rejected");bad=board;bad.pulses[1].matched[1]++;reject([&]{relation_evidence(bad,0,rate);},"unobserved matched frame rejected");bad=board;bad.onsets.clear();reject([&]{relation_evidence(bad,0,rate);},"missing observation events rejected");
+ for(unsigned sr:{8000u,16000u})for(unsigned mode=0;mode<4;++mode){
+  auto pcm=signal(sr,mode);Extractor ex(sr,1);ex.push(0,pcm.data(),pcm.size());auto g=analyze(ex.finish(),32769);auto rows=relation_evidence(g,0,sr);auto original=relations(g,0,sr);
+  std::size_t count=0;bool unchanged=true;for(const auto& row:rows){if(!row.covering_source){unchanged=unchanged&&count<original.size()&&same_relation(row.pair,original[count]);++count;}}
+  check(unchanged&&count==original.size(),"diagnostic retains all original unsuppressed relation IDs in order");
+  auto target=std::find_if(rows.begin(),rows.end(),[&](const auto& row){return std::abs(source(g,row.pair.a).bpm-180)<1&&std::abs(source(g,row.pair.b).bpm-120)<1;});
+  if(mode==1){check(target==rows.end()&&!rows.empty()&&std::all_of(rows.begin(),rows.end(),[](const auto& q){return q.covering_source.has_value();}),"actual single-pulse PCM only explained noninteger candidates");}
+  else{check(target!=rows.end()&&!target->covering_source&&target->pair.numerator==3&&target->pair.denominator==2,"actual PCM measured 3:2 pair retained");if(target!=rows.end()){std::vector<int> flags;for(auto q:target->windows)flags.push_back(2*q.supported_a+q.supported_b);check(flags==(mode==2?std::vector<int>{2,3,3,1}:std::vector<int>{3,3,3,3}),"actual PCM full versus localized dual-pulse support");}}
+  for(const auto& row:rows)exact_counts(row,g);
+  std::ostringstream json;json.imbue(std::locale::classic());relation_view_json(json,g,0,sr,4);check(json.str().find("\"view\":4,\"pairs\":[")!=std::string::npos,"serialize actual source-bound relation ledger");
+  if(argc>1)std::cerr<<json.str()<<'\n';
+ }
+ // Full original eight-view pipeline; the serializer adapter reads only the
+ // four raw views, regardless of the tracker status or selected source.
+ for(unsigned mode:{0u,1u}){constexpr unsigned sr=8000;auto pcm=signal(sr,mode);Extractor e(sr,1);e.push(0,pcm.data(),pcm.size());auto raw=e.finish();auto robust=smart_tempo::rhythm_r5::suppress_background(raw);std::vector<smart_tempo::rhythm_r5b::View> views;for(unsigned i=0;i<8;++i)views.push_back(smart_tempo::rhythm_r5b::analyze_view(i<4?robust.features:raw,i));
+  std::ostringstream o;o.imbue(std::locale::classic());relation_raw_views_json(o,views,sr);auto text=o.str();check(text.find("\"schema\":\"rhythm-noninteger-relations-v1\"")!=std::string::npos&&text.find("\"view\":4")!=std::string::npos&&text.find("\"view\":7")!=std::string::npos&&text.find("\"view\":0")==std::string::npos,"actual eight-view serializer reads raw perspectives only");
+  auto rows=relation_evidence(views[4].global,0,sr);check(!rows.empty()&&(mode==0?std::any_of(rows.begin(),rows.end(),[](auto& q){return !q.covering_source;}):std::all_of(rows.begin(),rows.end(),[](auto& q){return q.covering_source.has_value();})),"raw full view preserves positive and negative controls");
+  auto changed=views;changed.pop_back();reject([&]{relation_raw_views_json(o,changed,sr);},"incomplete view list rejected");changed=views;changed[5].index=4;reject([&]{relation_raw_views_json(o,changed,sr);},"duplicate raw view rejected");changed=views;changed[6].global.observations[0].id.analysis++;reject([&]{relation_raw_views_json(o,changed,sr);},"foreign view analysis rejected");changed=views;changed[7].global.observations[0].decoded.end--;reject([&]{relation_raw_views_json(o,changed,sr);},"mixed view clock rejected");
+  if(argc>1)std::cerr<<text<<'\n';
+ }
+ (void)argv;std::cout<<"TOTAL "<<pass<<" PASS / "<<fail<<" FAIL\n";return fail?1:0;
+}catch(const std::exception& e){std::cerr<<"ERROR "<<e.what()<<'\n';return 2;}}

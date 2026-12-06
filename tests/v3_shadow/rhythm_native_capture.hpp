@@ -1,0 +1,32 @@
+#pragma once
+#include "rhythm_shadow.hpp"
+#include "pcm_digest.hpp"
+#include <type_traits>
+namespace smart_tempo::rhythm_r6b {
+using namespace rhythm_r5f;
+// The pull provider owns an exclusive fresh decoder for ONE approved synthetic
+// physical track. EOF is an explicit event, never inferred from duration or
+// a zero-size data block. No seek, padding, clipping or sample-rate conversion.
+struct Format {unsigned rate,channels; std::uint64_t channel_mask;};
+inline bool same_format(Format a,Format b){return a.rate==b.rate&&a.channels==b.channels&&a.channel_mask==b.channel_mask;}
+enum class PullKind { data,eof };
+template<class Sample> struct Block {PullKind kind; Format format; const Sample* samples;std::size_t frames;};
+struct CaptureContract {Format format;Frame expected_frames;std::string expected_pcm_sha256;};
+struct CapturedShadow {ShadowResult rhythm;std::string pcm_sha256;Format format;Frame frames;std::size_t data_blocks;bool eof_observed;};
+inline bool valid_hash(const std::string& s){return s.size()==64&&s.find_first_not_of("0123456789abcdef")==std::string::npos;}
+inline void check_contract(const CaptureContract& c){auto f=c.format;if(f.rate<8000||f.rate>192000||f.channels<1||f.channels>8||!c.expected_frames||!valid_hash(c.expected_pcm_sha256))throw std::invalid_argument("capture contract");if(f.channel_mask){auto v=f.channel_mask;unsigned n=0;while(v){n+=unsigned(v&1);v>>=1;}if(n!=f.channels)throw std::invalid_argument("channel mask");}}
+// Pull must keep sample memory valid until next call. The expected digest is
+// checked before finish (no analysis of mismatched input). It is only an
+// integrity guard, not a feature or a BPM prior. Bounded temporary PCM buffer.
+template<class Pull> CapturedShadow capture(Pull&& pull,const CaptureContract& c,std::function<void()> checkpoint={},std::size_t feature_budget=360000){
+ check_contract(c);auto check=[&]{if(checkpoint)checkpoint();};check();ShadowSession session(c.format.rate,c.format.channels,c.expected_frames,checkpoint,feature_budget);Sha256 hash;Frame next=0;std::size_t blocks=0;std::vector<float> converted(4096*c.format.channels);
+ for(;;){check();auto b=pull();check();if(b.kind==PullKind::eof){if(b.frames||b.samples)throw std::invalid_argument("EOF with data");break;}
+  if(b.kind!=PullKind::data||!same_format(c.format,b.format)||!b.samples||!b.frames||b.frames>c.expected_frames-next||b.frames>std::numeric_limits<std::size_t>::max()/c.format.channels)throw std::invalid_argument("decoder block or extent");
+  if(blocks==std::numeric_limits<std::size_t>::max())throw std::length_error("decoder block count");
+  ++blocks;
+  for(std::size_t off=0;off<b.frames;){check();auto n=std::min<std::size_t>(4096,b.frames-off);for(std::size_t j=0;j<n*c.format.channels;++j){double x=static_cast<double>(b.samples[off*c.format.channels+j]);if(!std::isfinite(x)||std::abs(x)>1.)throw std::invalid_argument("SDK sample outside normalized contract");converted[j]=static_cast<float>(x);}update_pcm(hash,converted.data(),n*c.format.channels);session.push(next,converted.data(),n);next+=n;off+=n;}
+ }
+ if(next!=c.expected_frames)throw std::invalid_argument("EOF extent mismatch");
+ auto digest=hash.finish();if(digest!=c.expected_pcm_sha256)throw std::invalid_argument("PCM fingerprint mismatch");check();auto r=session.finish();check();return {std::move(r),std::move(digest),c.format,next,blocks,true};
+}
+}
