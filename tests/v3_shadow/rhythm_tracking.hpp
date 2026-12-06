@@ -1,5 +1,6 @@
 #pragma once
 #include "rhythm_local.hpp"
+#include "rhythm_relation_time.hpp"
 #include <numeric>
 namespace smart_tempo::rhythm_r3 {
 using namespace rhythm_r1;
@@ -22,7 +23,10 @@ struct SliceChoice {Span support,owned;std::optional<Identity> source;double bpm
 struct Relation {Identity a,b;unsigned numerator,denominator;double exclusive_a,exclusive_b;};
 struct Track { Identity observation;std::vector<SliceChoice> choices;std::vector<BeatSegment> segments;std::vector<Relation> relations;std::vector<Identity> alternative_sources;double coverage=0;std::optional<TempoStats> stats;enum class Status{insufficient,ambiguous,stable,variable,partial} status=Status::insufficient;std::optional<Identity> stable_source;};
 inline bool near(double a,double b,double tol){return std::abs(std::log(a/b))<=tol;}
-inline std::vector<Relation> relations(const ResearchResult& r,std::size_t i,unsigned rate){
+// Retain the original decision predicate and optionally expose its covering
+// source and local evidence. No change to decision thresholds or Hold.
+struct RelationEvidence {Relation pair;std::optional<Identity> covering_source;double covering_fraction;std::vector<RelationWindow> windows;};
+inline std::vector<Relation> analyze_relations(const ResearchResult& r,std::size_t i,unsigned rate,std::vector<RelationEvidence>* ledger){
  std::vector<Relation> out;auto span=r.observations.at(i).decoded;auto& ev=r.onsets.at(i);std::vector<const Pulse*> eligible;
  for(auto& p:r.pulses)if(p.observation==r.observations[i].id){auto e=measure(p,ev,span,rate);if(e.occupancy>=.75&&e.phase_coherence>=.8&&e.event_fraction>=.20)eligible.push_back(&p);}
  for(auto a:eligible)for(auto b:eligible){if(a->bpm<=b->bpm)continue;double ratio=a->bpm/b->bpm;unsigned num=0,den=0;double err=.015;
@@ -31,11 +35,20 @@ inline std::vector<Relation> relations(const ResearchResult& r,std::size_t i,uns
  // A pair of subdivisions of one better-supported pulse is not evidence
  // of two independent rhythms. Require unexplained union events.
  std::vector<Frame> combined;std::set_union(a->matched.begin(),a->matched.end(),b->matched.begin(),b->matched.end(),std::back_inserter(combined));
- bool explained=false;for(auto c:eligible){if(c==a||c==b||c->matched.size()<std::max(a->matched.size(),b->matched.size()))continue;std::vector<Frame> covered;std::set_intersection(combined.begin(),combined.end(),c->matched.begin(),c->matched.end(),std::back_inserter(covered));if(double(covered.size())/combined.size()>=.90){explained=true;break;}}
- if(explained)continue;
+ const Pulse* covering=nullptr;double covering_fraction=0;for(auto c:eligible){if(c==a||c==b||c->matched.size()<std::max(a->matched.size(),b->matched.size()))continue;std::vector<Frame> covered;std::set_intersection(combined.begin(),combined.end(),c->matched.begin(),c->matched.end(),std::back_inserter(covered));const double fraction=double(covered.size())/combined.size();if(fraction>=.90){covering=c;covering_fraction=fraction;break;}}
+ if(covering&&!ledger)continue;
  std::vector<Frame> common;std::set_intersection(a->matched.begin(),a->matched.end(),b->matched.begin(),b->matched.end(),std::back_inserter(common));double ea=1.-double(common.size())/a->matched.size(),eb=1.-double(common.size())/b->matched.size();
- if(ea>=.35&&eb>=.35)out.push_back({a->id,b->id,num,den,ea,eb});}
+ if(ea>=.35&&eb>=.35){Relation q{a->id,b->id,num,den,ea,eb};if(!covering)out.push_back(q);
+ if(ledger)ledger->push_back({q,covering?std::optional<Identity>{covering->id}:std::nullopt,covering_fraction,relation_windows(*a,*b,span,rate)});}}
  return out;
+}
+inline std::vector<Relation> relations(const ResearchResult& r,std::size_t i,unsigned rate){return analyze_relations(r,i,rate,nullptr);}
+inline std::vector<RelationEvidence> relation_evidence(const ResearchResult& r,std::size_t i,unsigned rate){
+ const auto& obs=r.observations.at(i);
+ if(!rate||!obs.id.analysis||!obs.id.serial||obs.decoded.begin>=obs.decoded.end||r.observations.size()!=r.onsets.size())throw std::invalid_argument("relation evidence observation");
+ std::unordered_set<std::uint64_t> ids{obs.id.serial};
+ for(const auto& p:r.pulses)if(p.observation==obs.id){if(p.id.analysis!=obs.id.analysis||!p.id.serial||!ids.insert(p.id.serial).second)throw std::invalid_argument("relation evidence source identity");}
+ std::vector<RelationEvidence> out;(void)analyze_relations(r,i,rate,&out);return out;
 }
 inline double transition(const Node& a,const Node& b){if(!a.pulse&&!b.pulse)return 0;if(!a.pulse||!b.pulse)return .04;return .10*std::min(2.,std::abs(std::log(a.pulse->bpm/b.pulse->bpm)))+(near(a.pulse->bpm,b.pulse->bpm,.15)?0:.08);}
 // Tail-anchored context avoids starving slow pulses in the last short window.

@@ -583,3 +583,74 @@ Inherited CI #47577232885 at 7fe65a329e2450d283a610efbe752267618c941e:
 Win32/x64 ordinary SDK builds and host loads PASS, existing frozen Legacy
 Win32 supplemental diagnostic FAIL at diagnostic_live_host_smoke.ps1:547,
 zero artifacts. Separate v3 native qualification NOT_RUN.
+
+
+## Source development 13 — temporal support of noninteger pulse relations
+
+Keep the existing noninteger relation decision predicate, including its
+global eligibility, ratio fit, exclusive-event fraction and covering-grid
+suppression. An optional diagnostic ledger retains eligible pairs passing
+the existing exclusivity requirement even when a third measured pulse
+explains at least 90 percent of their union. Record the first covering
+source in original board order and its measured coverage, not a fabricated
+tempo or a proof of musical meter. Both normal and diagnostic calls return
+the same unsuppressed relation list.
+
+Partition each pair's observed extent into disjoint six-second bins,
+merging a final tail shorter than three seconds. Count the two sources'
+observed matched frames and their exact same-view intersection. Each local
+support flag requires three observed beats, at least 65 percent of the
+expected count and at least 35 percent exclusive events. These are research
+support flags, reusing existing exploratory criteria, not newly calibrated
+confidence or a local tempo reestimation. Joint support in a bin does not
+prove that two independent musical voices coexist throughout the bin.
+The existing global eligibility can omit short-lived relations. No inferred
+beats, metadata, terminal change, Hold override or production writer.
+
+The separate noninteger_relation_evidence field uses schema
+rhythm-noninteger-relations-v1 and the four original raw perspectives
+4 through 7, irrespective of selected source or tracking status. It
+recomputes directly from the actual candidate/event boards when serializing.
+Include exact source identities, ratio, global exclusivity, optional
+covering source and coverage, and time bins with observed counts. Validate
+the view/observation clock and source identities. Correlated perspectives
+are not independent votes. Window allocation is bounded at 4096 per pair;
+the diagnostic's overall resource overhead remains unmeasured.
+
+Local exact Git-blob verified source closure: original contract, features,
+periodicity, local, tracking, structure, robust, quality and multiview
+headers and test_tracking.cpp. GCC C++17 -O2 and Clang -O1 ASan/UBSan,
+warnings as errors: test_relation_time 102/102 and original test_tracking
+21/21 per compiler. Eight synthetic 24-second PCM controls at 8 and
+16 kHz, with measured 180/120 candidates, showed joint support in all
+four windows for a continuous pair and only the middle two for a partial
+overlap. The uniform pulse control yielded only explained noninteger pairs.
+A weak third pulse control retained the measured pair; constructed
+covering-grid and purely alternating time-bin controls passed. Exact
+event counts conserved across half-open bins. Two additional executions
+of the full eight-view extraction/tracking pipeline exercised the actual
+raw-view serialization adapter, with malformed view identity/extent
+rejected. Ten serialized JSON records parsed locally.
+
+An original/new parity harness used the exact prior tracking header with
+only its namespace renamed; 208/208 per compiler (eight actual PCM with
+local tracking and 200 deterministic constructed boards without local
+windows). Exact prior relation list, tracker status/source, coverage,
+statistics, choices, alternatives, segments and replay preserved. Six
+compiled GCC mutations detected: missing exclusivity, inclusive window
+boundary, missing tail merge, discarded covering ledger, changed
+optional-ledger relation result and duplicate source admission. The
+optional-ledger output mutation initially survived and was detected
+after adding the explicit combined-output control. Parity and mutation
+harnesses are local evidence, not additional published test files.
+The original host_result_json header receives only a new include and
+one call to the locally compiled/tested serialization adapter. The
+complete ShadowSession/Capture/host_result_json translation unit and
+native foobar hosts were not compiled or run locally in this block.
+Independent music accuracy, resource measurements, scorecard compatibility
+and native parity remain NOT_RUN. No accuracy superiority inferred.
+
+Inherited CI #47579891757 at 6933d5d71b2e4b8732550b1683c0799a9afc71d4:
+both SDK builds and ordinary Win32/x64 host loads PASS, existing frozen
+Legacy Win32 supplemental diagnostic FAIL at diagnostic_live_host_smoke.ps1:547.
+Separate native v3 qualification NOT_RUN.
