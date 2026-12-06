@@ -8,7 +8,7 @@ CapturedShadow run(unsigned rate,const std::vector<float>& pcm,std::size_t chunk
 std::string evidence(const ShadowResult& r){std::ostringstream o;slower_metric_json(o,r);return o.str();}
 int main(){try{
  for(unsigned sr:{8000u,16000u})for(unsigned cycle:{1u,2u,3u,4u}){
-  auto pcm=signal(sr,cycle);auto x=run(sr,pcm,pcm.size());const auto& r=x.rhythm;
+  auto pcm=signal(sr,cycle);auto x=run(sr,pcm,pcm.size());const auto& r=x.data().rhythm;
   check(r.complete&&r.views.size()==8&&r.decision.source&&r.decision.status==Track::Status::stable&&std::abs(r.decision.bpm-240)<1,"actual PCM retains terminal 240 BPM source");
   check(r.slower.size()==(cycle==1?0u:cycle==2?2u:1u),"actual PCM slower evidence cardinality");
   bool expected=cycle==1?r.slower.empty():std::any_of(r.slower.begin(),r.slower.end(),[&](const SlowerMetric& a){return a.ratio==cycle&&!a.shorter_pattern;});check(expected,"actual PCM recurring 2/3/4 accent level detected, flat excluded");
@@ -16,8 +16,8 @@ int main(){try{
   check(cycle!=2||std::any_of(r.slower.begin(),r.slower.end(),[](const auto& a){return a.ratio==4&&a.shorter_pattern;}),"fourfold repetition flagged as correlated shorter pattern");
   auto record=host_result_json(x);check(record.find("\"slower_metric_evidence\":"+evidence(r))!=std::string::npos&&record.find("\"write_enabled\":false")!=std::string::npos,"separate serialized evidence, writer disabled");
  }
- auto pcm=signal(8000,2);auto x=run(8000,pcm,pcm.size()),y=run(8000,pcm,997);const auto& r=x.rhythm;check(evidence(r)==evidence(y.rhythm)&&r.decision.source==y.rhythm.decision.source,"chunk-invariant full diagnostic");
- auto weak=run(8000,signal(8000,2,.70),4096);check(weak.rhythm.slower.empty(),"weak contrast cannot assert slower accent evidence");
+ auto pcm=signal(8000,2);auto x=run(8000,pcm,pcm.size()),y=run(8000,pcm,997);const auto& r=x.data().rhythm;check(evidence(r)==evidence(y.data().rhythm)&&r.decision.source==y.data().rhythm.decision.source,"chunk-invariant full diagnostic");
+ auto weak=run(8000,signal(8000,2,.70),4096);check(weak.data().rhythm.slower.empty(),"weak contrast cannot assert slower accent evidence");
  auto reject=[&](auto edit,const char* name){auto bad=r;edit(bad);bool caught=false;try{(void)evidence(bad);}catch(const std::invalid_argument&){caught=true;}check(caught,name);};
  reject([](auto& z){z.slower[0].incumbent.serial++;},"foreign incumbent");
  reject([](auto& z){z.slower[0].alternative.serial=99999;},"foreign alternative");

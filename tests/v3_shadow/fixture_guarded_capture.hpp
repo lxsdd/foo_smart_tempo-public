@@ -19,8 +19,8 @@ std::string guarded_receipt(std::istream& carrier,const FixtureSpec& spec,std::u
  if(!channel_mask)throw std::invalid_argument("verified channel mask required");
  CaptureContract c{{spec.rate,spec.channels,channel_mask},spec.frames,spec.pcm_sha256};check_contract(c);
  rewind_carrier(carrier);auto before=admit(carrier,spec,checkpoint);check();
- CapturedShadow result=run(c,checkpoint);check();
- if(!result.eof_observed||result.frames!=before.frames||result.pcm_sha256!=before.pcm_sha256||!rhythm_r6b::same_format(result.format,c.format))throw std::invalid_argument("capture identity mismatch");
+ CapturedShadow result=run(c,checkpoint);check();const auto data=result.snapshot();
+ if(!data->eof_observed||data->frames!=before.frames||data->pcm_sha256!=before.pcm_sha256||!rhythm_r6b::same_format(data->format,c.format))throw std::invalid_argument("capture identity mismatch");
  rewind_carrier(carrier);auto after=admit(carrier,spec,checkpoint);check();
  if(before.frames!=after.frames||before.bytes!=after.bytes||before.wav_sha256!=after.wav_sha256||before.pcm_sha256!=after.pcm_sha256)throw std::invalid_argument("fixture changed during capture");
  auto output=rhythm_r6c::host_result_json(result,checkpoint);check();return output;

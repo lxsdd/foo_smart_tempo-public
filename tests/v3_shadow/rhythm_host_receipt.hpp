@@ -16,13 +16,13 @@ inline void frames_json(std::ostream& o,const std::vector<Frame>& b){o<<'[';bool
 inline void span_json(std::ostream& o,Span s){o<<'['<<s.begin<<','<<s.end<<']';}
 inline void pulse_json(std::ostream& o,const Pulse& p,std::size_t index){o<<"{\"index\":"<<index<<",\"id\":";id_json(o,p.id);o<<",\"bpm\":"<<p.bpm<<",\"matched\":";frames_json(o,p.matched);o<<'}';}
 inline std::size_t source_index(const std::vector<Pulse>& board,Identity id){for(std::size_t i=0;i<board.size();++i)if(board[i].id==id)return i;throw std::invalid_argument("source outside original board");}
-inline void validate_receipt(const CapturedShadow& c){
+inline void validate_receipt(const CapturedShadowData& c){
  validate_capture_envelope(c);
  validate_fusion(c.rhythm.decision,c.rhythm.views,c.rhythm.rate); // same-engine replay, not an independent oracle
 }
 namespace detail {
 // Only callers that already validated the complete receipt may use this body.
-inline void write_receipt_json(std::ostream& o,const CapturedShadow& c){
+inline void write_receipt_json(std::ostream& o,const CapturedShadowData& c){
  const auto& r=c.rhythm;const auto& f=r.decision;
  o.imbue(std::locale::classic());o<<std::setprecision(17);
  o<<"{\"schema\":\"rhythm-capture-receipt-v1\",\"pcm_sha256\":\""<<c.pcm_sha256<<"\",\"frames\":"<<c.frames<<",\"rate\":"<<r.rate<<",\"channels\":"<<r.channels<<",\"channel_mask\":"<<c.format.channel_mask<<",\"data_blocks\":"<<c.data_blocks<<",\"eof\":true,\"complete\":true,\"terminal_view\":"<<f.view<<",\"terminal_index\":";
@@ -37,13 +37,14 @@ inline void write_receipt_json(std::ostream& o,const CapturedShadow& c){
  o<<"],\"segments\":[";for(std::size_t j=0;j<t.segments.size();++j){if(j)o<<',';frames_json(o,t.segments[j].beats);}o<<"]}";
 }
 } // namespace detail
-inline void receipt_json(std::ostream& o,const CapturedShadow& c){validate_receipt(c);detail::write_receipt_json(o,c);}
+// The public entry accepts only a capture-owned immutable record.
+inline void receipt_json(std::ostream& o,const CapturedShadow& c){const auto data=c.snapshot();validate_receipt(*data);detail::write_receipt_json(o,*data);}
 // Additional synthetic CI evidence. Capture the original observations from
 // all eight views, including nonselected windows; no reference BPM or labels.
 inline void decision_events_json(std::ostream& o,const std::vector<Event>& events){
  o<<'[';bool sep=false;for(const auto& e:events){if(sep)o<<',';sep=true;if(!std::isfinite(e.strength)||e.strength<0)throw std::invalid_argument("invalid onset strength");o<<'['<<e.frame<<','<<e.strength<<']';}o<<']';
 }
-inline void decision_evidence_json(std::ostream& o,const CapturedShadow& c){
+inline void decision_evidence_json(std::ostream& o,const CapturedShadowData& c){
  const auto& r=c.rhythm;
  o<<std::setprecision(17)<<"{\"schema\":\"rhythm-decision-evidence-v1\",\"views\":[";
  for(std::size_t i=0;i<r.views.size();++i){const auto& v=r.views[i];if(i)o<<',';
@@ -71,8 +72,10 @@ inline void slower_metric_json(std::ostream& o,const ShadowResult& r){
  o<<std::setprecision(17)<<"{\"schema\":\"rhythm-slower-metric-v1\",\"witnesses\":[";
  for(std::size_t i=0;i<r.slower.size();++i){const auto& x=r.slower[i];const auto& a=x.profile;if(i)o<<',';o<<"{\"incumbent\":";id_json(o,x.incumbent);o<<",\"alternative\":";id_json(o,x.alternative);o<<",\"ratio\":"<<x.ratio<<",\"shared_grid\":"<<x.shared_grid<<",\"shared_accents\":"<<x.shared_accents<<",\"shorter_pattern\":"<<(x.shorter_pattern?"true":"false")<<",\"phase\":"<<a.phase<<",\"r2\":"<<a.r2<<",\"contrast\":"<<a.contrast<<",\"cycle_starts\":";frames_json(o,a.cycle_starts);o<<",\"accents\":";frames_json(o,a.accents);o<<'}';}o<<"]}";
 }
-// Build a complete record before publishing: exceptions leave no partial output.
-inline std::string host_result_json(const CapturedShadow& captured,const std::function<void()>& checkpoint={},std::size_t limit=receipt_byte_limit){
+// Internal structural serializer, also exercised with deliberate corruptions
+// in regression tests. It cannot confer capture ownership on research data.
+namespace detail {
+inline std::string host_result_data_json(const CapturedShadowData& captured,const std::function<void()>& checkpoint={},std::size_t limit=receipt_byte_limit){
  auto check=[&]{if(checkpoint)checkpoint();};check();
  validate_receipt(captured);check();
  ReceiptBuffer output(limit,check);auto& o=output.stream();o.imbue(std::locale::classic());
@@ -82,6 +85,11 @@ inline std::string host_result_json(const CapturedShadow& captured,const std::fu
  o<<"],\"sources\":[";sep=false;for(auto& v:r.views)for(auto& p:v.global.pulses){if(sep)o<<',';sep=true;o<<"{\"id\":";id(p.id);o<<",\"bpm\":"<<p.bpm<<",\"view\":"<<v.index<<",\"matched\":[";bool ms=false;for(auto t:p.matched){if(ms)o<<',';ms=true;o<<t;}o<<"]}";}
  o<<"],\"write_enabled\":false,\"confidence\":null,\"pcm_sha256\":\""<<captured.pcm_sha256<<"\",\"data_blocks\":"<<captured.data_blocks<<",\"eof_observed\":true,\"receipt\":";check();detail::write_receipt_json(o,captured);o<<",\"decision_evidence\":";check();decision_evidence_json(o,captured);o<<",\"metric_evidence\":";check();metric_evidence_json(o,r.metric,f,r.rate);o<<",\"slower_metric_evidence\":";check();slower_metric_json(o,r);o<<",\"noninteger_relation_evidence\":";check();smart_tempo::rhythm_r3::relation_raw_views_json(o,r.views,r.rate);o<<",\"section_context_evidence\":";check();section_context_json(o,r.sections,r.views.at(4),r.rate);o<<"}\n";
  return output.finish();
+}
+} // namespace detail
+// Native publication consumes only a real, complete, immutable capture.
+inline std::string host_result_json(const CapturedShadow& captured,const std::function<void()>& checkpoint={},std::size_t limit=receipt_byte_limit){
+ const auto data=captured.snapshot();return detail::host_result_data_json(*data,checkpoint,limit);
 }
 
 }

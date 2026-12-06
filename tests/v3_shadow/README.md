@@ -803,3 +803,14 @@ See [FULL_ENGINE_REVIEW.md](FULL_ENGINE_REVIEW.md). New 51/51 plus unchanged
 134/134 focused tests per compiler, 28 baseline failures corrected, six
 compiled mutations detected, 16 valid comparison outputs byte-identical.
 Current full 31-suite gate and integrated native receipt NOT_RUN.
+
+
+## Full engine review — tranche F
+
+Capture-owned immutable evidence, read-only snapshot and pinned receipt
+lifetime. See [FULL_ENGINE_REVIEW.md](FULL_ENGINE_REVIEW.md). Seven
+integrated portable suites: 281/281 checks per compiler plus nine static
+ownership assertions; twelve complete PCM receipts byte-identical to E.
+Three original plausible post-capture acoustic edits reproduced.
+Current full 32-suite gate and independent native qualification NOT_RUN.
+No selector, threshold or JSON schema change.

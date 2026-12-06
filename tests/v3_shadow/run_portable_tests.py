@@ -13,7 +13,7 @@ import tempfile
 
 
 PORTABLE = (
-    "test_accent_context", "test_board_integrity", "test_capture_integrity", "test_contract", "test_contract_integrity",
+    "test_accent_context", "test_board_integrity", "test_capture_integrity", "test_capture_ownership", "test_contract", "test_contract_integrity",
     "test_core_consolidation", "test_digest_receipt", "test_feature_contract", "test_features", "test_fft_plan",
     "test_fixture_path_policy", "test_fusion", "test_guarded_fixture",
     "test_hierarchy", "test_metric_observed_flat", "test_multiview",

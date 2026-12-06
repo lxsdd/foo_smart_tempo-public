@@ -1,6 +1,6 @@
 # Smart Tempo 3.0 — full engine review and consolidation
 
-Status: **OPEN — tranches A/B consolidated; C capture integration and D/E focused tests PASS, full current portable gate NOT_RUN, full review not accepted.**
+Status: **OPEN — tranches A/B consolidated; C capture integration and D/E/F focused tests PASS, full current portable gate NOT_RUN, full review not accepted.**
 Review baseline: engine commit `6410ebd21ff2aa67043fa00606da058f5afe12d6`, tree
 `e70aec077b208aa903447340d38677c735a1ab27` (source development 14).
 Only the isolated v3 engine and its portable development tests are in
@@ -427,3 +427,85 @@ Next: restore full portable closure and execute all 31 suites; close
 remaining evidence ownership/completeness (raw acoustic summaries),
 repeat/replay and resource/cancellation findings. Functional expansion
 remains paused. Full review remains OPEN.
+
+
+## Tranche F — capture-owned immutable evidence and publication lifetime
+
+Baseline: `510481a9e874aa347222ef2551dee291655dc137`. No changes to candidate construction,
+thresholds, diagnostic schema, terminal selection or Hold policy.
+
+C13: Bind the completed Capture to one immutable owned record. The
+original public aggregate allowed genuine completed PCM captures to be
+modified after raw features were discarded. Actual baseline reproductions
+with a 20-second alternating-accent PCM capture (8 kHz) accepted three
+separate changes into host_result_json: deleting both slower-metric
+witnesses, changing a finite section level ratio, and changing a valid
+accent R2 within its accepted range. Structural replay cannot authenticate
+these plausible acoustic-score edits without the original raw data.
+
+The actual capture factory now moves the complete result into a private
+shared_ptr<const CapturedShadowData> after verified PCM digest, explicit
+EOF and completed analysis. CapturedShadow is non-default-constructible,
+noncopyable and move-only. Its read-only data() accessor borrows the
+owned record; temporary borrowing is deleted. snapshot() shares the same
+immutable storage. The public direct and complete receipt entry points
+accept only CapturedShadow and acquire their own lifetime pin before
+calling the original validated serializer, including synchronous
+checkpoint callbacks which may release the outer owner. Guarded fixture
+receipt retains its own pin and checks actual capture identity. No second
+copy of the evidence or retained raw features is introduced by this
+ownership mechanism. Moved-from owners cannot start publication.
+Research DTOs remain deliberately mutable for structural validator tests,
+and the internal detail serializer retains those tests without conferring
+capture ownership. This is a typed API integrity boundary, not
+cryptographic authentication, hostile in-process memory protection or
+concurrent access safety for the same owner handle. Borrowed references
+require a living owner or snapshot. The existing independent replay
+checks remain. Capture event checks reuse E's canonical board event
+validation, without claiming removal of every repeated scan.
+
+Regression: seven integrated portable suites pass under GCC C++17 -O2
+and Clang C++17 -O1 ASan/UBSan, nonrecovering sanitizers and strict
+warnings. Per compiler: test_capture_ownership 20/20 (plus nine static
+assertions), test_capture_integrity 54/54, test_section_capture 49/49,
+test_native_capture 28/28, test_guarded_fixture 18/18,
+test_metric_observed_flat 44/44, test_slower_metric 68/68.
+Total 281/281 runtime checks per compiler. Original structural negative
+controls remain exercised with detached research records; guarded
+identity substitutions use real alternate captures. An additional EOF
+negative control is retained. The final ownership test exercises
+synchronous reentrant release during serialization and checks output
+identity, separate empty optional evidence vs absent capture, moved-from
+rejection, cancellation and move/storage identity. Six compile-negative
+API cases also rejected by both compilers during development (default,
+raw construction, copy, mutation, raw public serialization and
+temporary borrow). No whole-code mutation campaign is claimed.
+
+Twelve complete PCM receipt records from the original E GCC build, final
+F GCC and final F Clang ASan/UBSan are byte-identical:
+SHA-256 49e53a3fc7614455c69ed533bb0eeebd4115f9e9b1627c84ee6050bb514882b3.
+No changed JSON schema. The isolated native adapter returns the owning
+capture by value; qualification consumers must migrate direct field
+access to data() or snapshot(). Actual Windows v3 build and native
+execution remain NOT_RUN.
+
+Exact relevant original capture closure and tests were reconstructed
+from the repository connector and checked against 36 original blob IDs.
+Direct Git access was unavailable. Current portable runner lists 32
+suites, but only the seven above were executed on this exact candidate.
+Do not infer current full-suite PASS from historical B or other tranches.
+Resource benchmarks, bounded internal cancellation latency, remaining
+repeated computation review and complete 32-suite regression remain open.
+
+Inherited CI #47706118015 at E: ordinary Win32/x64 SDK builds and host
+loads PASS, frozen Legacy Win32 supplemental diagnostic FAIL at
+diagnostic_live_host_smoke.ps1:547, zero artifacts. PR46 remains at
+1603b89d0da2a256f1b81d47c38da63de6fee847 with staged independent native
+workflow. Controller b41f36f8cab5f8131edc523801c29d65c2933707 now registers
+its actual native job; execution remains NOT_RUN. The independent AGENT
+is authorized to correct the trigger to its exact branch, since the
+manual-only workflow is absent on protected main.
+No writes to PR46, controller, task or Legacy. Full review remains OPEN;
+functional expansion stays paused. Next: consolidate remaining replay
+and resource/cancellation findings, then full integrated regression and
+independent native qualification on the actual reviewed source.

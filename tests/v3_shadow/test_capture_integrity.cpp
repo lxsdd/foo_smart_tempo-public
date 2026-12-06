@@ -5,11 +5,11 @@ unsigned passed=0,failed=0;
 void check(bool v,const char* s){std::cout<<(v?"PASS ":"FAIL ")<<s<<'\n';v?++passed:++failed;}
 template<class F> void reject(F fn,const char* s){bool rejected=false;try{fn();}catch(const std::invalid_argument&){rejected=true;}check(rejected,s);}
 CapturedShadow sample(bool silent){constexpr unsigned rate=8000;std::vector<float> pcm(rate*12);if(!silent)for(std::size_t i=1600;i<pcm.size();i+=rate/2)for(unsigned j=0;j<100&&i+j<pcm.size();++j)pcm[i+j]=float(.5*std::exp(-double(j)/40)*std::sin(2*pi*730*j/rate));Sha256 h;update_pcm(h,pcm.data(),pcm.size());CaptureContract c{{rate,1,4},pcm.size(),h.finish()};bool sent=false;return capture([&]()->Block<float>{if(sent)return {PullKind::eof,{},nullptr,0};sent=true;return {PullKind::data,c.format,pcm.data(),pcm.size()};},c);}
-void retrack(CapturedShadow& c,unsigned i){auto& v=c.rhythm.views[i];v.track=track(v.global,v.local,0,c.rhythm.rate);c.rhythm.decision=fuse(c.rhythm.views,c.rhythm.rate);}
+void retrack(CapturedShadowData& c,unsigned i){auto& v=c.rhythm.views[i];v.track=track(v.global,v.local,0,c.rhythm.rate);c.rhythm.decision=fuse(c.rhythm.views,c.rhythm.rate);}
 int main(){try{
- auto stable=sample(false),silence=sample(true);auto record=host_result_json(stable);check(stable.rhythm.decision.source.has_value()&&!silence.rhythm.decision.source&&host_result_json(silence).find("\"warnings\":[]")!=std::string::npos,"actual stable and silent PCM controls");
+ auto stable=sample(false),silence=sample(true);auto record=host_result_json(stable);check(stable.data().rhythm.decision.source.has_value()&&!silence.data().rhythm.decision.source&&host_result_json(silence).find("\"warnings\":[]")!=std::string::npos,"actual stable and silent PCM controls");
  check(host_result_json(stable,{},record.size())==record,"exact receipt size accepted");bool limit=false;try{(void)host_result_json(stable,{},record.size()-1);}catch(const std::length_error&){limit=true;}check(limit,"one byte short rejected");
- auto bad=[&](const CapturedShadow& base,auto edit,const char* name){auto c=base;edit(c);reject([&]{(void)host_result_json(c);},name);};
+ auto bad=[&](const CapturedShadow& base,auto edit,const char* name){auto c=base.data();reject([&]{edit(c);(void)smart_tempo::rhythm_r6c::detail::host_result_data_json(c);},name);};
  bad(stable,[](auto& c){c.format.channel_mask=3;},"invalid physical layout");
  bad(stable,[](auto& c){c.format.channels=c.rhythm.channels=0;},"zero physical channels");
  bad(stable,[](auto& c){++c.frames;++c.rhythm.decoded;++c.rhythm.expected;},"forged capture extent");
@@ -28,7 +28,8 @@ int main(){try{
  bad(silence,[](auto& c){c.rhythm.views[7].local[0].analysis.observations[0].id.analysis+=100;retrack(c,7);},"foreign local analysis identity");
  bad(silence,[](auto& c){c.rhythm.views[7].local.pop_back();retrack(c,7);},"missing local window even after replay");
  bad(silence,[](auto& c){--c.rhythm.views[7].local[0].support.end;retrack(c,7);},"changed local plan even after replay");
- auto direct=stable;direct.format.channel_mask=3;reject([&]{std::ostringstream o;receipt_json(o,direct);},"direct receipt also validates capture envelope");
+ auto direct=stable.data();direct.format.channel_mask=3;reject([&]{validate_receipt(direct);},"direct receipt validation rejects invalid capture envelope");
+ bad(stable,[](auto& c){c.eof_observed=false;},"detached record without EOF rejected");
 #ifndef BASELINE
  // Exact physical geometry is cross-checked against the actual extractor,
  // including odd sample rates, short reads and the exclusive boundary.
