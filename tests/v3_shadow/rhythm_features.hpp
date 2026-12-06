@@ -63,6 +63,13 @@ public:
   for(std::size_t len=2;len<=n_;len*=2){const auto offset=len/2-1;for(std::size_t i=0;i<n_;i+=len)for(std::size_t j=0;j<len/2;++j){auto u=a[i+j],v=a[i+j+len/2]*twiddles_[offset+j];a[i+j]=u+v;a[i+j+len/2]=u-v;}if(len==n_)break;}
  }
 };
+// Shared physical PCM FFT geometry, also used to audit the full capture clock.
+struct FeatureGeometry {std::size_t fft_size,hop;};
+inline FeatureGeometry feature_geometry(unsigned rate){
+ if(rate<8000||rate>192000)throw std::invalid_argument("PCM configuration");
+ std::size_t n=256;while(n<rate*.025)n*=2;
+ return {n,std::max<std::size_t>(1,rate/200)};
+}
 class Extractor {
  Features out_; std::deque<std::array<float,8>> pcm_; std::vector<double> prev_,win_; Frame start_=0,next_=0; bool active_=false,finished_=false,failed_=false,have_prev_=false; std::size_t limit_;
  // Bounded scratch storage reused across windows and channels.
@@ -82,7 +89,7 @@ class Extractor {
  public:
  Extractor(std::uint32_t rate,unsigned channels,std::size_t max_features=360000):out_{rate,channels,0,0,0,{}},limit_(max_features){
   if(rate<8000||rate>192000||channels<1||channels>8||!max_features)throw std::invalid_argument("PCM configuration");
-  std::size_t n=256;while(n<rate*.025)n*=2;out_.fft_size=n;out_.hop=std::max<std::size_t>(1,rate/200);prev_.resize(n/2+1);win_.resize(n);for(std::size_t i=0;i<n;++i)win_[i]=.5-.5*std::cos(2*pi*i/(n-1));
+  const auto geometry=feature_geometry(rate);const auto n=geometry.fft_size;out_.fft_size=n;out_.hop=geometry.hop;prev_.resize(n/2+1);win_.resize(n);for(std::size_t i=0;i<n;++i)win_[i]=.5-.5*std::cos(2*pi*i/(n-1));
   plan_.emplace(n);work_.resize(n);mag_.resize(n/2+1);band_.resize(n/2+1);
   constexpr std::array<double,5> edges{100,250,600,1500,4000};
   for(std::size_t k=1;k<mag_.size();++k){double hz=double(k)*out_.rate/n;auto b=std::upper_bound(edges.begin(),edges.end(),hz)-edges.begin();band_[k]=static_cast<std::size_t>(b);++counts_[b];}

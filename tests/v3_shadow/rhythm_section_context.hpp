@@ -56,7 +56,7 @@ inline SectionRateRelation section_rate_relation(const SectionRate& a,const Sect
 inline const char* section_rate_name(SectionRateRelation r){switch(r){case SectionRateRelation::similar:return "similar_selected_rate";case SectionRateRelation::integer_related:return "integer_related_selected_rate";case SectionRateRelation::distinct:return "distinct_selected_rate";default:return "unresolved";}}
 inline void section_context_json(std::ostream& o,const std::vector<SectionEvidence>& sections,const View& v,unsigned rate){
  if(!rate||v.index!=4||v.global.observations.size()!=1||v.global.observations[0].id.analysis!=32769)throw std::invalid_argument("section raw view identity");
- const auto extent=v.global.observations[0].decoded;const Frame width=Frame(rate)*2,step=std::max<Frame>(1,rate/4),rhythm_width=Frame(rate)*6;
+ const auto extent=v.global.observations[0].decoded;const auto clock=section_clock(rate);const Frame width=clock.width,step=clock.step,rhythm_width=Frame(rate)*6;
  const auto intervals=section_intervals(v,rate);Frame previous=0;bool first=true;
  // One interval board, with half-open index ranges per context. Do not
  // duplicate the same source witnesses across overlapping analysis rows.

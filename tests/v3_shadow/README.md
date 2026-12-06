@@ -784,3 +784,12 @@ was executed against this change; the original host adapter integration
 and complete current suite are NOT_RUN, prior full 28/28 is historical.
 No changed terminal decision, thresholds, or receipt-field definitions.
 Full review remains OPEN; native qualification is independently owned.
+
+
+## Full engine review — tranche D
+
+See [FULL_ENGINE_REVIEW.md](FULL_ENGINE_REVIEW.md) for the actual capture
+integration closure and envelope/warning consolidation. D 120/120 checks
+per compiler across three focused suites; twelve complete PCM receipts
+byte-identical to prior evidence. Full 30-suite portable gate and native
+qualification NOT_RUN. No selector or threshold change.

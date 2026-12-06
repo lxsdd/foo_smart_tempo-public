@@ -55,14 +55,23 @@ inline double transition_cost(bool a,bool b,double bpm_a,double bpm_b){if(!a&&!b
 inline double transition(const Node& a,const Node& b){return transition_cost(a.pulse!=nullptr,b.pulse!=nullptr,a.pulse?a.pulse->bpm:0,b.pulse?b.pulse->bpm:0);}
 // Tail-anchored context avoids starving slow pulses in the last short window.
 // This changes only the research tracker, not the frozen R1 availability probe.
+inline std::vector<Span> tracking_supports(Span extent,unsigned rate,std::size_t budget=4096){
+ if(!rate||extent.begin>=extent.end)throw std::invalid_argument("window clock");
+ std::vector<Span> out;const Frame len=Frame(rate)*6,stride=Frame(rate)*3;
+ if(extent.end-extent.begin<stride)return out;
+ for(Frame start=extent.begin;;){if(out.size()>=budget)throw std::length_error("window budget");const Frame end=start+std::min(len,extent.end-start);
+  out.push_back({start,end});if(end==extent.end)break;start=std::min(checked_add(start,stride),extent.end-len);
+ }
+ return out;
+}
 inline std::vector<LocalSlice> tracking_windows(const Features& f,const ResearchResult& g){
  validate_local_parents(f,g);
- std::vector<LocalSlice> out;Frame len=Frame(f.rate)*6,stride=Frame(f.rate)*3;
- for(std::size_t i=0;i<f.runs.size();++i){auto& r=f.runs[i];auto& o=g.observations[i];if(r.decoded.end-r.decoded.begin<stride)continue;
- for(Frame start=r.decoded.begin;;){if(out.size()>=4096)throw std::length_error("window budget");Frame end=start+std::min(len,r.decoded.end-start);
- auto lo=std::lower_bound(r.frames.begin(),r.frames.end(),start,[](const Feature& a,Frame b){return a.center<b;});auto hi=std::lower_bound(lo,r.frames.end(),end,[](const Feature& a,Frame b){return a.center<b;});
+ std::vector<LocalSlice> out;
+ for(std::size_t i=0;i<f.runs.size();++i){auto& r=f.runs[i];auto& o=g.observations[i];
+ for(auto support:tracking_supports(r.decoded,f.rate,4096-out.size())){
+ auto lo=std::lower_bound(r.frames.begin(),r.frames.end(),support.begin,[](const Feature& a,Frame b){return a.center<b;});auto hi=std::lower_bound(lo,r.frames.end(),support.end,[](const Feature& a,Frame b){return a.center<b;});
  Features view{f.rate,f.channels,f.fft_size,f.hop,0,{{r.decoded,{lo,hi}}}};
- auto local=analyze(view,checked_add(o.id.analysis,out.size()+1));out.push_back({o.id,{start,end},std::move(local)});if(end==r.decoded.end)break;start=std::min(checked_add(start,stride),r.decoded.end-len);
+ auto local=analyze(view,checked_add(o.id.analysis,out.size()+1));out.push_back({o.id,support,std::move(local)});
  }}return out;
 }
 // The selected tempo and the continuity of its beat phase are distinct.

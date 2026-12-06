@@ -15,6 +15,51 @@ struct CaptureContract {Format format;Frame expected_frames;std::string expected
 struct CapturedShadow {ShadowResult rhythm;std::string pcm_sha256;Format format;Frame frames;std::size_t data_blocks;bool eof_observed;};
 inline bool valid_hash(const std::string& s){return s.size()==64&&s.find_first_not_of("0123456789abcdef")==std::string::npos;}
 inline void check_contract(const CaptureContract& c){auto f=c.format;if(f.rate<8000||f.rate>192000||f.channels<1||f.channels>8||!c.expected_frames||!valid_hash(c.expected_pcm_sha256))throw std::invalid_argument("capture contract");if(f.channel_mask){auto v=f.channel_mask;unsigned n=0;while(v){n+=unsigned(v&1);v>>=1;}if(n!=f.channels)throw std::invalid_argument("channel mask");}}
+// Exact feature count strictly before a boundary in a complete contiguous
+// physical capture. Uses the extractor's own FFT/hop geometry, not an oracle.
+inline Frame capture_features_before(Frame total,Frame boundary,FeatureGeometry geometry){
+ if(boundary>total||!geometry.fft_size||!geometry.hop)throw std::invalid_argument("capture feature clock");
+ const Frame n=geometry.fft_size,hop=geometry.hop,first=n/2;
+ if(total<n||boundary<=first)return 0;
+ return std::min((total-n)/hop+1,(boundary-1-first)/hop+1);
+}
+inline void validate_capture_events(const std::vector<Event>& events,Span support){
+ Frame previous=0;bool first=true;
+ for(const auto& event:events){if(event.frame<support.begin||event.frame>=support.end||(!first&&event.frame<=previous)||!std::isfinite(event.strength)||event.strength<0)throw std::invalid_argument("capture event clock/strength");
+  for(double value:event.flux)if(!std::isfinite(value)||value<0)throw std::invalid_argument("capture event flux");
+  previous=event.frame;first=false;
+ }
+}
+// Check the complete capture envelope before serializing any derived result.
+// This is consistency/provenance of the in-memory result, not re-decoding or
+// authenticating acoustic scores against the discarded PCM/feature data.
+inline void validate_capture_envelope(const CapturedShadow& c){
+ check_contract({c.format,c.frames,c.pcm_sha256});
+ const auto& r=c.rhythm;
+ if(!c.eof_observed||!r.complete||r.decoded!=c.frames||r.expected!=c.frames||r.rate!=c.format.rate||r.channels!=c.format.channels||!c.data_blocks||c.data_blocks>c.frames||r.views.size()!=8||r.decision.view>=8)throw std::invalid_argument("incomplete receipt");
+ const Span extent{0,c.frames};const auto supports=tracking_supports(extent,r.rate);
+ for(unsigned i=0;i<8;++i){const auto& v=r.views[i];
+  if(v.index!=i||v.global.observations.size()!=1||v.global.onsets.size()!=1||v.local.size()!=supports.size()||v.track.choices.size()!=v.local.size())throw std::invalid_argument("capture view/window count");
+  const auto& o=v.global.observations[0];
+  if(!(o.id==Identity{1+8192ULL*i,1})||!(v.track.observation==o.id)||o.decoded.begin!=extent.begin||o.decoded.end!=extent.end)throw std::invalid_argument("capture observation identity/extent");
+  validate_capture_events(v.global.onsets[0],extent);
+  for(std::size_t j=0;j<v.local.size();++j){const auto& w=v.local[j];const auto s=supports[j];
+   if(!(w.parent==o.id)||w.support.begin!=s.begin||w.support.end!=s.end||w.analysis.observations.size()!=1||w.analysis.onsets.size()!=1)throw std::invalid_argument("capture local window plan");
+   const auto& local=w.analysis.observations[0];
+   if(!(local.id==Identity{checked_add(o.id.analysis,j+1),1})||local.decoded.begin!=extent.begin||local.decoded.end!=extent.end)throw std::invalid_argument("capture local identity/extent");
+   validate_capture_events(w.analysis.onsets[0],s);
+  }
+ }
+ // A complete contiguous PCM capture has every scheduled acoustic window.
+ // Counts are deterministic from the extractor geometry; raw values remain
+ // descriptive and cannot be independently replayed after feature disposal.
+ const auto clock=section_clock(r.rate);const auto count=section_count(extent,clock);
+ if(count>65536||r.sections.size()!=count)throw std::invalid_argument("capture section count");
+ const auto geometry=feature_geometry(r.rate);
+ for(std::size_t i=0;i<r.sections.size();++i){const auto& e=r.sections[i];const Frame left=Frame(i)*clock.step,t=left+clock.width,right=t+clock.width;
+  if(e.left.begin!=left||e.left.end!=t||e.right.begin!=t||e.right.end!=right||e.nleft!=capture_features_before(c.frames,t,geometry)-capture_features_before(c.frames,left,geometry)||e.nright!=capture_features_before(c.frames,right,geometry)-capture_features_before(c.frames,t,geometry))throw std::invalid_argument("capture section geometry");
+ }
+}
 // Pull must keep sample memory valid until next call. The expected digest is
 // checked before finish (no analysis of mismatched input). It is only an
 // integrity guard, not a feature or a BPM prior. Bounded temporary PCM buffer.

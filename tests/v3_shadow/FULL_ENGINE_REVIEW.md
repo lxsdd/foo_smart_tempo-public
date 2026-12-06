@@ -1,6 +1,6 @@
 # Smart Tempo 3.0 — full engine review and consolidation
 
-Status: **OPEN — tranches A/B consolidated; tranche C focused tests PASS, integrated/full current gate NOT_RUN, full review not accepted.**
+Status: **OPEN — tranches A/B consolidated; C capture integration and D focused tests PASS, full current portable gate NOT_RUN, full review not accepted.**
 Review baseline: engine commit `6410ebd21ff2aa67043fa00606da058f5afe12d6`, tree
 `e70aec077b208aa903447340d38677c735a1ab27` (source development 14).
 Only the isolated v3 engine and its portable development tests are in
@@ -265,3 +265,86 @@ validate the original host receipt adapter, then close warning-ledger
 integrity, capture-envelope validation, evidence completeness and
 redundant replay/resource checks. Full review remains OPEN. No new
 functional expansion, Legacy changes, production writer or release.
+
+
+## Tranche D — complete capture envelope and derived warnings
+
+Baseline: `6297d5448a014ca9ffdbeff24bcafa11a2324ceb`. No new selector, thresholds, or receipt schema.
+C integration closure: the original 49-assertion test_section_capture
+completed under GCC and Clang ASan/UBSan, and the original
+test_guarded_fixture completed 18/18 under GCC. The twelve complete
+PCM receipts (including all previous fields) are byte-identical to the
+earlier A/B evidence. This closes the specific C capture integration
+gap, not the full portable suite.
+
+C10: Bind the receipt to the physical capture contract, exact decoded
+extent, block count and all eight original observation identities.
+Require the complete tail-anchored local window plan and its exact
+parent/analysis IDs, including windows and views with no candidates.
+Check every global and local event for strict timestamp order,
+in-support placement and finite nonnegative strength/flux, independent
+of whether a pulse references it. Extract the existing FFT geometry,
+tracking support plan and section clock/count into shared helpers,
+preserving arithmetic and scheduling. A full contiguous capture requires
+the complete acoustic window ledger and exact observed feature counts
+derived from the physical FFT/hop geometry. This is a structural
+consistency check, not an independent replay of discarded raw acoustic
+scores or a proof that a consistently fabricated board came from PCM.
+
+C11: Eliminate the separately mutable warning ledger in ShadowResult.
+Derive the same warning predicates from the validated original boards
+at serialization, retain exact source identities/order and warning
+strings using a closed enum, check cancellation during warning loops,
+and bound the ratio before integer rounding. Warnings remain diagnostic,
+never a vote or selector. Perform envelope validation and fusion replay
+before delivering the receipt, then use the validated nested writer
+rather than a second validation at that point. The direct receipt
+entry point still validates. Other diagnostic replay and resource/
+cancellation work remains open; this is not an immutable full evidence
+model.
+
+New test_capture_integrity: 53/53 under GCC C++17 -O2 and Clang C++17
+-O1 ASan/UBSan with nonrecovering sanitizers and strict warnings.
+The baseline-compatible subset (-DBASELINE) on the exact C source
+yielded 3 PASS / 19 FAIL: invalid layout/channels, forged extent/block
+count, missing acoustic rows, incorrect feature counts, malformed
+global/local events on empty candidate boards, foreign local ID,
+missing/changed local plan even with replay, and direct receipt
+admission. All 19 are rejected in D. Additional controls include
+24 actual extractor geometry comparisons across eight sample rates,
+tail-anchored/short-run scheduling, exact receipt byte limit, three
+warning kinds with constructed event boards, Hold and cancellation.
+Nonempty warning controls are deliberately constructed boards, not a
+claim of warning detection on real PCM. No new mutation campaign or
+independent accuracy result.
+
+D original test_section_capture 49/49 and test_guarded_fixture 18/18
+both compilers. Total executed in D: 3 suites, 120 assertions per
+compiler. Twelve complete D PCM receipts under both compilers are
+byte-identical to C and A/B, SHA-256
+49e53a3fc7614455c69ed533bb0eeebd4115f9e9b1627c84ee6050bb514882b3.
+Includes actual synthetic PCM, no-write receipt, budget and cancellation
+checks. Direct local Git access unavailable; exact source and tests
+recovered via connector and matched Git blob IDs. Full runner now
+lists 30 portable suites. Full current 30/30 gate NOT_RUN; only the
+three focused suites above executed. Native-only tests, broader
+mutations, complete warning PCM corpus, board validation outside capture,
+optional diagnostic completeness and raw acoustic authentication,
+resource/cancellation profiling, and final architecture review remain
+open. No native qualification or analytical superiority inferred.
+
+Inherited CI #47690045095 at the C SHA: ordinary Win32/x64 SDK builds
+and host loads PASS, existing frozen Legacy Win32 supplemental
+diagnostic FAIL at diagnostic_live_host_smoke.ps1:547, zero artifacts.
+Independent PR46 has prepared a manual-only native gate at
+1603b89d0da2a256f1b81d47c38da63de6fee847:
+.github/workflows/smart-tempo-v3-qualification.yml,
+job smart-tempo-v3-qualification, pinned engine
+6410ebd21ff2aa67043fa00606da058f5afe12d6. Actual controller registration
+and execution remain separate Portfolio/AGENT responsibilities.
+No changes to their branch, controller, task, Legacy or release.
+
+Next: restore complete portable test manifest and run all 30 suites
+on exact D source, then consolidate remaining canonical board checks
+and optional acoustic evidence ownership/completeness. Keep functional
+expansion paused until review findings are dispositioned.
