@@ -7,6 +7,7 @@ using namespace rhythm_r5;
 struct View { unsigned index; ResearchResult global; std::vector<LocalSlice> local; Track track; };
 inline Features spectral_view(const Features& f,unsigned index){
  if(index>3)throw std::invalid_argument("view index");
+ validate_features(f);
  Features out=f;
  if(index)for(auto& r:out.runs)for(auto& x:r.frames)for(unsigned b=0;b<bands;++b)if(b/2!=index-1)x.flux[b]=0;
  return out;

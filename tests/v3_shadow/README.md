@@ -755,3 +755,19 @@ execution. Inherited CI #47590718780 passed both ordinary SDK builds
 and original-host loads, failed the known frozen Legacy diagnostic at
 diagnostic_live_host_smoke.ps1:547, zero artifacts. Separate v3 native
 qualification remains NOT_RUN.
+
+
+## Full engine review and consolidation — tranche B
+
+Central feature/layout/parent admission, separate contiguous-hop
+requirement for event detection, finite robust floor, and validation
+before masking or window slicing. Retain the distinct research
+diagnostic clock policies and all valid selection arithmetic.
+test_feature_contract 36/36 per compiler; exact original tranche-A
+control 10 PASS / 26 FAIL, six compiled check-removal mutants detected.
+All previously missing portable tests materialized and Git-blob verified.
+Full portable runner 28/28 suites, 2036/2036 assertions under GCC and
+Clang ASan/UBSan, both exit zero. Twelve complete PCM receipts remain
+byte-identical to tranche A. See FULL_ENGINE_REVIEW.md for the superseding
+gate and still-open register. Native Win32/x64 v3 qualification and
+resource/accuracy comparison NOT_RUN; no production writer or release.

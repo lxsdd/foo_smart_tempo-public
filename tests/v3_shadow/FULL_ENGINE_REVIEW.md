@@ -1,6 +1,6 @@
 # Smart Tempo 3.0 — full engine review and consolidation
 
-Status: **OPEN — tranche A consolidated, full review not accepted.**
+Status: **OPEN — tranches A and B consolidated; full portable suite PASS, full review not accepted.**
 Review baseline: engine commit `6410ebd21ff2aa67043fa00606da058f5afe12d6`, tree
 `e70aec077b208aa903447340d38677c735a1ab27` (source development 14).
 Only the isolated v3 engine and its portable development tests are in
@@ -111,3 +111,75 @@ bounded replay/resource/cancellation review and architecture consolidation.
 The full review closes only when each finding has a recorded disposition,
 the complete portable suite is green, and remaining native-only gates
 are explicitly separated; no release or superiority inference.
+
+
+## Tranche B — shared feature contract and complete portable regression gate
+
+Baseline: `c9fce1802669cde215f17025a16bb64a534dc46c`. No new selector, thresholds, or receipt schema.
+Shared checks in rhythm_features.hpp now separate the common ordered,
+finite, in-extent feature run contract from the aggregate layout and
+the stricter contiguous-hop requirement of index-based event detection.
+Validate all frames (including short runs and excluded spectral bands)
+before use. Validate FFT geometry, supported upper rate, hop and channels;
+retain research inputs below the physical PCM minimum for existing
+constructed controls. Do not equate feature subsets with full decoded
+coverage or require read_frames to represent the original track for a
+local slice. Disjoint decoded runs remain distinct observations.
+Both local-window policies use the same validated parent count,
+analysis identity, nonzero unique serial and span check before binary
+searching feature centers. The tail-anchored and reference schedules
+remain intentionally distinct.
+
+The robust filter rejects overflow of its finite-derived noise floor.
+Masking cannot hide malformed input. Tempogram, accent and section
+consumers share ordered finite run validation without requiring
+contiguous hops: the timestamp-based DFT still handles irregular clocks,
+accent profiles retain their sparse observation semantics and section
+contexts exclude missing interior hops. These are validity checks, not
+calibration or new musical accuracy claims. Repeated validation scans
+may incur overhead; native resource/cancellation and a more efficient
+owned immutable evidence model remain open.
+
+New test_feature_contract 36/36 GCC and Clang ASan/UBSan. Exact tranche-A
+baseline with the new tests: 10 PASS / 26 FAIL under GCC, demonstrating
+the old missing rejections (including a zero-hop negative control;
+no original sanitizer success claimed). Six deliberately compiled GCC
+mutants (missing hop, RMS, mask admission, noise floor finiteness,
+duplicate parent and overlapping run checks) were detected by behavioral
+test failures. No full codebase mutation score inferred.
+
+All ten previously missing portable regression sources and their
+fixture dependencies were transferred through the repository connector
+and independently hash-checked; the native-only test source was also
+checked but not executed. Direct local Git access still fails DNS;
+raw public file access was unavailable. The 56 original source/test/runner
+blob IDs used for the complete portable build were compared against the
+exact tranche-A tree. The published 11 changed/new code and runner blobs
+match the locally tested bytes. This is no native adapter compilation.
+
+**Complete portable runner**: 28/28 suites, 2036 assertions per compiler,
+GCC C++17 -O2 and Clang C++17 -O1 with ASan/UBSan and nonrecovering
+sanitizers, strict warnings as errors. Both complete executions exited
+zero (FULL_PORTABLE PASS). Includes all previous accent, FFT, contract,
+guarded carrier, one-shot, metric, tracker and full capture regressions.
+Twelve complete GCC PCM receipts from the same original development
+inputs remain byte-identical to the already verified tranche-A output
+(SHA-256 49e53a3fc7614455c69ed533bb0eeebd4115f9e9b1627c84ee6050bb514882b3).
+These are controlled development inputs, not an independent paired
+Legacy comparison. Windows-only lease test remains NOT_RUN. The earlier
+17/27 historical result is superseded by this portable gate.
+
+Inherited CI #47592554309 on the tranche-A SHA: ordinary Win32/x64 SDK
+builds and host loads PASS, existing frozen Legacy Win32 supplemental
+diagnostic FAIL at diagnostic_live_host_smoke.ps1:547, zero artifacts.
+Separate native v3 qualification remains NOT_RUN.
+
+Updated remaining review register: aggregate feature admission and shared
+parent contract are consolidated; full portable regression coverage now
+PASS. Deeper periodicity algorithm limits, canonical candidate/observation
+board checks, accent neighborhood coverage and completeness, warning/
+diagnostic integrity, common immutable evidence and repeated replay,
+bounded cancellation and serialization/resource cost, static analysis and
+broader targeted mutations remain open. No functional expansion until
+those review findings are resolved or explicitly dispositioned with
+evidence. Native-only gates remain independently owned by PR46.

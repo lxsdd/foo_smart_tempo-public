@@ -10,8 +10,9 @@ struct TempogramInput {std::vector<Frame> centers;std::vector<double> values;dou
 // This keeps the original tempo grid and floating point accumulation order.
 inline TempogramInput prepare_tempogram(const FeatureRun& r,Span span,unsigned rate){
  if(!rate||span.begin<r.decoded.begin||span.end>r.decoded.end||span.begin>=span.end)throw std::invalid_argument("tempogram span");
+ validate_feature_run(r);
  TempogramInput input;Band peak{};std::vector<const Feature*> frames;
- for(auto& f:r.frames)if(f.center>=span.begin&&f.center<span.end){if(!frames.empty()&&frames.back()->center>=f.center)throw std::invalid_argument("feature order");frames.push_back(&f);for(std::size_t b=0;b<bands;++b){if(!std::isfinite(f.flux[b])||f.flux[b]<0)throw std::invalid_argument("flux");peak[b]=std::max(peak[b],f.flux[b]);}}
+ for(auto& f:r.frames)if(f.center>=span.begin&&f.center<span.end){frames.push_back(&f);for(std::size_t b=0;b<bands;++b){peak[b]=std::max(peak[b],f.flux[b]);}}
  if(frames.size()<3)return input;
  auto& y=input.values;double mean=0;for(auto f:frames){input.centers.push_back(f->center);double v=0;for(std::size_t b=0;b<bands;++b)if(peak[b]>1e-5)v+=f->flux[b]/peak[b];y.push_back(v);mean+=v;}mean/=y.size();
  for(std::size_t i=0;i<y.size();++i){double w=.5-.5*std::cos(2*pi*double(i)/(y.size()-1));y[i]=(y[i]-mean)*w;input.norm+=std::abs(y[i]);}

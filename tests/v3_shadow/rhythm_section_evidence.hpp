@@ -6,12 +6,12 @@ using namespace rhythm_r5b;
 // nonoverlapping observed contexts share a boundary; neither crosses a gap.
 struct SectionEvidence {Span left,right;std::size_t nleft,nright;double level_log_ratio,flux_log_ratio,spectral_distance;bool spectrum_available;};
 inline std::vector<SectionEvidence> section_evidence(const Features& f){
- if(!f.rate||!f.hop||!f.fft_size||f.hop>f.fft_size)throw std::invalid_argument("section clock");
+ validate_features(f);
  const Frame width=Frame(f.rate)*2,step=std::max<Frame>(1,f.rate/4);std::vector<SectionEvidence> out;
- Frame previous_end=0;bool first_run=true;std::size_t budget=65536;
- for(auto& run:f.runs){if(run.decoded.begin>=run.decoded.end||(!first_run&&run.decoded.begin<previous_end))throw std::invalid_argument("section extent");first_run=false;previous_end=run.decoded.end;
+ std::size_t budget=65536;
+ for(auto& run:f.runs){
  using Vector=std::array<double,bands+1>;std::vector<Vector> prefix(1);std::vector<std::size_t> gaps(1);Frame prev=0;bool first=true;
- for(auto& x:run.frames){if((!first&&x.center<=prev)||x.center<run.decoded.begin||x.center>=run.decoded.end||!std::isfinite(x.rms)||x.rms<0)throw std::invalid_argument("invalid feature frame");const auto delta=first?Frame(f.hop):x.center-prev;if(delta%f.hop)throw std::invalid_argument("off-grid feature clock");gaps.push_back(gaps.back()+(delta!=f.hop));first=false;prev=x.center;auto sum=prefix.back();for(std::size_t b=0;b<bands;++b){if(!std::isfinite(x.flux[b])||x.flux[b]<0)throw std::invalid_argument("invalid flux");sum[b]+=x.flux[b];}sum[bands]+=x.rms*x.rms;if(std::any_of(sum.begin(),sum.end(),[](double v){return !std::isfinite(v);}))throw std::invalid_argument("section prefix overflow");prefix.push_back(sum);}
+ for(auto& x:run.frames){const auto delta=first?Frame(f.hop):x.center-prev;if(delta%f.hop)throw std::invalid_argument("off-grid feature clock");gaps.push_back(gaps.back()+(delta!=f.hop));first=false;prev=x.center;auto sum=prefix.back();for(std::size_t b=0;b<bands;++b){sum[b]+=x.flux[b];}sum[bands]+=x.rms*x.rms;if(std::any_of(sum.begin(),sum.end(),[](double v){return !std::isfinite(v);}))throw std::invalid_argument("section prefix overflow");prefix.push_back(sum);}
  if(run.decoded.end-run.decoded.begin<2*width)continue;
  const Frame count=(run.decoded.end-run.decoded.begin-2*width)/step+1;
  if(count>budget)throw std::length_error("section window budget");

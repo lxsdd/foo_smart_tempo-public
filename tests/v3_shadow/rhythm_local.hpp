@@ -8,17 +8,24 @@ struct LocalSlice {
     Span support;
     ResearchResult analysis;
 };
+// Both window schedules must validate before binary-searching feature centers.
+// A single analyze() board has one analysis identity and distinct parents.
+inline void validate_local_parents(const Features& f,const ResearchResult& g){
+ validate_features(f,true);
+ if(g.observations.size()!=f.runs.size()||g.onsets.size()!=f.runs.size())throw std::invalid_argument("local parent count");
+ std::unordered_set<std::uint64_t> ids;
+ for(std::size_t i=0;i<f.runs.size();++i){const auto& r=f.runs[i];const auto& o=g.observations[i];
+  if(!o.id.analysis||!o.id.serial||o.id.analysis!=g.observations.front().id.analysis||!ids.insert(o.id.serial).second||o.decoded.begin!=r.decoded.begin||o.decoded.end!=r.decoded.end)throw std::invalid_argument("local parent identity/extent");
+ }
+}
 inline std::vector<LocalSlice> local_pulses(const Features& features,
                                            const ResearchResult& global) {
-    if (!features.rate || !features.hop || global.observations.size()!=features.runs.size())
-        throw std::invalid_argument("local parent/clock mismatch");
+    validate_local_parents(features,global);
     const Frame length=Frame(features.rate)*6, stride=Frame(features.rate)*3;
     std::vector<LocalSlice> out;
     for (std::size_t i=0;i<features.runs.size();++i) {
         const auto& run=features.runs[i];
         const auto& parent=global.observations[i];
-        if(parent.decoded.begin!=run.decoded.begin || parent.decoded.end!=run.decoded.end || !parent.id.analysis)
-            throw std::invalid_argument("local parent span mismatch");
         for (Frame start=run.decoded.begin;run.decoded.end-start>=stride;) {
             if(out.size()>=4096) throw std::length_error("local window budget exhausted");
             Frame end=start+std::min(length,run.decoded.end-start);

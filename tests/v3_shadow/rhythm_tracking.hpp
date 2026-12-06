@@ -56,9 +56,9 @@ inline double transition(const Node& a,const Node& b){return transition_cost(a.p
 // Tail-anchored context avoids starving slow pulses in the last short window.
 // This changes only the research tracker, not the frozen R1 availability probe.
 inline std::vector<LocalSlice> tracking_windows(const Features& f,const ResearchResult& g){
- if(!f.rate||!f.hop||f.runs.size()!=g.observations.size())throw std::invalid_argument("clock/parent mismatch");
+ validate_local_parents(f,g);
  std::vector<LocalSlice> out;Frame len=Frame(f.rate)*6,stride=Frame(f.rate)*3;
- for(std::size_t i=0;i<f.runs.size();++i){auto& r=f.runs[i];auto& o=g.observations[i];if(r.decoded.begin!=o.decoded.begin||r.decoded.end!=o.decoded.end||!o.id.analysis)throw std::invalid_argument("parent mismatch");if(r.decoded.end-r.decoded.begin<stride)continue;
+ for(std::size_t i=0;i<f.runs.size();++i){auto& r=f.runs[i];auto& o=g.observations[i];if(r.decoded.end-r.decoded.begin<stride)continue;
  for(Frame start=r.decoded.begin;;){if(out.size()>=4096)throw std::length_error("window budget");Frame end=start+std::min(len,r.decoded.end-start);
  auto lo=std::lower_bound(r.frames.begin(),r.frames.end(),start,[](const Feature& a,Frame b){return a.center<b;});auto hi=std::lower_bound(lo,r.frames.end(),end,[](const Feature& a,Frame b){return a.center<b;});
  Features view{f.rate,f.channels,f.fft_size,f.hop,0,{{r.decoded,{lo,hi}}}};

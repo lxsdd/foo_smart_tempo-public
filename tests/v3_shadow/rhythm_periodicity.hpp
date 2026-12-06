@@ -6,7 +6,8 @@ struct ResearchResult { std::vector<Observation> observations;std::vector<Pulse>
 // Event pair autocorrelation, interpolated lag bins. Positive peaks only; no
 // forced octave selection. Candidate timing fit uses observed onsets, not oracle.
 inline ResearchResult analyze(const Features& f,std::uint64_t analysis_id=1){
- if(!analysis_id||!f.rate||!f.hop)throw std::invalid_argument("invalid feature clock");
+ if(!analysis_id)throw std::invalid_argument("invalid analysis identity");
+ validate_feature_layout(f);
  ResearchResult out;std::uint64_t serial=0;
  for(auto& run:f.runs){Identity parent{analysis_id,++serial};out.observations.push_back({parent,run.decoded});auto ev=events(run,f.rate,f.hop);out.onsets.push_back(ev);if(ev.size()<4)continue;
   const double step=double(f.hop), min_lag=60.*f.rate/360, max_lag=60.*f.rate/30;

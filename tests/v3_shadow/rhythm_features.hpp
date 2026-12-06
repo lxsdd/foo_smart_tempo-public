@@ -13,6 +13,31 @@ using Band=std::array<double,bands>;
 struct Feature { Frame center; Band flux{}; double rms=0; };
 struct FeatureRun { Span decoded; std::vector<Feature> frames; };
 struct Features { std::uint32_t rate; unsigned channels; std::size_t fft_size,hop; Frame read_frames=0; std::vector<FeatureRun> runs; };
+// Shared input contract. Subsets may retain their original decoded extent;
+// read_frames and complete FFT-edge coverage are deliberately not inferred.
+inline void validate_feature_clock(unsigned rate,std::size_t hop){
+ if(!rate||rate>192000||!hop||hop>rate)throw std::invalid_argument("feature clock");
+}
+inline void validate_feature_run(const FeatureRun& r,std::size_t contiguous_hop=0){
+ if(r.decoded.begin>=r.decoded.end)throw std::invalid_argument("feature extent");
+ Frame previous=0;bool first=true;
+ for(const auto& x:r.frames){
+  if(x.center<r.decoded.begin||x.center>=r.decoded.end||(!first&&(x.center<=previous||(contiguous_hop&&x.center-previous!=contiguous_hop))))throw std::invalid_argument("feature frame clock");
+  if(!std::isfinite(x.rms)||x.rms<0)throw std::invalid_argument("feature rms");
+  for(double v:x.flux)if(!std::isfinite(v)||v<0)throw std::invalid_argument("feature flux");
+  first=false;previous=x.center;
+ }
+}
+inline void validate_feature_layout(const Features& f){
+ validate_feature_clock(f.rate,f.hop);
+ if(!f.channels||f.channels>8||f.fft_size<2||f.fft_size>8192||(f.fft_size&(f.fft_size-1))||f.hop>f.fft_size)throw std::invalid_argument("feature geometry");
+ Frame end=0;bool first=true;
+ for(const auto& r:f.runs){if(r.decoded.begin>=r.decoded.end||(!first&&r.decoded.begin<end))throw std::invalid_argument("feature run order");end=r.decoded.end;first=false;}
+}
+inline void validate_features(const Features& f,bool contiguous=false){
+ validate_feature_layout(f);
+ for(const auto& r:f.runs)validate_feature_run(r,contiguous?f.hop:0);
+}
 inline void fft(std::vector<std::complex<double>>& a) {
  const auto n=a.size();
  if(n<2 || (n&(n-1))) throw std::invalid_argument("fft size");
@@ -79,6 +104,8 @@ class Extractor {
 };
 struct Event {Frame frame; double strength; Band flux;};
 inline std::vector<Event> events(const FeatureRun& r,std::uint32_t rate,std::size_t hop){
+ // Index-based peak neighborhoods require consecutive observed hop centers.
+ validate_feature_clock(rate,hop);validate_feature_run(r,hop);
  std::vector<Event> e;if(r.frames.size()<3)return e;
  // Band normalization is computed once per observed run; no oracle or metadata.
  Band peak{};for(auto& f:r.frames)for(std::size_t b=0;b<bands;++b)peak[b]=std::max(peak[b],f.flux[b]);

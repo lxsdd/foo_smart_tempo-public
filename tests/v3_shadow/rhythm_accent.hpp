@@ -7,10 +7,8 @@ struct Accent { Identity source; unsigned cycle,phase; std::size_t cycles; doubl
 // A missing feature context is not a measured zero accent.
 inline std::vector<Accent> accent_profiles(Identity id,double bpm,const std::vector<Frame>& matched,const FeatureRun& raw,unsigned rate,bool include_flat=false){
  if(!rate||!std::isfinite(bpm)||bpm<30||bpm>360||!id.analysis||!id.serial||!std::is_sorted(matched.begin(),matched.end())||std::adjacent_find(matched.begin(),matched.end())!=matched.end())throw std::invalid_argument("accent source");
- if(raw.decoded.begin>=raw.decoded.end)throw std::invalid_argument("accent observation extent");
+ validate_feature_run(raw);
  for(auto t:matched)if(t<raw.decoded.begin||t>=raw.decoded.end)throw std::invalid_argument("accent outside observation");
- Frame previous=0;bool first=true;
- for(const auto& x:raw.frames){if(x.center<raw.decoded.begin||x.center>=raw.decoded.end||(!first&&x.center<=previous))throw std::invalid_argument("accent feature clock");previous=x.center;first=false;for(auto v:x.flux)if(!std::isfinite(v)||v<0)throw std::invalid_argument("invalid accent flux");}
  if(matched.size()<8)return {};
  const double period=60.*rate/bpm; const Frame radius=Frame(std::min(.045*rate,.16*period));
  Band maxband{};for(auto& x:raw.frames)for(std::size_t b=0;b<bands;++b)maxband[b]=std::max(maxband[b],x.flux[b]);
