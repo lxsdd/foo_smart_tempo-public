@@ -111,6 +111,18 @@ labels, complete paired-run shape, strict source identity, and adversarial
 rejection. They are qualification-contract tests only; they do not execute
 the C++ engine or an original foobar2000 host.
 
+`tools/audit_smart_tempo_v3_probe_receipts.py` separately validates the raw
+isolated-host receipt envelope before any post-run scoring: exact fixture and
+PCM hashes, native frame count/EOF, eight ordered views, candidate IDs/BPMs/
+matched frames against indexed boards, terminal view/index/object identity,
+local window evidence against segment beats, explicit no-write state, and
+runner CPU/wall/RSS records. It rejects path/title/artist/genre fields and
+incomplete or substituted evidence. Its seven positive/negative synthetic
+contract tests pass locally. This is structural receipt validation only: it
+does not execute a host, prove that a decoder item reached a product writer,
+or provide a Legacy comparison. No receipt or timing was fabricated as native
+evidence.
+
 ## CI registration gate
 
 The live controller route has `required_jobs=[]` and
