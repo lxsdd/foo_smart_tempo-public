@@ -3,6 +3,7 @@
 // no file/tag writer and no oracle. Consumes the actual captured result.
 #include "rhythm_native_capture.hpp"
 #include "rhythm_relation_receipt.hpp"
+#include "rhythm_section_context.hpp"
 #include <ostream>
 #include <sstream>
 #include <iomanip>
@@ -70,7 +71,7 @@ inline std::string host_result_json(const CapturedShadow& captured){
  o<<std::setprecision(12)<<"{\"rate\":"<<captured.format.rate<<",\"decoded\":"<<r.decoded<<",\"complete\":true,\"status\":\""<<status_name(f.status)<<"\",\"source\":";if(f.source)id(*f.source);else o<<"null";o<<",\"bpm\":";if(f.source)o<<f.bpm;else o<<"null";o<<",\"reason\":\""<<f.reason<<"\",\"warnings\":[";
  bool sep=false;for(auto w:r.diagnostic){if(sep)o<<',';sep=true;o<<"{\"kind\":\""<<w.kind<<"\",\"incumbent\":";id(w.incumbent);o<<",\"alternative\":";id(w.alternative);o<<",\"corroborator\":";id(w.corroborator);o<<",\"view\":"<<w.view<<'}';}
  o<<"],\"sources\":[";sep=false;for(auto& v:r.views)for(auto& p:v.global.pulses){if(sep)o<<',';sep=true;o<<"{\"id\":";id(p.id);o<<",\"bpm\":"<<p.bpm<<",\"view\":"<<v.index<<",\"matched\":[";bool ms=false;for(auto t:p.matched){if(ms)o<<',';ms=true;o<<t;}o<<"]}";}
- o<<"],\"write_enabled\":false,\"confidence\":null,\"pcm_sha256\":\""<<captured.pcm_sha256<<"\",\"data_blocks\":"<<captured.data_blocks<<",\"eof_observed\":true,\"receipt\":";receipt_json(o,captured);o<<",\"decision_evidence\":";decision_evidence_json(o,captured);o<<",\"metric_evidence\":";metric_evidence_json(o,r.metric,f,r.rate);o<<",\"slower_metric_evidence\":";slower_metric_json(o,r);o<<",\"noninteger_relation_evidence\":";smart_tempo::rhythm_r3::relation_raw_views_json(o,r.views,r.rate);o<<"}\n";
+ o<<"],\"write_enabled\":false,\"confidence\":null,\"pcm_sha256\":\""<<captured.pcm_sha256<<"\",\"data_blocks\":"<<captured.data_blocks<<",\"eof_observed\":true,\"receipt\":";receipt_json(o,captured);o<<",\"decision_evidence\":";decision_evidence_json(o,captured);o<<",\"metric_evidence\":";metric_evidence_json(o,r.metric,f,r.rate);o<<",\"slower_metric_evidence\":";slower_metric_json(o,r);o<<",\"noninteger_relation_evidence\":";smart_tempo::rhythm_r3::relation_raw_views_json(o,r.views,r.rate);o<<",\"section_context_evidence\":";section_context_json(o,r.sections,r.views.at(4),r.rate);o<<"}\n";
  if(!o)throw std::runtime_error("receipt serialization failed");
  return o.str();
 }

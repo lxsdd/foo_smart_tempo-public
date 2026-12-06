@@ -654,3 +654,80 @@ Inherited CI #47579891757 at 6933d5d71b2e4b8732550b1683c0799a9afc71d4:
 both SDK builds and ordinary Win32/x64 host loads PASS, existing frozen
 Legacy Win32 supplemental diagnostic FAIL at diagnostic_live_host_smoke.ps1:547.
 Separate native v3 qualification NOT_RUN.
+
+
+## Source development 14 — acoustic structure and selected local-rate context
+
+Harden section_evidence before using it in the full isolated capture.
+Check decoded run order, all finite/nonnegative features even in short
+runs, regular hop lattice, finite prefix sums, and continuity throughout
+the two adjacent acoustic contexts. A feature count alone cannot prove
+continuity. Permit the existing FFT edge margin only at actual run
+boundaries. Retain the existing two-second contexts, quarter-second
+boundary grid, 80 percent count floor, novelty-band distance, level and
+flux ratios. Compute log differences instead of overflowing ratios.
+Bound candidate window scans at 65536 across runs; no fill-in.
+
+While raw features are available in ShadowSession, collect those
+descriptive acoustic summaries. At serialization join them with separate
+six-second rhythmic contexts from the actual full raw view 4. Replay its
+original tracker and use only consecutive observed beats inside its
+already connected segments. Resolve both endpoints to their exact local
+selected source, ownership and observed matched frames. Allow a cross-
+owner interval only within the same replayed segment and with both
+measured candidate rates within the existing .04 log-distance and 10
+percent interval residual criteria. No inferred beats across phase or
+silence breaks. Two consecutive intervals, at least half the context
+duration and coherent rate support are needed to compare contexts.
+Report similar, integer-related, distinct or unresolved selected rate,
+using exploratory .04/.15 distance and .015 integer ratio tolerances.
+These are descriptions of the selected path, not proof of perceived
+tactus, a unique tempo change, exact transition time, or a learned music
+structure classifier. Track status remains explicit; do not override Hold.
+
+New top-level section_context_evidence uses rhythm-section-context-v1.
+Store one chronological interval board with exact identities, candidate
+BPMs and observed endpoint frames; each available rhythmic context
+references a half-open index range. Unavailable edge contexts and
+unavailable spectral distance are null. No duplicated interval payload
+per overlapping acoustic row. Validate local replay and acoustic shape
+before completing the receipt. Acoustic summary values are produced
+before feature disposal and cannot be independently replayed afterward.
+No terminal fusion, confidence, writer, or previous receipt-field change.
+
+Actual local original/candidate C++17 closure verified by Git blob IDs.
+The original function admitted an interior gap, a missing boundary
+center, off-grid centers and malformed short runs, and produced
+nonfinite output on finite extreme RMS. Five original failure controls
+reproduced. GCC -O2 with warnings as errors: test_section_context 88/88,
+test_section_capture 46/46, original test_section 7/7, total 141/141.
+Clang -O1 ASan/UBSan with warnings as errors: context 88/88 and original
+section 7/7 complete, total 95/95 completed. Full capture sanitizer
+translation unit compiled and first two PCM records (8 assertions)
+passed, but the complete longer execution hit the tool timeout, so
+the capture suite is INCOMPLETE, not PASS for Clang. No new compiled-code
+mutation-suite result claimed.
+
+Ten 24-second focused PCM cases (8/16 kHz, five patterns) and two
+additional phase-reset/silence-gap controls plus silence show stationary
+pulse, instrumentation-frequency proxy change with similar 120 BPM,
+level change with similar 120 BPM, distinct selected 120/180 BPM,
+integer-related selected 120/60 BPM, and no inferred bridge over actual
+segment breaks. Reusing the observed coherent cross-owner interval
+allows the 120/60 control to attain sufficient right context support.
+Twelve full portable eight-view capture cases at both rates include
+the five patterns and silence, PCM SHA256/explicit EOF and real
+host_result_json serialization, plus chunk invariance and invalid
+summary rejection. Exact prior and new GCC receipts for the same twelve
+inputs were byte-identical after removing only the final new field.
+An additional local parser verified 972 new acoustic rows, interval
+ranges, supported frame sums and both endpoint identities/BPM/ownership
+against the original raw local selected candidate boards. No native
+foobar host/SDK execution, independent musical accuracy, native resource
+cost or scorecard compatibility inferred. These are development controls,
+not a blind corpus. Resource overhead is still unmeasured.
+
+Inherited CI #47588994346 at d75725264e0c98b989a2b386b9948c558fddeb36:
+ordinary Win32/x64 SDK builds and host loads PASS, existing frozen Legacy
+Win32 supplemental diagnostic FAIL at diagnostic_live_host_smoke.ps1:547,
+zero artifacts. Separate native v3 qualification remains NOT_RUN.
