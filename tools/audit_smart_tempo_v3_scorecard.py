@@ -56,22 +56,37 @@ def validate_inputs(inputs):
     if (inputs["sample_rate"], inputs["channels"], inputs["bits_per_sample"], inputs["frames"]) != (16000, 1, 16, 384000):
         raise ScorecardError("corpus PCM format/extent differs from frozen protocol")
     rows = inputs.get("fixtures")
-    if not isinstance(rows, list) or not rows or len(rows) != inputs.get("fixture_count"):
+    if (not isinstance(rows, list) or len(rows) != 12 or
+            inputs.get("fixture_count") != 12 or len(rows) != inputs.get("fixture_count")):
         raise ScorecardError("fixture inventory incomplete")
     by_id, by_sha = {}, {}
-    for row in rows:
+    files = set()
+    for expected_index, row in enumerate(rows):
         if set(row) != {"index", "case_id", "cohort", "file", "wav_sha256", "pcm_sha256"}:
             raise ScorecardError("fixture entry contains non-input/oracle fields")
         cid = row.get("case_id")
         sha = row.get("pcm_sha256")
-        if not isinstance(cid, str) or not isinstance(sha, str) or len(sha) != 64:
+        wav_sha = row.get("wav_sha256")
+        if (row.get("index") != expected_index or isinstance(row.get("index"), bool) or
+                not isinstance(cid, str) or not isinstance(sha, str) or
+                not isinstance(wav_sha, str) or
+                any(len(value) != 64 or value != value.lower() or
+                    any(c not in "0123456789abcdef" for c in value)
+                    for value in (sha, wav_sha))):
             raise ScorecardError("invalid fixture identity/hash")
-        if cid in by_id or sha in by_sha:
+        filename = row.get("file")
+        if (not isinstance(filename, str) or not filename or
+                filename in (".", "..") or Path(filename).name != filename or
+                "/" in filename or "\\" in filename):
+            raise ScorecardError("fixture file must be a basename")
+        if cid in by_id or sha in by_sha or filename in files:
             raise ScorecardError("duplicate fixture identity or PCM hash")
-        if row.get("cohort") not in ("development", "prospective"):
+        expected_cohort = "development" if expected_index < 6 else "prospective"
+        if row.get("cohort") != expected_cohort:
             raise ScorecardError("invalid cohort")
         by_id[cid] = row
         by_sha[sha] = row
+        files.add(filename)
     return by_id
 
 
@@ -79,7 +94,8 @@ def validate_references(refs, input_ids):
     if refs.get("schema") != "smart_tempo_v3_post_run_references_v1":
         raise ScorecardError("unexpected reference schema")
     rows = refs.get("cases")
-    if not isinstance(rows, list) or {r.get("case_id") for r in rows} != set(input_ids):
+    if (not isinstance(rows, list) or len(rows) != len(input_ids) or
+            {r.get("case_id") for r in rows} != set(input_ids)):
         raise ScorecardError("reference/input case mismatch")
     by_id = {r["case_id"]: r for r in rows}
     for cid, row in by_id.items():
@@ -110,7 +126,11 @@ def validate_references(refs, input_ids):
         if not isinstance(grids, list):
             raise ScorecardError(f"{cid}: beat grids must be arrays")
         for grid in grids:
-            if not isinstance(grid, list) or any(_finite(t, f"{cid}.beat") < 0 for t in grid):
+            if not isinstance(grid, list):
+                raise ScorecardError(f"{cid}: invalid beat grid")
+            values = [_finite(t, f"{cid}.beat") for t in grid]
+            if (any(t < 0 or t > 24 for t in values) or
+                    values != sorted(set(values))):
                 raise ScorecardError(f"{cid}: invalid beat grid")
     return by_id
 
@@ -161,9 +181,18 @@ def _validate_receipt_case(row, cid, input_row):
             # BPM equality is deliberately irrelevant: terminal selection must
             # preserve the actual decoded Source-ID AND index.
             raise ScorecardError(f"{cid}: terminal source identity/index differs from decoded source")
-    beats = row.get("beat_times", [])
-    if not isinstance(beats, list) or any(not isinstance(x, (int, float)) for x in beats):
+    expected_keys = {"case_id", "input_pcm_sha256", "decoded_source", "held", "bpm",
+                     "selected_source", "beat_times", "confidence", "tsi", "resources"}
+    if "segments" in row:
+        expected_keys.add("segments")
+    if set(row) != expected_keys:
+        raise ScorecardError(f"{cid}: receipt contains missing or unrecognized fields")
+    beats = row.get("beat_times")
+    if not isinstance(beats, list):
         raise ScorecardError(f"{cid}: invalid beat list")
+    beats = [_finite(x, f"{cid}.beat") for x in beats]
+    if any(x < 0 or x > 24 for x in beats) or beats != sorted(set(beats)):
+        raise ScorecardError(f"{cid}: beat list must be ordered, unique and in range")
     confidence = row.get("confidence")
     if confidence is not None and not 0 <= _finite(confidence, f"{cid}.confidence") <= 1:
         raise ScorecardError(f"{cid}: confidence out of range")
@@ -173,13 +202,22 @@ def _validate_receipt_case(row, cid, input_row):
     resources = row.get("resources")
     if not isinstance(resources, dict) or set(resources) != {"cpu_ms", "wall_ms", "rss_bytes", "decode_frames"}:
         raise ScorecardError(f"{cid}: complete resource record required")
+    numeric_resources = {}
     for key in ("cpu_ms", "wall_ms", "rss_bytes", "decode_frames"):
-        if _finite(resources[key], f"{cid}.{key}") < 0:
+        value = _finite(resources[key], f"{cid}.{key}")
+        if value < 0:
             raise ScorecardError(f"{cid}: negative resource measurement")
+        if key in ("rss_bytes", "decode_frames") and not value.is_integer():
+            raise ScorecardError(f"{cid}: {key} must be an integer measurement")
+        numeric_resources[key] = value
+    if numeric_resources["decode_frames"] != 384000:
+        raise ScorecardError(f"{cid}: decoded frame count differs from frozen input")
     return bpm, held, beats, decoded, resources
 
 
 def _score_run(run, inputs, references):
+    if set(run) != {"run_id", "architecture", "variant", "engine_sha", "cases"}:
+        raise ScorecardError("run contains missing or unrecognized fields")
     if run.get("architecture") not in ARCHITECTURES or run.get("variant") not in VARIANTS:
         raise ScorecardError("unknown architecture or variant")
     expected_engine = PINNED_ENGINE_SHA if run["variant"] == "v3" else FROZEN_LEGACY_SHA
@@ -201,6 +239,8 @@ def _score_run(run, inputs, references):
         bpm, held, beats, decoded, cost = _validate_receipt_case(row, cid, inp)
         ref = references[cid]
         classification = ref["class"]
+        if classification != "piecewise" and "segments" in row:
+            raise ScorecardError(f"{cid}: unexpected segment report for non-piecewise fixture")
         if classification in ("fixed", "fixed_meter_5", "polyrhythm_3_2", "structural"):
             eligible += 1
             ok = not held and abs(bpm - ref["bpm"]) <= EXACT_BPM_TOLERANCE
@@ -231,14 +271,18 @@ def _score_run(run, inputs, references):
             expected = ref["segments"]
             if not isinstance(found, list) or len(found) != len(expected):
                 raise ScorecardError(f"{cid}: piecewise run lacks matching segment count")
+            previous_end = 0.0
             for got, want in zip(found, expected):
-                if not isinstance(got, dict):
+                if not isinstance(got, dict) or set(got) != {"start_seconds", "end_seconds", "bpm"}:
                     raise ScorecardError(f"{cid}: invalid observed segment")
                 start = _finite(got.get("start_seconds"), "segment start")
                 end = _finite(got.get("end_seconds"), "segment end")
                 tempo = _finite(got.get("bpm"), "segment bpm")
+                if start < previous_end or end <= start or end > 24 or not 20 <= tempo <= 300:
+                    raise ScorecardError(f"{cid}: invalid observed segment bounds or tempo")
                 segment_errors.append({"case_id": cid, "start_error_seconds": abs(start-want[0]),
                                        "end_error_seconds": abs(end-want[1]), "bpm_error": abs(tempo-want[2])})
+                previous_end = end
         for key in resources:
             resources[key].append(cost[key])
         row_scores[cid] = {"held": held, "bpm": bpm, "decoded_source": decoded,
@@ -261,7 +305,8 @@ def _score_run(run, inputs, references):
 def audit(inputs, references, receipts):
     input_ids = validate_inputs(inputs)
     refs = validate_references(references, input_ids)
-    if receipts.get("schema") != "smart_tempo_v3_native_receipts_v1":
+    if (set(receipts) != {"schema", "runs"} or
+            receipts.get("schema") != "smart_tempo_v3_native_receipts_v1"):
         raise ScorecardError("unexpected receipt schema")
     runs = receipts.get("runs")
     if not isinstance(runs, list) or len(runs) != 4:

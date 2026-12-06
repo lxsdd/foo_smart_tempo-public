@@ -154,6 +154,44 @@ class QualificationFoundationTests(unittest.TestCase):
         with self.assertRaisesRegex(score.ScorecardError, "frozen source pin"):
             score.audit(self.inputs, self.refs, matrix)
 
+    def test_duplicate_reference_rows_and_noncontiguous_input_indices_fail(self):
+        duplicated = copy.deepcopy(self.refs)
+        duplicated["cases"].append(copy.deepcopy(duplicated["cases"][0]))
+        with self.assertRaisesRegex(score.ScorecardError, "reference/input"):
+            score.audit(self.inputs, duplicated, complete_matrix(self.inputs, self.refs))
+        reordered = copy.deepcopy(self.inputs)
+        reordered["fixtures"][3]["index"] = 2
+        with self.assertRaisesRegex(score.ScorecardError, "fixture identity/hash"):
+            score.audit(reordered, self.refs, complete_matrix(self.inputs, self.refs))
+
+    def test_receipt_rejects_oracle_fields_invalid_frames_and_unordered_beats(self):
+        matrix = complete_matrix(self.inputs, self.refs)
+        matrix["runs"][0]["cases"][0]["reference_bpm"] = 72.0
+        with self.assertRaisesRegex(score.ScorecardError, "unrecognized fields"):
+            score.audit(self.inputs, self.refs, matrix)
+        matrix = complete_matrix(self.inputs, self.refs)
+        matrix["runs"][0]["cases"][0]["resources"]["decode_frames"] -= 1
+        with self.assertRaisesRegex(score.ScorecardError, "decoded frame count"):
+            score.audit(self.inputs, self.refs, matrix)
+        matrix = complete_matrix(self.inputs, self.refs)
+        matrix["runs"][0]["cases"][0]["beat_times"] = [1.0, 0.5]
+        with self.assertRaisesRegex(score.ScorecardError, "ordered, unique"):
+            score.audit(self.inputs, self.refs, matrix)
+
+    def test_piecewise_receipt_rejects_overlapping_or_unrecognized_segment_fields(self):
+        matrix = complete_matrix(self.inputs, self.refs)
+        piecewise = next(row for row in matrix["runs"][0]["cases"]
+                         if row["case_id"] == "v3f_0008")
+        piecewise["segments"][1]["start_seconds"] = 11.0
+        with self.assertRaisesRegex(score.ScorecardError, "segment bounds"):
+            score.audit(self.inputs, self.refs, matrix)
+        matrix = complete_matrix(self.inputs, self.refs)
+        piecewise = next(row for row in matrix["runs"][0]["cases"]
+                         if row["case_id"] == "v3f_0008")
+        piecewise["segments"][0]["reference_bpm"] = 84.0
+        with self.assertRaisesRegex(score.ScorecardError, "invalid observed segment"):
+            score.audit(self.inputs, self.refs, matrix)
+
 
 if __name__ == "__main__":
     unittest.main()
