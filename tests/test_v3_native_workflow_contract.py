@@ -4,6 +4,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = (ROOT / ".github/workflows/smart-tempo-v3-qualification.yml").read_text(encoding="utf-8")
+SOURCE_WORKFLOW = (ROOT / ".github/workflows/source.yml").read_text(encoding="utf-8")
 RUNNER = (ROOT / "tests/run_smart_tempo_v3_native_probe.ps1").read_text(encoding="utf-8")
 SCORECARD = (ROOT / "tools/audit_smart_tempo_v3_scorecard.py").read_text(encoding="utf-8")
 RECEIPT_AUDIT = (ROOT / "tools/audit_smart_tempo_v3_probe_receipts.py").read_text(encoding="utf-8")
@@ -23,6 +24,29 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertIn("$expected = $env:GITHUB_SHA.ToLowerInvariant()", WORKFLOW)
         self.assertNotIn("expected_sha", WORKFLOW)
         self.assertNotIn("${{ inputs.", WORKFLOW)
+
+    def test_alternative_source_job_preserves_all_original_native_gates(self):
+        self.assertIn(
+            "on:\n  push:\n    branches:\n      - main\n      - 'migration/**'\n"
+            "      - work/smart-tempo-v3-qualification\n",
+            SOURCE_WORKFLOW,
+        )
+        self.assertIn("  pull_request:\n    branches: [main]", SOURCE_WORKFLOW)
+        self.assertIn("  workflow_dispatch:", SOURCE_WORKFLOW)
+        marker = "\n  smart-tempo-v3-qualification:\n"
+        self.assertEqual(SOURCE_WORKFLOW.count(marker), 1)
+        alt = "  smart-tempo-v3-qualification:\n" + SOURCE_WORKFLOW.split(marker, 1)[1]
+        fence = (
+            "    if: github.event_name == 'push' && "
+            "github.repository == 'lxsdd/foo_smart_tempo-public' && "
+            "github.ref == 'refs/heads/work/smart-tempo-v3-qualification'\n"
+        )
+        self.assertEqual(alt.count(fence), 1)
+        self.assertEqual(
+            alt.replace(fence, "", 1).rstrip(),
+            WORKFLOW.split("\njobs:\n", 1)[1].rstrip(),
+        )
+        self.assertNotIn("upload-artifact", alt.lower())
 
     def test_both_real_host_architectures_and_exact_receipt_audits_are_mandatory(self):
         for token in ("Run real Win32 foobar2000 decoder", "Run real x64 foobar2000 decoder",
