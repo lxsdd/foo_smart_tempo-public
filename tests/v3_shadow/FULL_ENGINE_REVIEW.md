@@ -921,3 +921,34 @@ replay checks; relation tests cover the original PCM cases plus a
 at return. All changes are pending exact-SHA integrated hosted tests.
 No native latency, BPM accuracy improvement or hard real-time
 guarantee claimed. No workflow, Legacy, AGENT or production change.
+
+
+## Tranche G8 — single-board section context receipts
+
+G7 exact commit 983a6442a579beace85645db68603971f5fe4675,
+subtree c2590416f54714077fcd589566bd28bad72cec62, CI 47818608118.
+GCC 13.3.0 job 146627034893 and Clang 18.1.3 job 146627034191:
+37/37 portable suites, 7384 assertions each, 5/5 runner self-tests,
+both ASan/UBSan, exact checkout and full receipts verified, zero
+artifacts. Inherited source job FAIL at frozen Win32 diagnostic
+no-write. Separate native v3 still NOT_RUN.
+
+C26: Real section context receipt builds one replayed interval board
+but formerly copied the interval witnesses again for each overlapping
+left/right context and rescanned the copied vectors for consecutivity.
+Compute a scalar/index-range summary in one chronological pass and
+use that directly in the receipt. Preserve existing owning section_rate
+API via a shared summary and explicit copy only for callers requesting
+individual witnesses. Retain half-open right endpoint, exact source
+identity adjacency, arithmetic order and all existing support/rate
+criteria. No changes to JSON schema or intended field values.
+Extend cooperative polling to summary scans, interval owner traversal
+and interval serialization. The stream helper still writes to its
+caller-owned stream; native host receipt transaction remains external.
+No concurrent or hard real-time claim.
+Original section test extended by an independent old owning oracle,
+1000 deterministic chronological interval contexts with gaps and source
+changes, rate-classification parity, large cancellation/input integrity
+and complete actual PCM receipt callback byte parity. Both compiler
+results pending. No measured native memory or latency claim. No Legacy,
+workflow, AGENT, default branch or writer changes.
