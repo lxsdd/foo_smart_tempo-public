@@ -1004,3 +1004,47 @@ review through cosmetic refactoring; freeze a reviewed source for the
 independent qualification lane once material findings are resolved.
 Native workflow repair and pin/import remain AGENT-owned.
 No workflow, Legacy, other branch, production writer or release change.
+
+
+## Tranche H — capture admission and metrical witness closure
+
+G9 exact source acd4c4d0b177015a962d0097f65f8a5bb1e71c02,
+subtree 66f9a314b33c083e195a2a3920910f84b7a789dc, CI 47830532741:
+GCC 13.3.0 job 146667908132 and Clang 18.1.3 job 146667908351
+both FULL_PORTABLE PASS, 37/37 suites, 9409 assertions each,
+5/5 runner self-tests, ASan/UBSan, exact source and zero artifacts.
+Inherited source job still in progress at observation; native v3
+NOT_RUN.
+
+C28: Capture previously borrowed a caller-owned CaptureContract
+across synchronous checkpoint and decoder callbacks. Validate
+then take a const value snapshot before calling either callback.
+The admitted format, extent and expected digest cannot be changed
+by later edits of the caller's object. The snapshot is a small
+contract, not a PCM copy; no concurrent-access claim. Add negative
+controls for replacing an intentionally mismatching digest at
+entry and during pull, plus successful exact-receipt parity after
+mutating the external contract during the capture.
+
+C29: Use one source-bound observed-cycle validator for metric and
+slower-metric ledgers; derive source cells in one scan, retain
+observed membership, complete listed cycles, flat completeness,
+phase and finite-score checks. Reject impossible normalized
+contrast above cycle length (floating tolerance 1e-10) and
+out-of-generation-order metric profiles. No acoustic calculation,
+selection, confidence, JSON schema or intended valid output change.
+Add original regression negatives and cancellation controls. Both
+validation entry points accept optional cooperative checkpoints;
+existing callers remain compatible. These are structural checks,
+not replay of discarded raw acoustic scores. Optional evidence
+completeness at capture publication relies on the private immutable
+capture factory and snapshot established in F, not a detached DTO.
+Full exact-SHA integrated qualification of H is pending.
+
+Remaining closure: verify H, then consolidate the disposition register
+against the exact tested source and establish a reviewed portable
+handoff. Native original decoder/lease, paired comparison, acoustic
+accuracy, resource measurement, private blind acceptance and actual
+product integration remain separate independent gates. Experimental
+metric preference and slower grids remain diagnostic, never terminal
+overrides. No Legacy, workflow, AGENT, main, writer or release changes.

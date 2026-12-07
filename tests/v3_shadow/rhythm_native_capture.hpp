@@ -81,8 +81,9 @@ inline void validate_capture_envelope(const CapturedShadowData& c,const Checkpoi
 // Pull must keep sample memory valid until next call. The expected digest is
 // checked before finish (no analysis of mismatched input). It is only an
 // integrity guard, not a feature or a BPM prior. Bounded temporary PCM buffer.
-template<class Pull> CapturedShadow capture(Pull&& pull,const CaptureContract& c,std::function<void()> checkpoint,std::size_t feature_budget){
- check_contract(c);auto check=[&]{if(checkpoint)checkpoint();};check();ShadowSession session(c.format.rate,c.format.channels,c.expected_frames,checkpoint,feature_budget);Sha256 hash;Frame next=0;std::size_t blocks=0;std::vector<float> converted(4096*c.format.channels);
+template<class Pull> CapturedShadow capture(Pull&& pull,const CaptureContract& requested,std::function<void()> checkpoint,std::size_t feature_budget){
+ // Pin the admitted identity before invoking caller-owned decoder/checkpoint code.
+ check_contract(requested);const CaptureContract c=requested;auto check=[&]{if(checkpoint)checkpoint();};check();ShadowSession session(c.format.rate,c.format.channels,c.expected_frames,checkpoint,feature_budget);Sha256 hash;Frame next=0;std::size_t blocks=0;std::vector<float> converted(4096*c.format.channels);
  for(;;){check();auto b=pull();check();if(b.kind==PullKind::eof){if(b.frames||b.samples)throw std::invalid_argument("EOF with data");break;}
   if(b.kind!=PullKind::data||!same_format(c.format,b.format)||!b.samples||!b.frames||b.frames>c.expected_frames-next||b.frames>std::numeric_limits<std::size_t>::max()/c.format.channels)throw std::invalid_argument("decoder block or extent");
   if(blocks==std::numeric_limits<std::size_t>::max())throw std::length_error("decoder block count");

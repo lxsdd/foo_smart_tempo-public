@@ -49,5 +49,15 @@ int main(){try{
  auto held=run(signal(rate,1,false),rate);auto saved=held.snapshot();const auto* saved_address=saved.get();{auto discarded=std::move(held);(void)discarded;}
  check(saved.get()==saved_address&&saved->rhythm.complete&&saved->frames==rate,"immutable snapshot remains alive independently of outer owner");
  reject([&]{(void)held.snapshot();},"empty owner cannot issue another snapshot");
+ // A callback must not rebind the approved PCM identity after admission.
+ auto pcm=signal(rate,1,false);Sha256 digest;update_pcm(digest,pcm.data(),pcm.size());const auto correct=digest.finish();
+ const CaptureContract approved{{rate,1,4},pcm.size(),correct};
+ for(unsigned mode:{0u,1u}){
+  auto requested=approved;requested.expected_pcm_sha256=std::string(64,'0');bool sent=false;
+  reject([&]{(void)capture([&]()->Block<float>{if(sent)return {PullKind::eof,{},nullptr,0};sent=true;if(mode==1)requested.expected_pcm_sha256=correct;return {PullKind::data,approved.format,pcm.data(),pcm.size()};},requested,[&]{if(mode==0)requested.expected_pcm_sha256=correct;});},"callback cannot replace rejected PCM fingerprint");
+ }
+ auto requested=approved;bool sent=false;
+ auto pinned=capture([&]()->Block<float>{if(sent){requested.format.rate=16000;requested.expected_frames=1;return {PullKind::eof,{},nullptr,0};}sent=true;return {PullKind::data,approved.format,pcm.data(),pcm.size()};},requested,[&]{requested.expected_pcm_sha256=std::string(64,'f');});
+ check(pinned.data().pcm_sha256==correct&&pinned.data().frames==approved.expected_frames&&same_format(pinned.data().format,approved.format)&&host_result_json(pinned)==host_result_json(run(pcm,rate)),"successful capture retains original admission despite callback edits");
  std::cout<<"TOTAL "<<passed<<" PASS / "<<failed<<" FAIL\n";return failed?1:0;
 }catch(const std::exception& e){std::cerr<<"ERROR "<<e.what()<<'\n';return 2;}}
