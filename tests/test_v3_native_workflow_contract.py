@@ -46,6 +46,22 @@ class V3NativeWorkflowContract(unittest.TestCase):
                       "audit_smart_tempo_v3_probe_receipts.py"):
             self.assertIn(token, WORKFLOW)
 
+    def test_pinned_sdk_libraries_are_built_before_the_isolated_probe(self):
+        sdk_build = WORKFLOW.index("Build pinned public foobar2000 SDK libraries for Win32 and x64")
+        probe_build = WORKFLOW.index("Build isolated v3 probe DLLs for Win32 and x64")
+        self.assertLess(sdk_build, probe_build)
+        for token in (
+            "'/t:pfc:Rebuild;foobar2000_SDK:Rebuild;foobar2000_sdk_helpers:Rebuild;foobar2000_component_client:Rebuild'",
+            "'/p:Configuration=Release'",
+            "'/p:PlatformToolset=v145'",
+            "'Release FB2K/pfc.lib'",
+            "'x64/Release FB2K/pfc.lib'",
+            "'sdk/foobar2000/shared/shared-Win32.lib'",
+            "'sdk/foobar2000/shared/shared-x64.lib'",
+            "Pinned public SDK dependency build failed for $arch",
+        ):
+            self.assertIn(token, WORKFLOW)
+
     def test_python_313_is_selected_from_the_preinstalled_runner_cache(self):
         for workflow in (WORKFLOW, SOURCE_WORKFLOW):
             self.assertNotIn("actions/setup-python@", workflow)
