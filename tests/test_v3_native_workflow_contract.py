@@ -55,11 +55,11 @@ class V3NativeWorkflowContract(unittest.TestCase):
             self.assertIn(token, WORKFLOW)
 
     def test_exact_reviewed_engine_commit_and_imported_subtree_are_pinned(self):
-        commit = "82704a934af71a005c0655726c6259caf1e61ada"
+        commit = "13b40d3dfbb207131033a07cff11c97f66c2431c"
         self.assertIn(f"V3_ENGINE_SHA: {commit}", WORKFLOW)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', SCORECARD)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', RECEIPT_AUDIT)
-        self.assertIn("if ($tree -cne 'aa514ff6820abae4b932bf5729bbe3c84b07e1d7')", WORKFLOW)
+        self.assertIn("if ($tree -cne '64d03a01ec1fb25dda29d5dc4b21b339b5808afd')", WORKFLOW)
 
     def test_probe_is_temp_only_and_does_not_receive_oracle_labels(self):
         for token in ("SMART_TEMPO_V3_PROBE", "SMART_TEMPO_V3_TOKEN", "SMART_TEMPO_V3_INDEX",

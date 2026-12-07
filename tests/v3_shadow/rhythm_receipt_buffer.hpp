@@ -15,16 +15,21 @@ class ReceiptBuffer final:private std::streambuf {
  std::string bytes_;
  std::size_t limit_,until_check_=65536;
  const std::function<void()> checkpoint_;
- bool failed_=false,closed_=false;
+ bool failed_=false,closed_=false,busy_=false;
  std::ostream stream_{this};
- void check(){if(checkpoint_)checkpoint_();}
+ // A nested callback operation poisons the transaction even if caught.
+ void reject_reentry(){if(busy_){failed_=true;throw std::logic_error("receipt buffer reentry");}}
+ void check(){if(checkpoint_)checkpoint_();if(failed_||!stream_)throw std::logic_error("receipt buffer failed");}
  void append(const char* p,std::size_t n){
+  reject_reentry();
   if(failed_||closed_)throw std::logic_error("receipt buffer closed");
+  busy_=true;
   try {
    if(!p&&n)throw std::invalid_argument("receipt null write");
    if(n>limit_-bytes_.size())throw std::length_error("probe receipt size");
    while(n){if(until_check_==65536)check();const auto take=(std::min)(n,until_check_);bytes_.append(p,take);p+=take;n-=take;until_check_-=take;if(!until_check_)until_check_=65536;}
-  }catch(...){failed_=true;throw;}
+   busy_=false;
+  }catch(...){busy_=false;failed_=true;throw;}
  }
  std::streamsize xsputn(const char* p,std::streamsize n)override{
   if(n<0){failed_=true;throw std::invalid_argument("receipt write size");}
@@ -44,8 +49,10 @@ public:
  ReceiptBuffer& operator=(const ReceiptBuffer&)=delete;
  std::ostream& stream()noexcept{return stream_;}
  std::string finish(){
+  reject_reentry();
   if(closed_||failed_||!stream_)throw std::logic_error("incomplete receipt buffer");
-  closed_=true;check();return std::move(bytes_);
+  closed_=true;busy_=true;
+  try{check();busy_=false;return std::move(bytes_);}catch(...){busy_=false;failed_=true;throw;}
  }
 };
 }

@@ -18,7 +18,7 @@ jobs:
     runs-on: windows-2025-vs2026
     timeout-minutes: 120
     env:
-      V3_ENGINE_SHA: 82704a934af71a005c0655726c6259caf1e61ada
+      V3_ENGINE_SHA: 13b40d3dfbb207131033a07cff11c97f66c2431c
     steps:
       - name: Checkout exact pushed qualification commit
         uses: actions/checkout@v4
@@ -34,7 +34,7 @@ jobs:
           if ($env:GITHUB_REF -cne 'refs/heads/work/smart-tempo-v3-qualification') { throw 'Wrong qualification branch' }
           if ($expected -notmatch '^[0-9a-f]{40}$' -or $expected -cne $actual) { throw "Exact source checkout mismatch: expected $expected, got $actual" }
           $tree = ((git rev-parse 'HEAD:tests/v3_shadow') | Out-String).Trim().ToLowerInvariant()
-          if ($tree -cne 'aa514ff6820abae4b932bf5729bbe3c84b07e1d7') { throw "v3 source subtree differs from reviewed pin: $tree" }
+          if ($tree -cne '64d03a01ec1fb25dda29d5dc4b21b339b5808afd') { throw "v3 source subtree differs from reviewed pin: $tree" }
           Write-Host "SMART_TEMPO_QUALIFICATION_SHA=$actual"
           Write-Host "SMART_TEMPO_ENGINE_SHA=$env:V3_ENGINE_SHA"
           Write-Host "SMART_TEMPO_ENGINE_SUBTREE=$tree"

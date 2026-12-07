@@ -14,8 +14,9 @@ inline void rewind_carrier(std::istream& in){in.clear();in.seekg(0,std::ios::beg
 // Do not publish any output inside the callback. A returned string is the
 // only result, after second byte verification and complete serialization.
 template<class CaptureFn>
-std::string guarded_receipt(std::istream& carrier,const FixtureSpec& spec,std::uint64_t channel_mask,CaptureFn&& run,const std::function<void()>& checkpoint={}){
- auto check=[&]{if(checkpoint)checkpoint();};check();validate_spec(spec);
+std::string guarded_receipt(std::istream& carrier,const FixtureSpec& requested,std::uint64_t channel_mask,CaptureFn&& run,const std::function<void()>& checkpoint={}){
+ validate_spec(requested);const FixtureSpec spec=requested;
+ auto check=[&]{if(checkpoint)checkpoint();};check();
  if(!channel_mask)throw std::invalid_argument("verified channel mask required");
  CaptureContract c{{spec.rate,spec.channels,channel_mask},spec.frames,spec.pcm_sha256};check_contract(c);
  rewind_carrier(carrier);auto before=admit(carrier,spec,checkpoint);check();

@@ -6,35 +6,35 @@ It does not claim musical superiority or product acceptance.
 
 ## Candidate pin and separation
 
-- Engine source: CHAT PR #45, branch `chat/smart-tempo-v3-engine`, verified
-  source commit `1a38e14e51a6d0e8680de22dd1f24caaa1fd274d`, full Git tree
-  `9627840d22aededbb56f494734673f8d7f1a1493`; upstream
-  `tests/v3_shadow/` tree `ffcf579d146b03c064d928d0f1fd10338ce55695`.
-- Provenance check: the exact PR #45 head is 11 commits ahead of the prior
-  reviewed pin `6410ebd21ff2aa67043fa00606da058f5afe12d6`; GitHub's compare
-  reports that pin as the merge base and all 11 commits list `lxsdd` as author
-  and committer. They are unsigned (`verified=false`). Each of the 73
-  implementation/test file contents imported here was fetched from that exact
-  commit and its Git blob SHA matched the recursive Git tree. The import omits
-  CHAT review prose and replaces the old research README with this source-only
-  note; no archive hash, private media, private reference or external code was
-  imported. The imported directory tree is `073add31b5dd040210b6e8835facababc42970d4`, pinned by the workflow.
-- The complete current portable suite was independently run against those
-  exact source bytes: 36/36 suites and 6,334 assertions passed with GCC 14.2,
-  C++17, `-O2`, strict warnings-as-errors. The portable runner reports
-  `native=NOT_RUN`. This does not close the CHAT's full architecture review,
-  establish native host execution, prove musical superiority, or clear binary
-  redistribution. The source issue remains separate from binary clearance.
-  The imported `tests/v3_shadow/` path is not linked into the ordinary
-  component; its host probe remains opt-in and requires an input-only header.
-- PR #46 imports only byte-identical, reviewed source/test blobs from this
-  exact pin. It does not import private archives, external dependencies,
-  audio, reference labels or the frozen Legacy matrix. The license issue
-  remains open; source review is not binary redistribution clearance.
+- Qualified candidate input: public CHAT PR #45 commit `13b40d3dfbb207131033a07cff11c97f66c2431c`, Git root
+  tree `d9c12719abeec30310250b613b917449db707861`, donor
+  `tests/v3_shadow/` subtree `92f2b28d1b450c4f00a61b3b587fb225e6d7e8be`.
+  The commit is R2a; PR #45 HEAD `8fd797cbe8461d4d8f6b46228a79ad329b4f0fdb`
+  is one documentation-only commit beyond R2a.
+- Exact public CI run [#47911063824](https://github.com/lxsdd/foo_smart_tempo-public/actions/runs/47911063824)
+  checked out R2a. GCC 13.3.0 and Clang 18.1.3 each passed all
+  41/41 suites, 9,731 assertions and 7 runner self-tests with ASan/UBSan;
+  zero artifacts. The separate inherited `source` job failed at the frozen
+  Legacy Win32 diagnostic/no-write gate. These portable results do not prove
+  native host execution, paired superiority or product acceptance.
+- Independent provenance check compared complete, non-truncated Git trees.
+  From the prior pinned H input, R2a changes only `tests/v3_shadow/`:
+  12 files modified, 4 added, no removals. All 78 non-documentation
+  source/test files are regular text blobs and their path, mode and blob SHA
+  match R2a exactly. PR #46 preserves its qualification-specific
+  `README.md`, excludes CHAT-only `FULL_ENGINE_REVIEW.md`, and imports no
+  binaries, media, private data, external code or workflow history.
+  Donor subtree: `92f2b28d1b450c4f00a61b3b587fb225e6d7e8be`;
+  actual PR #46 imported subtree: `64d03a01ec1fb25dda29d5dc4b21b339b5808afd`.
+- The isolated `tests/v3_shadow/` path is not linked into the ordinary
+  component. The host probe remains opt-in and accepts only input-only
+  fixtures. Source qualification and independent blob checks are separate
+  from binary redistribution; licensing issue #2 remains open.
 - Candidate source and Legacy comparator are built and run separately. The
   original host must decode each exact same synthetic PCM file for each
-  implementation/architecture. The receipt is bound to the exact commit,
-  fixture PCM hash, actual decoded source ID/index and terminal selection.
+  implementation and architecture. Receipts bind exact source/fixture hashes,
+  actual decoded Source-ID/index and terminal selection. No oracle labels,
+  private media, production writer, or Legacy Phase-C work is part of this pin.
 
 ## Frozen corpus
 

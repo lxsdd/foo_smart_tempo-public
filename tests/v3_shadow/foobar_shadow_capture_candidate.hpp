@@ -14,10 +14,10 @@ namespace smart_tempo::rhythm_r6b {
 // Subsong zero is necessary, NOT sufficient to prove a physical carrier.
 // No arbitrary production/library handles. No CUE, compressed files or live streams.
 inline CapturedShadow capture_synthetic_host_track(metadb_handle_ptr track,
-    const CaptureContract& contract, abort_callback& abort,
+    const CaptureContract& requested, abort_callback& abort,
     std::function<void()> pause_checkpoint={}) {
  if(!track.is_valid()||track->get_subsong_index()!=0)throw std::invalid_argument("unsupported synthetic track handle");
- check_contract(contract);
+ check_contract(requested);const CaptureContract contract=requested;
  auto checkpoint=[&]{if(abort.is_aborting())throw std::runtime_error("shadow aborted");if(pause_checkpoint)pause_checkpoint();if(abort.is_aborting())throw std::runtime_error("shadow aborted");};
  checkpoint();input_helper input;service_ptr_t<file> file_service;
  // Same original SDK open signature as ModernBpmAnalyzer, fresh decoder.
