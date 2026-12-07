@@ -952,3 +952,20 @@ changes, rate-classification parity, large cancellation/input integrity
 and complete actual PCM receipt callback byte parity. Both compiler
 results pending. No measured native memory or latency claim. No Legacy,
 workflow, AGENT, default branch or writer changes.
+
+
+### G8a — repair failed integrated section regression
+
+G8 exact commit 680d4d6f5d1898b2caa6b5419a7a7041441b0d86,
+CI 47827139990, GCC job 146656272203 and Clang job 146656272215:
+both FULL_PORTABLE FAIL, 36/37 suites, 7296 passing assertions.
+test_section_context failed at compile, not at runtime: unqualified
+detail:: in the new test is ambiguous through transitive namespace
+imports (rhythm_r0, rhythm_r3, rhythm_r5e). All remaining suites passed.
+Rename the new internal namespace to section_context_detail and use
+fully qualified references in the regression. Verified reversible
+textual substitution: no other C++ changes, no removed tests, no
+arithmetic/schema/threshold changes. No local full compile claim.
+New exact-SHA integrated qualification required; G7 is the last fully
+qualified portable source until both legs succeed. No new feature
+block while this gate is red. Native AGENT remains independently owned.

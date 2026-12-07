@@ -23,7 +23,7 @@ SectionRate reference_rate(const std::vector<SectionInterval>& intervals,Span s)
 }
 bool same_interval(const SectionInterval& a,const SectionInterval& b){return a.first_source==b.first_source&&a.last_source==b.last_source&&a.first_bpm==b.first_bpm&&a.last_bpm==b.last_bpm&&a.first==b.first&&a.last==b.last;}
 bool same_rate(const SectionRate& a,const SectionRate& b){return a.supported==b.supported&&a.low==b.low&&a.high==b.high&&a.sufficient==b.sufficient&&a.first_index==b.first_index&&a.intervals.size()==b.intervals.size()&&std::equal(a.intervals.begin(),a.intervals.end(),b.intervals.begin(),same_interval);}
-bool same_summary(const SectionRate& a,const detail::SectionRateSummary& b){return a.supported==b.supported&&a.low==b.low&&a.high==b.high&&a.sufficient==b.sufficient&&a.first_index==b.first_index&&a.intervals.size()==b.count;}
+bool same_summary(const SectionRate& a,const smart_tempo::rhythm_r5e::section_context_detail::SectionRateSummary& b){return a.supported==b.supported&&a.low==b.low&&a.high==b.high&&a.sufficient==b.sufficient&&a.first_index==b.first_index&&a.intervals.size()==b.count;}
 int main(int argc,char** argv){try{
  auto f=features();auto rows=section_evidence(f);check(rows.size()==17&&boundary(rows,4000),"complete context retained");
  auto gap=f;gap.runs[0].frames.erase(gap.runs[0].frames.begin()+350,gap.runs[0].frames.begin()+370);rows=section_evidence(gap);check(!boundary(rows,4000)&&boundary(rows,6000),"missing interior frames excluded despite 90 percent count");
@@ -46,17 +46,17 @@ int main(int argc,char** argv){try{
  std::mt19937 rng(20261207);std::vector<SectionInterval> many;Frame cursor=0;
  for(unsigned i=0;i<4096;++i){const Identity id{1,1+i/11};const auto bpm=60.+double(i%4)*30;const Frame end=cursor+1+rng()%80;many.push_back({id,id,bpm,bpm,cursor,end});cursor=end+(i%13==0?7:0);}
  for(unsigned i=0;i<1000;++i){const Frame left=rng()%(cursor+100),right=left+1+rng()%20000;const Span span{left,right};
-  auto ref=reference_rate(many,span);unsigned calls=0;auto summary=detail::section_rate_summary(many,span,[&]{++calls;});
+  auto ref=reference_rate(many,span);unsigned calls=0;auto summary=smart_tempo::rhythm_r5e::section_context_detail::section_rate_summary(many,span,[&]{++calls;});
   auto owned=section_rate(many,span);
   check(calls>=2&&same_summary(ref,summary)&&same_rate(ref,owned),"owning oracle and borrowed summary agree");
-  const Span other{right,right+1+rng()%20000};auto ref2=reference_rate(many,other);auto summary2=detail::section_rate_summary(many,other);
-  check(section_rate_relation(ref,ref2)==detail::section_rate_relation_impl(summary,summary2),"rate classification preserved");
+  const Span other{right,right+1+rng()%20000};auto ref2=reference_rate(many,other);auto summary2=smart_tempo::rhythm_r5e::section_context_detail::section_rate_summary(many,other);
+  check(section_rate_relation(ref,ref2)==smart_tempo::rhythm_r5e::section_context_detail::section_rate_relation_impl(summary,summary2),"rate classification preserved");
  }
  const auto saved=many;unsigned calls=0;const Span whole{0,cursor+1};auto ref=reference_rate(many,whole);
- check(same_summary(ref,detail::section_rate_summary(many,whole,[&]{++calls;}))&&calls>16,"large summary polls original intervals");
+ check(same_summary(ref,smart_tempo::rhythm_r5e::section_context_detail::section_rate_summary(many,whole,[&]{++calls;}))&&calls>16,"large summary polls original intervals");
  struct Cancelled{};
- for(unsigned at:{1u,2u,8u,calls}){unsigned seen=0;bool stopped=false;try{(void)detail::section_rate_summary(many,whole,[&]{if(++seen==at)throw Cancelled{};});}catch(const Cancelled&){stopped=true;}check(stopped&&seen==at&&std::equal(many.begin(),many.end(),saved.begin(),same_interval),"cancel summary preserves witnesses");}
- reject([&]{(void)detail::section_rate_summary(many,{10,10});},"empty summary extent rejected");
+ for(unsigned at:{1u,2u,8u,calls}){unsigned seen=0;bool stopped=false;try{(void)smart_tempo::rhythm_r5e::section_context_detail::section_rate_summary(many,whole,[&]{if(++seen==at)throw Cancelled{};});}catch(const Cancelled&){stopped=true;}check(stopped&&seen==at&&std::equal(many.begin(),many.end(),saved.begin(),same_interval),"cancel summary preserves witnesses");}
+ reject([&]{(void)smart_tempo::rhythm_r5e::section_context_detail::section_rate_summary(many,{10,10});},"empty summary extent rejected");
  for(unsigned sr:{8000u,16000u})for(unsigned mode=0;mode<5;++mode){auto pcm=signal(sr,mode);Extractor e(sr,1);e.push(0,pcm.data(),pcm.size());auto raw=e.finish();auto v=analyze_view(raw,4);auto sections=section_evidence(raw);const auto* mid=boundary(sections,12*sr);check(sections.size()==81&&mid&&mid->spectrum_available,"actual PCM feature contexts complete");if(!mid)continue;
   auto intervals=section_intervals(v,sr);auto left=section_rate(intervals,{6*sr,12*sr}),right=section_rate(intervals,{12*sr,18*sr});auto rel=section_rate_relation(left,right);
   bool witnessed=true;std::size_t bridges=0;for(const auto& x:intervals){auto endpoint=[&](Identity id,double bpm,Frame t){return std::any_of(v.track.choices.begin(),v.track.choices.end(),[&](const auto& c){return c.source&&*c.source==id&&c.bpm==bpm&&t>=c.owned.begin&&t<c.owned.end&&std::binary_search(c.matched.begin(),c.matched.end(),t);});};bool segment=std::any_of(v.track.segments.begin(),v.track.segments.end(),[&](const auto& seg){auto it=std::lower_bound(seg.beats.begin(),seg.beats.end(),x.first);return it!=seg.beats.end()&&*it==x.first&&it+1!=seg.beats.end()&&*(it+1)==x.last;});witnessed=witnessed&&endpoint(x.first_source,x.first_bpm,x.first)&&endpoint(x.last_source,x.last_bpm,x.last)&&segment;bridges+=!(x.first_source==x.last_source);}

@@ -31,7 +31,7 @@ inline std::vector<SectionInterval> section_intervals(const View& v,unsigned rat
  }
  poll.check();return out;
 }
-namespace detail {
+namespace section_context_detail {
 // A section references a contiguous range in the already-owned, replayed
 // interval board. The receipt needs only this summary, not copied witnesses.
 struct SectionRateSummary {Frame supported=0;double low=0,high=0;bool sufficient=false;std::size_t first_index=0,count=0;};
@@ -54,7 +54,7 @@ inline SectionRateSummary section_rate_summary(const std::vector<SectionInterval
 }
 }
 inline SectionRate section_rate(const std::vector<SectionInterval>& intervals,Span s,const Checkpoint& checkpoint={}){
- const auto r=detail::section_rate_summary(intervals,s,checkpoint);
+ const auto r=section_context_detail::section_rate_summary(intervals,s,checkpoint);
  SectionRate out{{},r.supported,r.low,r.high,r.sufficient,r.first_index};
  // Preserve the existing owning research API; only callers needing the
  // individual witnesses pay for the copy.
@@ -63,7 +63,7 @@ inline SectionRate section_rate(const std::vector<SectionInterval>& intervals,Sp
  poll.check();return out;
 }
 enum class SectionRateRelation {unresolved,similar,integer_related,distinct};
-namespace detail {
+namespace section_context_detail {
 template<class Rate> inline SectionRateRelation section_rate_relation_impl(const Rate& a,const Rate& b){
  if(!a.sufficient||!b.sufficient)return SectionRateRelation::unresolved;
  const double lo=std::min(a.low,b.low),hi=std::max(a.high,b.high);
@@ -74,7 +74,7 @@ template<class Rate> inline SectionRateRelation section_rate_relation_impl(const
  return SectionRateRelation::unresolved;
 }
 }
-inline SectionRateRelation section_rate_relation(const SectionRate& a,const SectionRate& b){return detail::section_rate_relation_impl(a,b);}
+inline SectionRateRelation section_rate_relation(const SectionRate& a,const SectionRate& b){return section_context_detail::section_rate_relation_impl(a,b);}
 inline const char* section_rate_name(SectionRateRelation r){switch(r){case SectionRateRelation::similar:return "similar_selected_rate";case SectionRateRelation::integer_related:return "integer_related_selected_rate";case SectionRateRelation::distinct:return "distinct_selected_rate";default:return "unresolved";}}
 inline void section_context_json(std::ostream& o,const std::vector<SectionEvidence>& sections,const View& v,unsigned rate,const Checkpoint& checkpoint={}){
  WorkPoll poll(checkpoint);poll.check();
@@ -87,17 +87,17 @@ inline void section_context_json(std::ostream& o,const std::vector<SectionEviden
  bool sep=false;for(const auto& x:intervals){poll.tick();if(sep)o<<',';sep=true;o<<"{\"first_source\":["<<x.first_source.analysis<<','<<x.first_source.serial<<"],\"last_source\":["<<x.last_source.analysis<<','<<x.last_source.serial<<"],\"first_candidate_bpm\":"<<x.first_bpm<<",\"last_candidate_bpm\":"<<x.last_bpm<<",\"frames\":["<<x.first<<','<<x.last<<"]}";}
  o<<"],\"sections\":[";
  auto span=[&](Span s){o<<'['<<s.begin<<','<<s.end<<']';};
- auto context=[&](const std::optional<detail::SectionRateSummary>& value,Span s){if(!value){o<<"null";return;}const auto& r=*value;o<<"{\"span\":";span(s);o<<",\"supported_frames\":"<<r.supported<<",\"sufficient\":"<<(r.sufficient?"true":"false")<<",\"interval_range\":["<<r.first_index<<','<<r.first_index+r.count<<"]}";};
+ auto context=[&](const std::optional<section_context_detail::SectionRateSummary>& value,Span s){if(!value){o<<"null";return;}const auto& r=*value;o<<"{\"span\":";span(s);o<<",\"supported_frames\":"<<r.supported<<",\"sufficient\":"<<(r.sufficient?"true":"false")<<",\"interval_range\":["<<r.first_index<<','<<r.first_index+r.count<<"]}";};
  for(const auto& e:sections){poll.tick();if(e.left.begin<extent.begin||e.right.end>extent.end||e.left.begin>=e.left.end||e.right.begin>=e.right.end||e.left.end!=e.right.begin||e.left.end-e.left.begin!=width||e.right.end-e.right.begin!=width||(e.left.begin-extent.begin)%step||(!first&&e.left.end<=previous)||!e.nleft||!e.nright||!std::isfinite(e.level_log_ratio)||!std::isfinite(e.flux_log_ratio)||!std::isfinite(e.spectral_distance)||e.spectral_distance<0||e.spectral_distance>1.00000000001||(!e.spectrum_available&&e.spectral_distance!=0))throw std::invalid_argument("section evidence shape");
   // Longer, separate rhythmic contexts are necessary for slower rates.
   // Do not infer the transition point from the acoustic boundary grid.
-  const auto t=e.left.end;Span left{},right{};std::optional<detail::SectionRateSummary> a,b;
-  if(t-extent.begin>=rhythm_width){left={t-rhythm_width,t};a=detail::section_rate_summary(intervals,left,checkpoint);}
-  if(extent.end-t>=rhythm_width){right={t,t+rhythm_width};b=detail::section_rate_summary(intervals,right,checkpoint);}
+  const auto t=e.left.end;Span left{},right{};std::optional<section_context_detail::SectionRateSummary> a,b;
+  if(t-extent.begin>=rhythm_width){left={t-rhythm_width,t};a=section_context_detail::section_rate_summary(intervals,left,checkpoint);}
+  if(extent.end-t>=rhythm_width){right={t,t+rhythm_width};b=section_context_detail::section_rate_summary(intervals,right,checkpoint);}
   if(!first)o<<',';
   first=false;previous=t;
   o<<"{\"left\":";span(e.left);o<<",\"right\":";span(e.right);o<<",\"nleft\":"<<e.nleft<<",\"nright\":"<<e.nright<<",\"level_log_ratio\":"<<e.level_log_ratio<<",\"flux_log_ratio\":"<<e.flux_log_ratio<<",\"spectral_distance\":";if(e.spectrum_available)o<<e.spectral_distance;else o<<"null";
-  o<<",\"rate_relation\":\""<<section_rate_name(a&&b?detail::section_rate_relation_impl(*a,*b):SectionRateRelation::unresolved)<<"\",\"left_rate\":";context(a,left);o<<",\"right_rate\":";context(b,right);o<<'}';
+  o<<",\"rate_relation\":\""<<section_rate_name(a&&b?section_context_detail::section_rate_relation_impl(*a,*b):SectionRateRelation::unresolved)<<"\",\"left_rate\":";context(a,left);o<<",\"right_rate\":";context(b,right);o<<'}';
  }
  poll.check();o<<"]}";
 }
