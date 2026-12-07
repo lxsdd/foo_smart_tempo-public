@@ -80,9 +80,12 @@ def _validate_events(events, label, frame_count):
 
 
 def validate_case(case, input_row, manifest, label):
-    required = {"index", "case_id", "wav_sha256", "pcm_sha256", "runtime", "result"}
+    required = {"index", "case_id", "source_path", "wav_sha256", "pcm_sha256", "runtime", "result"}
     if not isinstance(case, dict) or set(case) != required:
         raise ReceiptError(f"{label}: exact case envelope required")
+    expected_source_path = f"fixture-{input_row['index']:03d}.wav"
+    if type(case["index"]) is not int or case["source_path"] != expected_source_path:
+        raise ReceiptError(f"{label}: sanitized native source path/index mismatch")
     if (case["index"], case["case_id"], case["wav_sha256"], case["pcm_sha256"]) != (
             input_row["index"], input_row["case_id"], input_row["wav_sha256"], input_row["pcm_sha256"]):
         raise ReceiptError(f"{label}: fixture identity or hash mismatch")
@@ -258,7 +261,8 @@ def validate_case(case, input_row, manifest, label):
         right = [(x["id"], x["bpm"], x["matched"]) for x in ev_window["board"]]
         if left != right:
             raise ReceiptError(f"{label}: terminal local-evidence candidate board mismatch at window {wi}")
-    return {"case_id": input_row["case_id"], "selected": selected is not None,
+    return {"case_id": input_row["case_id"], "source_path": expected_source_path,
+            "selected": selected is not None,
             "terminal_view": terminal_view, "terminal_index": terminal_index,
             "terminal_source": selected, "segment_count": len(segments),
             "beat_count": sum(map(len, segments)), "decoded_frames": manifest["frames"]}

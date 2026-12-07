@@ -146,7 +146,8 @@ foreach ($row in $manifest.fixtures) {
   if (Compare-Object $names $expectedNames) { throw "Unexpected file/metadata/CUE output in isolated fixture directory at index $index" }
   $result=Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json -AsHashtable
   $fixtures.Add(@{
-    index=$index; case_id=[string]$row.case_id; wav_sha256=[string]$row.wav_sha256; pcm_sha256=[string]$row.pcm_sha256
+    index=$index; case_id=[string]$row.case_id; source_path=$name
+    wav_sha256=[string]$row.wav_sha256; pcm_sha256=[string]$row.pcm_sha256
     runtime=@{ cpu_ms=[double]$proc.TotalProcessorTime.TotalMilliseconds; wall_ms=[double]$timer.Elapsed.TotalMilliseconds; rss_bytes=[long]$proc.PeakWorkingSet64; decode_frames=[int]$manifest.frames }
     result=$result
   })

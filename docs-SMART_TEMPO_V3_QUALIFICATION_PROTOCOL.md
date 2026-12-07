@@ -133,8 +133,10 @@ threshold or scorecard after examining prospective outcomes.
 ## Provenance and adversarial rejection
 
 For every accepted run, native evidence must tie the actual decoded source ID
-and index to the terminal selected source ID and index. Equal BPM is not
-identity. A held output has no selected source or BPM. Missing provenance,
+and index to the terminal selected source ID and index. The receipt also
+records only the sanitized relative fixture basename after the native SDK path
+binding matches the leased file; absolute runner paths are never emitted. Equal
+BPM is not identity. A held output has no selected source or BPM. Missing provenance,
 changed PCM hash, duplicate run/case IDs, incomplete architecture matrix,
 stale receipts and same-BPM source/index substitution are hard scorecard
 errors. Metadata, filenames, labels and source-path strings are not inputs.
@@ -146,7 +148,8 @@ the C++ engine or an original foobar2000 host.
 
 `tools/audit_smart_tempo_v3_probe_receipts.py` separately validates the raw
 isolated-host receipt envelope before any post-run scoring: exact fixture and
-PCM hashes, native frame count/EOF, eight ordered views, candidate IDs/BPMs/
+relative source-path identity, PCM hashes, native frame count/EOF, eight
+ordered views, candidate IDs/BPMs/
 matched frames against indexed boards, terminal view/index/object identity,
 local window evidence against segment beats, explicit no-write state, and
 runner CPU/wall/RSS records. It rejects path/title/artist/genre fields and

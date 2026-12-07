@@ -40,7 +40,7 @@ class V3NativeWorkflowContract(unittest.TestCase):
     def test_probe_is_temp_only_and_does_not_receive_oracle_labels(self):
         for token in ("SMART_TEMPO_V3_PROBE", "SMART_TEMPO_V3_TOKEN", "SMART_TEMPO_V3_INDEX",
                       "SMART_TEMPO_CI_FIXTURE", "Stamp $target", "No-write fixture identity changed",
-                      "Unexpected file/metadata/CUE output"):
+                      "Unexpected file/metadata/CUE output", "source_path=$name"):
             self.assertIn(token, RUNNER)
         self.assertNotIn("references.json", RUNNER)
         self.assertNotIn("reference_bpm", RUNNER.lower())

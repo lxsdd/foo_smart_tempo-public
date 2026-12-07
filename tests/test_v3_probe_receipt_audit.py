@@ -41,7 +41,8 @@ def make_fixture(index=0):
               "decision_evidence": evidence,
               "sources": [{"id": boards[v][0]["id"], "bpm": 120.0, "view": v,
                            "matched": [0, 8000, 16000]} for v in range(8)]}
-    case = {"index": index, "case_id": case_id, "wav_sha256": wav_hash,
+    case = {"index": index, "case_id": case_id,
+            "source_path": f"fixture-{index:03d}.wav", "wav_sha256": wav_hash,
             "pcm_sha256": pcm_hash,
             "runtime": {"cpu_ms": 4.0, "wall_ms": 7.0, "rss_bytes": 1024, "decode_frames": 384000},
             "result": result}
@@ -68,6 +69,17 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         self.assertEqual(report["fixture_count"], 12)
         self.assertEqual(report["cases"][0]["terminal_source"], [100, 1])
         self.assertEqual(report["cases"][0]["beat_count"], 3)
+        self.assertEqual(report["cases"][0]["source_path"], "fixture-000.wav")
+
+    def test_native_source_path_must_be_only_the_verified_fixture_basename(self):
+        manifest, run = manifest_and_run()
+        run["fixtures"][0]["source_path"] = "Z:\\external\\fixture.wav"
+        with self.assertRaisesRegex(audit_module.ReceiptError, "sanitized native source path/index"):
+            audit_module.audit(manifest, run)
+        manifest, run = manifest_and_run()
+        run["fixtures"][0]["source_path"] = "../fixture-000.wav"
+        with self.assertRaisesRegex(audit_module.ReceiptError, "sanitized native source path/index"):
+            audit_module.audit(manifest, run)
 
     def test_same_bpm_with_swapped_terminal_index_fails(self):
         manifest, run = manifest_and_run()
