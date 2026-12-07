@@ -22,7 +22,7 @@ inline std::vector<SlowerMetric> slower_metric(const Fusion& f,const std::vector
  for(const auto& p:v.global.pulses){poll.check();
   if(!std::isfinite(p.bpm)||p.bpm<=0)throw std::invalid_argument("slower metric candidate clock");
   if(p.bpm<30||p.bpm>360)continue;
-  const auto ratio=std::lround(base->bpm/p.bpm);if(ratio<2||ratio>4||!near(base->bpm/p.bpm,double(ratio),.015))continue;
+  const auto ratio=std::lround(base->bpm/p.bpm);if(ratio<2||ratio>4||!tempo_log_near(base->bpm/p.bpm,double(ratio),.015))continue;
   const auto e=measure(p,v.global.onsets.at(0),span,rate,checkpoint);if(e.occupancy<.75||e.phase_coherence<.8||e.event_fraction<.20||!repeated(p,span,rate))continue;
   const auto grid=matching(p.matched,base->matched,tol);if(grid<.85*p.matched.size())continue;
   if(!profiles)profiles=accent_profiles(base->id,base->bpm,base->matched,raw,rate,false,checkpoint);
@@ -49,7 +49,7 @@ inline void validate_slower_metric(const std::vector<SlowerMetric>& board,const 
  std::size_t next=0;
  for(const auto& x:board){poll.tick();
   auto it=std::find_if(v.global.pulses.begin()+next,v.global.pulses.end(),[&](const Pulse& p){return p.id==x.alternative;});
-  if(it==v.global.pulses.end()||!(x.incumbent==base->id)||x.ratio<2||x.ratio>4||!near(base->bpm/it->bpm,double(x.ratio),.015))throw std::invalid_argument("slower metric identity/order");
+  if(it==v.global.pulses.end()||!(x.incumbent==base->id)||x.ratio<2||x.ratio>4||!tempo_log_near(base->bpm/it->bpm,double(x.ratio),.015))throw std::invalid_argument("slower metric identity/order");
   next=std::size_t(it-v.global.pulses.begin())+1;
   const auto e=measure(*it,v.global.onsets.at(0),span,rate,checkpoint);if(e.occupancy<.75||e.phase_coherence<.8||e.event_fraction<.20||!repeated(*it,span,rate))throw std::invalid_argument("slower metric alternative support");
   const auto& a=x.profile;

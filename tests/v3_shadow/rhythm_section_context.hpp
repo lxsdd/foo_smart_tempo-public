@@ -22,7 +22,7 @@ inline std::vector<SectionInterval> section_intervals(const View& v,unsigned rat
  // contains both endpoints. Never join separate segments across a gap.
  for(const auto& segment:v.track.segments){const SliceChoice* previous=nullptr;Frame last=0;
   for(auto t:segment.beats){poll.tick();const auto& c=source_at(t);
-   if(previous&&near(previous->bpm,c.bpm,.04)){
+   if(previous&&tempo_log_near(previous->bpm,c.bpm,.04)){
     const auto supports=[&](double bpm){return std::abs(double(t-last)/(60.*rate/bpm)-1.)<=.10;};
     if(supports(previous->bpm)&&supports(c.bpm))out.push_back({*previous->source,*c.source,previous->bpm,c.bpm,last,t});
    }
@@ -49,7 +49,7 @@ inline SectionRateSummary section_rate_summary(const std::vector<SectionInterval
  }
  // Same two consecutive-interval, 50 percent coverage and four percent
  // rate predicates, including the original strict right endpoint.
- r.sufficient=consecutive&&r.supported>=double(s.end-s.begin)*.5&&near(r.low,r.high,.04);
+ r.sufficient=consecutive&&r.supported>=double(s.end-s.begin)*.5&&tempo_log_near(r.low,r.high,.04);
  poll.check();return r;
 }
 }
@@ -67,10 +67,10 @@ namespace section_context_detail {
 template<class Rate> inline SectionRateRelation section_rate_relation_impl(const Rate& a,const Rate& b){
  if(!a.sufficient||!b.sufficient)return SectionRateRelation::unresolved;
  const double lo=std::min(a.low,b.low),hi=std::max(a.high,b.high);
- if(near(lo,hi,.04))return SectionRateRelation::similar;
+ if(tempo_log_near(lo,hi,.04))return SectionRateRelation::similar;
  const auto& fast=a.low>b.low?a:b;const auto& slow=a.low>b.low?b:a;
- for(unsigned n=2;n<=4;++n)if(near(fast.low/slow.high,double(n),.015)&&near(fast.high/slow.low,double(n),.015))return SectionRateRelation::integer_related;
- if(!near(fast.low,slow.high,.15))return SectionRateRelation::distinct;
+ for(unsigned n=2;n<=4;++n)if(tempo_log_near(fast.low/slow.high,double(n),.015)&&tempo_log_near(fast.high/slow.low,double(n),.015))return SectionRateRelation::integer_related;
+ if(!tempo_log_near(fast.low,slow.high,.15))return SectionRateRelation::distinct;
  return SectionRateRelation::unresolved;
 }
 }

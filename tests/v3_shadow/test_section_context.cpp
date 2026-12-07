@@ -19,7 +19,7 @@ SectionRate reference_rate(const std::vector<SectionInterval>& intervals,Span s)
   r.supported=checked_add(r.supported,it->last-it->first);const double low=std::min(it->first_bpm,it->last_bpm),high=std::max(it->first_bpm,it->last_bpm);r.low=r.intervals.empty()?low:std::min(r.low,low);r.high=std::max(r.high,high);r.intervals.push_back(*it);
  }
  bool consecutive=false;for(std::size_t i=1;i<r.intervals.size();++i)if(r.intervals[i-1].last_source==r.intervals[i].first_source&&r.intervals[i-1].last==r.intervals[i].first)consecutive=true;
- r.sufficient=consecutive&&r.supported>=double(s.end-s.begin)*.5&&near(r.low,r.high,.04);return r;
+ r.sufficient=consecutive&&r.supported>=double(s.end-s.begin)*.5&&tempo_log_near(r.low,r.high,.04);return r;
 }
 bool same_interval(const SectionInterval& a,const SectionInterval& b){return a.first_source==b.first_source&&a.last_source==b.last_source&&a.first_bpm==b.first_bpm&&a.last_bpm==b.last_bpm&&a.first==b.first&&a.last==b.last;}
 bool same_rate(const SectionRate& a,const SectionRate& b){return a.supported==b.supported&&a.low==b.low&&a.high==b.high&&a.sufficient==b.sufficient&&a.first_index==b.first_index&&a.intervals.size()==b.intervals.size()&&std::equal(a.intervals.begin(),a.intervals.end(),b.intervals.begin(),same_interval);}

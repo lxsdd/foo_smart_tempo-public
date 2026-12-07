@@ -24,7 +24,7 @@ struct Node {const Pulse* pulse=nullptr;Evidence evidence;};
 struct SliceChoice {Span support,owned;std::optional<Identity> source;double bpm=0;Evidence evidence;std::vector<Frame> matched;};
 struct Relation {Identity a,b;unsigned numerator,denominator;double exclusive_a,exclusive_b;};
 struct Track { Identity observation;std::vector<SliceChoice> choices;std::vector<BeatSegment> segments;std::vector<Relation> relations;std::vector<Identity> alternative_sources;double coverage=0;std::optional<TempoStats> stats;enum class Status{insufficient,ambiguous,stable,variable,partial} status=Status::insufficient;std::optional<Identity> stable_source;};
-inline bool near(double a,double b,double tol){return std::abs(std::log(a/b))<=tol;}
+inline bool tempo_log_near(double a,double b,double tol){return std::abs(std::log(a/b))<=tol;}
 // Retain the original decision predicate and optionally expose its covering
 // source and local evidence. No change to decision thresholds or Hold.
 struct RelationEvidence {Relation pair;std::optional<Identity> covering_source;double covering_fraction;std::vector<RelationWindow> windows;};
@@ -71,7 +71,7 @@ inline std::vector<Relation> relations(const ResearchResult& r,std::size_t i,uns
 inline std::vector<RelationEvidence> relation_evidence(const ResearchResult& r,std::size_t i,unsigned rate,const Checkpoint& checkpoint={}){
  std::vector<RelationEvidence> out;(void)analyze_relations(r,i,rate,&out,checkpoint);return out;
 }
-inline double transition_cost(bool a,bool b,double bpm_a,double bpm_b){if(!a&&!b)return 0;if(!a||!b)return .04;return .10*std::min(2.,std::abs(std::log(bpm_a/bpm_b)))+(near(bpm_a,bpm_b,.15)?0:.08);}
+inline double transition_cost(bool a,bool b,double bpm_a,double bpm_b){if(!a&&!b)return 0;if(!a||!b)return .04;return .10*std::min(2.,std::abs(std::log(bpm_a/bpm_b)))+(tempo_log_near(bpm_a,bpm_b,.15)?0:.08);}
 inline double transition(const Node& a,const Node& b){return transition_cost(a.pulse!=nullptr,b.pulse!=nullptr,a.pulse?a.pulse->bpm:0,b.pulse?b.pulse->bpm:0);}
 // Tail-anchored context avoids starving slow pulses in the last short window.
 // This changes only the research tracker, not the frozen R1 availability probe.
@@ -116,7 +116,7 @@ inline PhaseOverlap phase_overlap(const SliceChoice& a,const SliceChoice& b,unsi
  if(!valid_phase_clock(a,b,rate))throw std::invalid_argument("phase tempo");
  const Span overlap{std::max(a.support.begin,b.support.begin),std::min(a.support.end,b.support.end)};
  if(overlap.begin>=overlap.end)return {PhaseEdge::no_overlap};
- if(!near(a.bpm,b.bpm,.04))return {PhaseEdge::tempo_change};
+ if(!tempo_log_near(a.bpm,b.bpm,.04))return {PhaseEdge::tempo_change};
  auto i=std::lower_bound(a.matched.begin(),a.matched.end(),overlap.begin),ie=std::lower_bound(i,a.matched.end(),overlap.end);
  auto j=std::lower_bound(b.matched.begin(),b.matched.end(),overlap.begin),je=std::lower_bound(j,b.matched.end(),overlap.end);
  PhaseOverlap l{PhaseEdge::insufficient,std::size_t(ie-i),std::size_t(je-j),0,Frame(std::min(.025*rate,.10*60.*rate/std::max(a.bpm,b.bpm)))};
@@ -171,16 +171,16 @@ inline Track track(const ResearchResult& global,const std::vector<LocalSlice>& l
  for(std::size_t j=0;j<nodes.size();++j){poll.check();auto& n=nodes[j][chosen[j]];SliceChoice c{windows[j]->support,owned[j],std::nullopt,0,n.evidence,{}};if(!n.pulse){flush();out.choices.push_back(c);continue;}c.source=n.pulse->id;c.bpm=n.pulse->bpm;c.matched=n.pulse->matched;covered_frames=checked_add(covered_frames,c.owned.end-c.owned.begin);if(j&&!coherent_overlap(out.choices.back(),c,rate,checkpoint))flush();
  for(auto b:n.pulse->matched)if(b>=c.owned.begin&&b<c.owned.end){if(!segment.empty()){if(b<=segment.back())throw std::invalid_argument("nonmonotonic selected beat");double interval=double(b-segment.back()), expected=60.*rate/c.bpm;if(interval<.65*expected||interval>1.35*expected)flush();}segment.push_back(b);}
  out.choices.push_back(c);
- for(auto& alt:nodes[j])if(alt.pulse&&!(alt.pulse->id==n.pulse->id)&&alt.evidence.score>=n.evidence.score-.08&&!near(alt.pulse->bpm,c.bpm,.08))out.alternative_sources.push_back(alt.pulse->id);
+ for(auto& alt:nodes[j])if(alt.pulse&&!(alt.pulse->id==n.pulse->id)&&alt.evidence.score>=n.evidence.score-.08&&!tempo_log_near(alt.pulse->bpm,c.bpm,.08))out.alternative_sources.push_back(alt.pulse->id);
  }flush();out.coverage=double(covered_frames)/(obs.decoded.end-obs.decoded.begin);
  if(!out.segments.empty())out.stats=rhythm_r0::detail::tempo_stats_segments(out.segments,coverage({obs.decoded},obs.decoded.end),rate,checkpoint);
  if(!out.stats||out.coverage<.5)return out;
  if(!out.alternative_sources.empty()){out.status=Track::Status::ambiguous;return out;}
  if(out.coverage<.95||out.stats->covered_interval_fraction<.5){out.status=Track::Status::partial;return out;}
  double lo=1e100,hi=0;for(auto& c:out.choices)if(c.source){lo=std::min(lo,c.bpm);hi=std::max(hi,c.bpm);}
- if(!near(lo,hi,.04)){out.status=Track::Status::variable;return out;}
+ if(!tempo_log_near(lo,hi,.04)){out.status=Track::Status::variable;return out;}
  out.relations=detail::analyze_valid_relations(global,i,rate,nullptr,checkpoint);if(!out.relations.empty()){out.status=Track::Status::ambiguous;return out;}
- const Pulse* winner=nullptr;double score=0;for(auto& p:global.pulses)if(p.observation==obs.id&&near(p.bpm,(lo+hi)/2,.04)){auto e=measure(p,global.onsets.at(i),obs.decoded,rate,checkpoint);if(e.score>score){winner=&p;score=e.score;}}
+ const Pulse* winner=nullptr;double score=0;for(auto& p:global.pulses)if(p.observation==obs.id&&tempo_log_near(p.bpm,(lo+hi)/2,.04)){auto e=measure(p,global.onsets.at(i),obs.decoded,rate,checkpoint);if(e.score>score){winner=&p;score=e.score;}}
  if(winner&&score>=.65){out.stable_source=winner->id;out.status=Track::Status::stable;}else out.status=Track::Status::partial;
  return out;
 }

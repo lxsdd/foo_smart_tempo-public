@@ -6,31 +6,36 @@ It does not claim musical superiority or product acceptance.
 
 ## Candidate pin and separation
 
-- Qualified candidate input: public CHAT PR #45 commit `13b40d3dfbb207131033a07cff11c97f66c2431c`, Git root
-  tree `d9c12719abeec30310250b613b917449db707861`, donor
-  `tests/v3_shadow/` subtree `92f2b28d1b450c4f00a61b3b587fb225e6d7e8be`.
-  The commit is R2a; PR #45 HEAD `8fd797cbe8461d4d8f6b46228a79ad329b4f0fdb`
-  is one documentation-only commit beyond R2a.
+- Qualified candidate input: public CHAT PR #45 commit `54727bed1dfdfe9bcd018159f15be71b29756c1f`, Git root
+  tree `269f4dc813eae3f7a6f07fe4a8744d8b5636da02`, donor
+  `tests/v3_shadow/` subtree `67f6f6c24439cd6e4ac7933f4247a33085fb9a33`.
+  This exact PR #45 HEAD is R2a plus a two-commit review-only successor; its
+  source changes are limited to a Windows SDK macro/include-order portability
+  fix and the matching synthetic regression.
 - Exact public CI run [#47911063824](https://github.com/lxsdd/foo_smart_tempo-public/actions/runs/47911063824)
   checked out R2a. GCC 13.3.0 and Clang 18.1.3 each passed all
   41/41 suites, 9,731 assertions and 7 runner self-tests with ASan/UBSan;
   zero artifacts. The separate inherited `source` job failed at the frozen
   Legacy Win32 diagnostic/no-write gate. These portable results do not prove
   native host execution, paired superiority or product acceptance.
+- At exact CHAT candidate SHA `54727bed1dfdfe9bcd018159f15be71b29756c1f`,
+  PR run [#47933857428](https://github.com/lxsdd/foo_smart_tempo-public/actions/runs/47933857428)
+  produced successful GCC and Clang ASan/UBSan portable jobs: each executed
+  41/41 suites and 9,731 assertions, with explicit `native=NOT_RUN` markers.
+  The inherited `source` job is separate and does not qualify this candidate's
+  native host behavior.
 - Independent provenance check compared complete, non-truncated Git trees.
-  From the prior pinned H input, R2a changes only `tests/v3_shadow/`:
-  12 files modified, 4 added, no removals. Of the 78 non-documentation
-  source/test files, 77 remain byte-identical to the reviewed R2a blobs. The
-  isolated probe translation unit adds a qualification-only `#undef near`
-  after `stdafx.h`, because the Windows SDK defines an empty `near` macro that
-  breaks the candidate's `near(double, ...)` helper declaration. No candidate
-  rhythm implementation or decision logic is altered. PR #46 preserves its
-  qualification-specific `README.md`, excludes CHAT-only
-  `FULL_ENGINE_REVIEW.md`, and imports no binaries, media, private data,
-  external code or workflow history. Donor subtree:
-  `92f2b28d1b450c4f00a61b3b587fb225e6d7e8be`; received subtree before the
-  shim: `64d03a01ec1fb25dda29d5dc4b21b339b5808afd`; qualified PR #46 subtree:
-  `0cf4a470d19fcc24187a98eb8da0f864cb5734fd`.
+  The new candidate commit changes 11 files inside `tests/v3_shadow/`:
+  eight headers rename the internal `near` helper and its callers to
+  `tempo_log_near` without changing the arithmetic; the probe orders Winsock2
+  before the candidate/lease headers; and the capture test defines an empty
+  `near` macro around the complete include closure and asserts the caller
+  macro remains defined. No threshold, selection rule, writer, or fixture
+  decision changed in this commit. PR #46 preserves its qualification-specific
+  `README.md`, excludes CHAT-only `FULL_ENGINE_REVIEW.md`, and imports no
+  binaries, media, private data, external code or workflow history. Donor
+  subtree: `67f6f6c24439cd6e4ac7933f4247a33085fb9a33`; PR #46's updated import
+  subtree: `6649c3f8c3860d8716cb951514e98933fdc7568d`.
 - The isolated `tests/v3_shadow/` path is not linked into the ordinary
   component. The host probe remains opt-in and accepts only input-only
   fixtures. Source qualification and independent blob checks are separate
@@ -66,14 +71,15 @@ It does not claim musical superiority or product acceptance.
   empty. The follow-up pins the selected executable path explicitly. Native
   qualification remains **NOT_RUN** until Win32 and x64 produce auditable
   receipts.
-- At qualification SHA `e98a21e54b8bd4519ae19cebb00a1fbf5993178e`, exact v3
-  runs `47930775028` and `47930775026` passed Python/corpus/SDK setup but failed
-  compiling the isolated Win32 probe. The first compiler error was C2062 at
+- At qualification SHA `e1dd9d0c1716c75207305d549470807e52836969`, exact v3
+  run `47932966649` passed preflight, Python, frozen corpus generation, SDK
+  and WTL setup, then failed compiling the isolated Win32 probe with C2062 at
   `rhythm_tracking.hpp(27)`: the Windows SDK's empty `near` macro erased the
-  helper name; the following Winsock declarations were cascades. The new
-  qualification-only probe shim clears that macro after `stdafx.h`, keeping
-  donor engine code byte-identical. Both host decoder stages were skipped,
-  so qualification remains **NOT_RUN**.
+  helper name; subsequent Winsock diagnostics cascaded. A qualification-only
+  `#undef near` shim did not fix the failure and has been removed. The reviewed
+  CHAT successor renames that internal helper mechanically and tests macro
+  preservation; its exact portable CI is still being checked. Native decoder
+  stages were skipped, so qualification remains **NOT_RUN**.
 
 ## Frozen corpus
 
@@ -178,14 +184,13 @@ evidence.
 
 ## Current source pin and review boundary
 
-PR #46 now pins CHAT head `1a38e14e51a6d0e8680de22dd1f24caaa1fd274d`
-(full tree `9627840d22aededbb56f494734673f8d7f1a1493`) and imports only the
-73 source/test files with exact upstream blob identities. The CHAT prose files
-are excluded; the branch's sanitized source README and the exact imported
-directory tree `073add31b5dd040210b6e8835facababc42970d4` are covered by
-separate pins. The engine is a research
-candidate, not an accepted product engine. Source verification does not grant
-binary redistribution clearance; issue #2 remains open.
+PR #46 pins the reviewed CHAT commit `54727bed1dfdfe9bcd018159f15be71b29756c1f`
+(full tree `269f4dc813eae3f7a6f07fe4a8744d8b5636da02`) and imports only the
+78 source/test files with exact upstream blob identities. CHAT prose is
+excluded; the qualification-specific sanitized README is retained. The
+engine is a research candidate, not an accepted product engine. Source
+verification does not grant binary redistribution clearance; issue #2
+remains open.
 
 The registered exact-branch push workflow exercises only the isolated v3
 capture probe on synthetic fixtures and audits receipts without labels. It

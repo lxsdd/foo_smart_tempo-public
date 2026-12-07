@@ -6,6 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = (ROOT / ".github/workflows/smart-tempo-v3-qualification.yml").read_text(encoding="utf-8")
 SOURCE_WORKFLOW = (ROOT / ".github/workflows/source.yml").read_text(encoding="utf-8")
 PROBE_SOURCE = (ROOT / "tests/v3_shadow/smart_tempo_v3_shadow_probe.cpp").read_text(encoding="utf-8")
+RHYTHM_TRACKING = (ROOT / "tests/v3_shadow/rhythm_tracking.hpp").read_text(encoding="utf-8")
 RUNNER = (ROOT / "tests/run_smart_tempo_v3_native_probe.ps1").read_text(encoding="utf-8")
 SCORECARD = (ROOT / "tools/audit_smart_tempo_v3_scorecard.py").read_text(encoding="utf-8")
 RECEIPT_AUDIT = (ROOT / "tools/audit_smart_tempo_v3_probe_receipts.py").read_text(encoding="utf-8")
@@ -74,18 +75,22 @@ class V3NativeWorkflowContract(unittest.TestCase):
             self.assertNotRegex(native_workflow, r"(?m)^\s+python(?:\s|$)")
 
     def test_exact_reviewed_engine_commit_and_imported_subtree_are_pinned(self):
-        commit = "13b40d3dfbb207131033a07cff11c97f66c2431c"
+        commit = "54727bed1dfdfe9bcd018159f15be71b29756c1f"
         self.assertIn(f"V3_ENGINE_SHA: {commit}", WORKFLOW)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', SCORECARD)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', RECEIPT_AUDIT)
-        self.assertIn("if ($tree -cne '0cf4a470d19fcc24187a98eb8da0f864cb5734fd')", WORKFLOW)
+        self.assertIn("if ($tree -cne '6649c3f8c3860d8716cb951514e98933fdc7568d')", WORKFLOW)
 
-    def test_native_probe_clears_the_windows_near_macro_before_candidate_headers(self):
+    def test_engine_avoids_windows_near_macro_without_clearing_it(self):
+        self.assertIn("inline bool tempo_log_near(double a,double b,double tol)", RHYTHM_TRACKING)
+        self.assertNotRegex(RHYTHM_TRACKING, r"(?<![A-Za-z0-9_])near\s*\(")
         self.assertIn(
-            '#include "../../src/foo_smart_tempo/stdafx.h"\n#ifdef near\n#undef near\n#endif\n'
-            '#include "foobar_leased_shadow_candidate.hpp"',
+            '#include "../../src/foo_smart_tempo/stdafx.h"\n'
+            '// Winsock2 must precede the fixture lease\'s windows.h and all foobar SDK headers.\n'
+            '#include <winsock2.h>\n#include "foobar_leased_shadow_candidate.hpp"',
             PROBE_SOURCE,
         )
+        self.assertNotIn("#undef near", PROBE_SOURCE)
 
     def test_probe_is_temp_only_and_does_not_receive_oracle_labels(self):
         for token in ("SMART_TEMPO_V3_PROBE", "SMART_TEMPO_V3_TOKEN", "SMART_TEMPO_V3_INDEX",

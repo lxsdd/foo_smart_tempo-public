@@ -13,7 +13,7 @@ struct Family {Member anchor; std::vector<Member> members;};
 struct Conflict {Identity a,b; unsigned view;};
 struct Fusion {Track::Status status=Track::Status::insufficient; std::optional<Identity> source; unsigned view=0; double bpm=0; std::string reason="base_unchanged"; std::vector<Family> families; std::vector<Conflict> conflicts; std::vector<Identity> decision_witnesses;};
 template<class A,class B> inline bool aligned(const A& a,const B& b,unsigned rate,const Checkpoint& checkpoint={}){
- if(!near(a.bpm,b.bpm,.008)||a.matched.empty()||b.matched.empty())return false;
+ if(!tempo_log_near(a.bpm,b.bpm,.008)||a.matched.empty()||b.matched.empty())return false;
  const auto tol=Frame(std::min(.025*rate,.10*60.*rate/std::max(a.bpm,b.bpm)));
  auto n=matching(a.matched,b.matched,tol,checkpoint);
  return double(n)/std::min(a.matched.size(),b.matched.size())>=.70;
@@ -49,8 +49,8 @@ inline Fusion fuse(const std::vector<View>& vs,unsigned rate,const Checkpoint& c
  if(base){if(find_conflicts(*base)){out.status=Track::Status::ambiguous;out.source.reset();out.bpm=0;out.reason="coexisting_noninteger_pulses";out.decision_witnesses={base->id};return done();}
  // A fourfold spread with a measured intermediate subdivision is ambiguous;
  // do not mechanically choose the middle of the hierarchy.
- for(auto& f:out.families)for(auto& m:f.members)if((poll.tick(),m.selected)&&m.view!=0&&near(m.bpm/base->bpm,4.,.015)){
- for(auto& mid:out.families)for(auto& k:mid.members)if((poll.tick(),near(k.bpm/base->bpm,2.,.015))&&matching(k.matched,m.matched,rate/40,checkpoint)>=.7*k.matched.size()){
+ for(auto& f:out.families)for(auto& m:f.members)if((poll.tick(),m.selected)&&m.view!=0&&tempo_log_near(m.bpm/base->bpm,4.,.015)){
+ for(auto& mid:out.families)for(auto& k:mid.members)if((poll.tick(),tempo_log_near(k.bpm/base->bpm,2.,.015))&&matching(k.matched,m.matched,rate/40,checkpoint)>=.7*k.matched.size()){
  out.status=Track::Status::ambiguous;out.source.reset();out.bpm=0;out.reason="unresolved_metric_hierarchy";out.decision_witnesses={base->id,k.id,m.id};return done();}}
  return done();}
  // Only an ambiguous/partial baseline may recover; variable, insufficient
@@ -64,7 +64,7 @@ inline Fusion fuse(const std::vector<View>& vs,unsigned rate,const Checkpoint& c
  if(proposals.size()!=1)return done();
  const auto& proposal=proposals.front();const auto& w=*proposal.candidate; // preserve exact measured source, no averaging
  if(find_conflicts(w)){out.reason="recovery_conflict";out.decision_witnesses={w.id,proposal.raw,proposal.other};return done();}
- for(auto& f:out.families)for(auto& m:f.members)if((poll.tick(),m.selected)&&!near(m.bpm,w.bpm,.008))return done();
+ for(auto& f:out.families)for(auto& m:f.members)if((poll.tick(),m.selected)&&!tempo_log_near(m.bpm,w.bpm,.008))return done();
  out.status=Track::Status::stable;out.source=w.id;out.view=w.view;out.bpm=w.bpm;out.reason="phase_corroborated_view";out.decision_witnesses={w.id,proposal.raw,proposal.other};return done();
 }
 inline void validate_fusion(const Fusion& x,const std::vector<View>& vs,unsigned rate,const Checkpoint& checkpoint={}){
