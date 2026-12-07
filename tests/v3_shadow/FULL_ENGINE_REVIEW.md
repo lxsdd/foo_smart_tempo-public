@@ -1,6 +1,6 @@
 # Smart Tempo 3.0 — full engine review and consolidation
 
-Status: **OPEN — tranches A/B consolidated; C capture integration and D/E/F/G1/G2 focused tests PASS, full current portable gate NOT_RUN, full review not accepted.**
+Status: **PORTABLE REVIEW HANDOFF — scoped implementation review A–H complete; C01–C29 dispositioned; exact H source FULL_PORTABLE PASS on GCC and Clang ASan/UBSan. Independent native, comparative and product acceptance remain OPEN.** See the final disposition and handoff below; earlier entries record historical states.
 Review baseline: engine commit `6410ebd21ff2aa67043fa00606da058f5afe12d6`, tree
 `e70aec077b208aa903447340d38677c735a1ab27` (source development 14).
 Only the isolated v3 engine and its portable development tests are in
@@ -92,7 +92,7 @@ The runner does not execute the latter, build the SDK or prove native
 no-write. It may be independently incorporated by qualification ownership;
 do not change their workflow from this branch.
 
-## Remaining review register — not accepted
+## Original remaining review register — historical, see final disposition
 
 | Domain / source | Review issue and required evidence |
 | --- | --- |
@@ -1048,3 +1048,109 @@ accuracy, resource measurement, private blind acceptance and actual
 product integration remain separate independent gates. Experimental
 metric preference and slower grids remain diagnostic, never terminal
 overrides. No Legacy, workflow, AGENT, main, writer or release changes.
+
+
+## Final portable implementation review disposition — 7 December 2026
+
+**Reviewed engine reference: H, exact source
+`82704a934af71a005c0655726c6259caf1e61ada`.**
+This is a fixed comparison/qualification input, not a release, tag,
+merge, production activation or owner acceptance. It is not replaced
+by the subsequent documentation-only handoff commit. Keep this
+reference stable until actual qualification evidence identifies a
+material defect or an explicitly scoped analytical improvement.
+
+### Exact evidence
+
+- Source root tree: `1fe0ee576f2c91016ecbda2f15ab4ec480c2afe6`;
+  v3 subtree: `1e449006b7ee92211e639df043cf382e076ced17` (76 blobs).
+- Existing source.yml blob `ae495f7b7179eb77b9a606d603661c5fff7fed68`,
+  unchanged since portable gate activation. Runner blob
+  `085f865ec56025ce7a5f1be74fe4085bf63c80af`, runner selftest blob
+  `1c7b6f25b80b52e404e56f2dfde0644f032f2429`.
+- Actual PR45 run [47831732201](https://github.com/lxsdd/foo_smart_tempo-public/actions/runs/47831732201):
+  GCC 13.3.0 job 146672190810 and Clang 18.1.3 job 146672190454.
+  Both all steps success; 37/37 suites, 9417 assertions and 5/5
+  runner self-tests each, both ASan and UBSan, exact SHA before and
+  after, exact subtree and runner blobs, complete non-skipped
+  receipts verified from job logs. Zero artifacts. New H suites:
+  capture ownership 23, metric observed flat 48, slower metric 69
+  assertions each compiler. Total 18834 runtime assertions across
+  both compiler runs, not 18834 independent audio recordings.
+- Original source job 146672191222 terminal FAIL at frozen
+  Win32 diagnostic/no-write. Whole workflow FAIL; portable legs
+  independently PASS. No retroactive Legacy acceptance.
+
+### Disposition of original review register
+
+| Domain | Implemented and exercised | Residual limitation / next evidence |
+| --- | --- | --- |
+| Feature input and periodicity | A/B, C03–C04, C16–C17, C22–C23: shared validated feature/clock/parent contracts; finite noise floor, exact FFT and chronological candidate processing, cancellation. Full portable suite includes original FFT, feature and periodicity controls. | Reference local_pulses and active tracking_windows are deliberately different schedules, not interchangeable. No independent musical accuracy or native DSP performance inferred. |
+| Tracking / fusion | C01–C03, C12, C14–C15, C18, C24–C25, C27: canonical board/identity admission, phase kernel, exact matcher, tracking and fusion replay; redundant copies reduced and checkpoints extended. | Independent replay is retained even where it costs CPU. Experimental phase_path/solve is not called by ShadowSession's terminal selection. Do not remove replay or switch algorithms for performance without evidence. |
+| Meter / concurrent rhythms | B, C12, C15, C25, C27, C29: observed-vs-missing contexts, exact source phase, shared-cycle structural validation, flat completeness, correlated/noninteger relation evidence. All original accent/metric/slower tests execute. | A listed cycle can be structurally validated, but its raw spectral score cannot be rederived from a detached record; F's immutable capture is the publication boundary. Metrum preferences and slower grids are diagnostic, not terminal overrides. Actual musical validity remains to compare. |
+| Structural evidence | C10, C13, C26: exact section/window counts, observed intervals, source-bound scalar summaries, retained witness ranges and byte-parity tests. | Descriptive acoustic changes are not proven musical sections. The section-context endpoint convention is preserved; no new segmentation threshold. |
+| Quality and confidence | C05–C06, C18, C24: validated statistics and unchanged experimental stability arithmetic. | No production confidence calibration. Quality/TSI remains research-only; actual host_result_json writes confidence:null. The isolated candidate must not present diagnostic scores as a probability or substitute for hold. |
+| Session / receipt / resources | C08–C11, C13–C14, C16–C17, C20–C23, C28: verified PCM digest and fixed admission, explicit EOF, immutable owned evidence, derived warnings, bounded serialized bytes, callback lifetime and cancellation. | Structural replay is not re-decoding or hostile-memory authentication. Caller input ownership and serialized use remain required. Cooperative checkpoints are not a hard latency bound; some validation, copies, STL work and allocation remain uninterruptible. Measure actual end-to-end CPU/wall/RSS, high-rate/dense inputs and cancellation latency before tuning. |
+| Synthetic carrier / native | C20–C21 plus original portable fixture/guard/one-shot regressions; source boundary inspection. | Windows-only fixture lease test, actual SDK decoder ownership, native no-write/cancellation and architecture parity remain NOT_RUN for v3. OS lease evidence cannot alone identify an internal decoder handle. |
+| Test / release process | C07, C19: complete classified manifest, strict warnings, fail-closed runner and dual sanitizer CI. Prior tranches record targeted compiled mutations, independent mathematical oracles and controlled PCM parity. | No comprehensive static analyzer or whole-code mutation campaign on H; not a claim of exhaustive defect absence. Any independently found material issue reopens the relevant finding. Separate license issue #2, native comparison, private holdout and product/runtime acceptance remain mandatory. |
+
+C01–C29 have recorded implementations and evidence in the historical
+tranches. The scoped implementation review is closed for handoff
+purposes, not an independent safety certification. Further general
+micro-optimization is deferred in favor of actual comparative evidence.
+No new numerical selector, confidence/hold policy, schema, writer or
+production behavior is authorized by this disposition. Prior local
+allocation measurements are limited to the recorded harnesses; no
+general speedup/RSS reduction inferred. A full static-analysis campaign
+and broader adversarial resource qualification are explicit residual
+verification work, not silently counted as PASS.
+
+### Independent qualification handoff
+
+At the observed PR46 HEAD `00b22ef13bc8890d54f232939b215829e7e3de4d`,
+the native workflow blob `8e01a755619fc82cde8b9d2450b2037160d60f95`
+pins the exact H engine commit above and imported v3 subtree
+`aa514ff6820abae4b932bf5729bbe3c84b07e1d7` (75 blobs).
+Both complete Git trees were inspected, with no truncation. All 74
+non-documentation files in tests/v3_shadow have identical paths, Git
+blob IDs and modes. The only differences are FULL_ENGINE_REVIEW.md
+(omitted in AGENT) and README.md (qualification-specific). Thus
+implementation/test equality is verified, not identical whole trees.
+No re-import of H merely for this review prose is required. Native
+workflow, wrappers, comparator and test tooling remain independently
+owned and must be qualified on their exact AGENT source.
+
+Exact native run 47881327017 is startup_failure, zero jobs/artifacts.
+Controller PR20 at the current authorized rule permits the independent
+AGENT to add the unchanged complete native job to its functioning
+source.yml, retaining all original gates and the existing separate
+workflow pending actual equivalent execution. Portfolio prepared and
+statically reviewed that alternative. It has not yet been published
+or executed on PR46 at this observation. CHAT has no authority to
+publish the alternative or alter the task/registry. Native v3
+qualification remains NOT_RUN.
+
+Order of remaining evidence:
+1. AGENT executes real Win32/x64 isolated native decode, original
+   Windows fixture leases, complete receipts and exact pinned source;
+   verify actual steps rather than relying on workflow registration.
+2. Run predeclared paired Legacy/H comparison on identical synthetic
+   inputs. Report holds, wrong selections, octave/family accuracy,
+   beat/segment/structure evidence, paired discordance and resources.
+   The 12 public development/prospective cases are not a blind holdout.
+   Preserve frozen Legacy, no synthetic injection or oracle leakage.
+3. Reopen specific implementation findings or analytical operating
+   points only from reproducible development evidence. No tuning
+   against prospective/independent blind results.
+4. Qualify native physical/virtual/embedded CUE, mixed selections,
+   stale source, cancellation and byte/metadata no-write; independent
+   private blind comparison with preregistered margins and acceptable
+   resources. No real media/private references in public CI.
+5. Separately obtain product integration, license and owner acceptance
+   before any production writer switch, installation, merge, tag,
+   binary distribution or release.
+
+Historical R6c/R8e import evidence is preserved in README; the archive
+bytes were not independently reopened in this closure. Source identity
+and license clearance are distinct. No new archive, private material,
+artifact upload or cost introduced. All work remains on CHAT PR45.
