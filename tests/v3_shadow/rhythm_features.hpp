@@ -72,6 +72,18 @@ inline FeatureGeometry feature_geometry(unsigned rate){
  std::size_t n=256;while(n<rate*.025)n*=2;
  return {n,std::max<std::size_t>(1,rate/200)};
 }
+// Exact number of complete FFT windows for one contiguous physical extent.
+// Subtract before dividing; no rounding through double and no extent*rate.
+inline Frame complete_feature_count(Frame total,FeatureGeometry geometry){
+ if(!geometry.fft_size||!geometry.hop)throw std::invalid_argument("capture feature clock");
+ const Frame n=geometry.fft_size,hop=geometry.hop;
+ return total<n?0:(total-n)/hop+1;
+}
+inline std::size_t admit_complete_feature_budget(unsigned rate,Frame expected,std::size_t budget){
+ if(!expected||!budget)throw std::invalid_argument("capture feature budget");
+ if(complete_feature_count(expected,feature_geometry(rate))>budget)throw std::length_error("feature budget exhausted");
+ return budget;
+}
 class Extractor {
  Features out_; std::deque<std::array<float,8>> pcm_; std::vector<double> prev_,win_; Frame start_=0,next_=0; bool active_=false,finished_=false,failed_=false,have_prev_=false,busy_=false; std::size_t limit_;
  // Bounded scratch storage reused across windows and channels.

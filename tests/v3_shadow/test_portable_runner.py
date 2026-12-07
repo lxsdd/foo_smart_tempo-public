@@ -57,6 +57,24 @@ class RunnerTests(unittest.TestCase):
                     self.assertEqual((result["status"], result.get("assertions"), result["stage"]),
                                      (status, count, stage))
 
+    def test_resource_observations(self):
+        names = ("dense_90s", "stereo_24s", "hires_2s")
+        lines = ["RESOURCE " + name + " 16000 1 1440000 17994 2000 22 100 50 10 5 10 8"
+                 for name in names]
+        good = "\n".join(lines + ["TOTAL 90 PASS"])
+        rows = runner.resource_observations(good)
+        self.assertEqual([row["case"] for row in rows], list(names))
+        self.assertEqual(rows[0]["receipt_bytes"], 2000)
+        self.assertEqual(rows[0]["capture_max_gap_us"], 10)
+        for bad in (lines[0], "\n".join(reversed(lines)),
+                    good.replace(" 2000 ", " -1 "),
+                    good.replace(" 10 5 10 8", " 101 5 10 8"),
+                    good.replace(" 22 ", " 0 "),
+                    good.replace(" 2000 ", " 1234567890123456 "),
+                    good + "\n" + lines[0]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                runner.resource_observations(bad)
+
     def test_manifest_and_scope(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

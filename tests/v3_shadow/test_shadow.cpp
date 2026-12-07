@@ -13,4 +13,4 @@ int main(){unsigned n=0;auto check=[&](bool ok,const char* s){if(!ok)throw std::
  ShadowSession g(8000,1,100);float bad=std::numeric_limits<float>::quiet_NaN();reject([&]{g.push(0,&bad,1);},"nonfinite PCM rejected");
  int calls=0;ShadowSession h(8000,1,pcm.size(),[&]{if(++calls==2)throw std::runtime_error("abort");});reject([&]{h.push(0,pcm.data(),pcm.size());},"abort during PCM block");reject([&]{h.finish();},"aborted session cannot return result");
  bool stop=false;ShadowSession i(8000,1,pcm.size(),[&]{if(stop)throw std::runtime_error("abort");});i.push(0,pcm.data(),pcm.size());stop=true;reject([&]{i.finish();},"abort before analysis");
- ShadowSession j(8000,1,pcm.size(),{},1);reject([&]{j.push(0,pcm.data(),pcm.size());},"feature budget fail closed");std::cout<<"TOTAL "<<n<<"/"<<n<<'\n';}
+ reject([&]{ShadowSession j(8000,1,pcm.size(),{},1);},"impossible feature budget rejected before ingestion");std::cout<<"TOTAL "<<n<<"/"<<n<<'\n';}

@@ -1262,3 +1262,55 @@ are immutable; after actual H2 gate, review the complete bounded
 H-to-H2 delta as a single input for eventual qualification rather
 than importing every intermediate commit. No AGENT write, CI change,
 new threshold, Legacy change, production activation or release.
+
+
+## H2 exact full qualification and resource development block R1
+
+H2 exact source ebfdeb4a9a76c983c22bcf1ba5d5ce4db88ac90a, root
+c1cb6d78862162c07c6cf9d30f1b84870f43d987, subtree
+a6e9c9986e4849bfff60cc10728b9b346920eed2, runner
+570ba4928f616065de7efedca6a7b48b602c2134.
+Actual run [47891936786](https://github.com/lxsdd/foo_smart_tempo-public/actions/runs/47891936786):
+GCC 13.3.0 job 146884225665 and Clang 18.1.3 job 146884226199
+all steps SUCCESS, full 39/39 each, 9495 assertions each,
+5/5 original runner selftests each, both sanitizers, exact checkout
+and final receipts verified, zero artifacts. Receipt reentry 47/47
+each. Inherited source job 146884226039 FAIL at frozen Legacy
+Win32 diagnostic/no-write. H2 is the corrected reviewed portable
+reference; native v3 NOT_RUN.
+
+R1 addresses the explicitly deferred high-rate/dense PCM and resource
+envelope verification, not general selector tuning. Source review
+shows that a known complete contiguous extent with insufficient
+feature_budget is currently rejected only as extraction exhausts it.
+Derive the exact FFT window count from existing geometry using
+integer arithmetic, and reject impossible complete captures before
+pull/checkpoint or extractor allocation. Keep the existing extractor
+runtime budget for arbitrary/gapped streams; do not extend any limit.
+Reuse count in capture envelope arithmetic and preserve existing
+feature geometry, thresholds, valid results, and output format.
+Original test_shadow now expects the same fail-closed rejection
+at construction rather than push.
+
+Add test_resource_envelope, the 40th development suite:
+eight supported sample rates and exact FFT boundaries, maximum
+Frame arithmetic, zero caller work on a known impossible extent;
+three actual synthetic PCM development workloads (90 s dense 16 kHz
+mono, 24 s 48 kHz stereo, 2 s 192 kHz eight-channel). Exact feature
+budget, two different decoder partitions, complete capture/receipt
+validation and byte parity except the two legitimate data_blocks
+counters, exact byte cap/one-byte deficit and late cancellation.
+Measure actual process wall-clock capture/serialization observations,
+observed checkpoint gaps including endpoints, counts and receipt
+bytes. No timing threshold or CPU/RSS/native/Legacy inference.
+The runner exposes only the fixed suite's bounded structured
+diagnostics and still requires its original positive terminal
+assertion count; malformed/missing observation rows fail closed.
+Add runner parser regression; retain all previous runner checks.
+No source.yml change, no uploads, no private or prospective
+holdout data. No local or native execution claim for R1; actual
+integrated CI is required. H2 remains the pinned corrected engine
+input until this development delta is verified. H remains the
+currently imported AGENT reference; do not interfere with the
+authorized native alternative on its branch. All acceptance,
+licensing and independent comparison requirements remain open.
