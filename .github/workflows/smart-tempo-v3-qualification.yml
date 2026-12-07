@@ -39,6 +39,17 @@ jobs:
           Write-Host "SMART_TEMPO_ENGINE_SHA=$env:V3_ENGINE_SHA"
           Write-Host "SMART_TEMPO_ENGINE_SUBTREE=$tree"
 
+      - name: Apply qualification-only probe diagnostics after engine-pin assertion
+        shell: pwsh
+        run: |
+          $source = (Resolve-Path 'tests/v3_qualification/smart_tempo_v3_shadow_probe.cpp').Path
+          $target = (Resolve-Path 'tests/v3_shadow/smart_tempo_v3_shadow_probe.cpp').Path
+          Copy-Item -LiteralPath $source -Destination $target -Force
+          $sourceHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
+          $targetHash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash
+          if ($sourceHash -cne $targetHash) { throw 'Qualification-only probe overlay verification failed' }
+          Write-Host "SMART_TEMPO_PROBE_OVERLAY_SHA256=$sourceHash"
+
       - name: Set up Python
         shell: pwsh
         run: |

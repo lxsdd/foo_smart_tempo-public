@@ -5,7 +5,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = (ROOT / ".github/workflows/smart-tempo-v3-qualification.yml").read_text(encoding="utf-8")
 SOURCE_WORKFLOW = (ROOT / ".github/workflows/source.yml").read_text(encoding="utf-8")
-PROBE_SOURCE = (ROOT / "tests/v3_shadow/smart_tempo_v3_shadow_probe.cpp").read_text(encoding="utf-8")
+PROBE_SOURCE = (ROOT / "tests/v3_qualification/smart_tempo_v3_shadow_probe.cpp").read_text(encoding="utf-8")
 PROBE_RUNNER = (ROOT / "tests/run_smart_tempo_v3_native_probe.ps1").read_text(encoding="utf-8")
 RHYTHM_TRACKING = (ROOT / "tests/v3_shadow/rhythm_tracking.hpp").read_text(encoding="utf-8")
 RUNNER = (ROOT / "tests/run_smart_tempo_v3_native_probe.ps1").read_text(encoding="utf-8")
@@ -118,6 +118,20 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertNotIn("reference_bpm", RUNNER.lower())
         self.assertIn("audit_smart_tempo_v3_probe_receipts.py", WORKFLOW)
         self.assertNotIn("upload-artifact", WORKFLOW.lower())
+
+    def test_qualification_probe_overlay_runs_only_after_exact_engine_pin_check(self):
+        pin = WORKFLOW.index("Assert authorized branch, exact source and reviewed v3 subtree")
+        overlay = WORKFLOW.index("Apply qualification-only probe diagnostics after engine-pin assertion")
+        tests = WORKFLOW.index("Run frozen qualification and adversarial receipt contracts")
+        self.assertLess(pin, overlay)
+        self.assertLess(overlay, tests)
+        for token in (
+            "tests/v3_qualification/smart_tempo_v3_shadow_probe.cpp",
+            "tests/v3_shadow/smart_tempo_v3_shadow_probe.cpp",
+            "Copy-Item -LiteralPath $source -Destination $target -Force",
+            "if ($sourceHash -cne $targetHash)",
+        ):
+            self.assertIn(token, WORKFLOW)
 
     def test_native_probe_failure_receipt_is_sanitized_temp_only_and_fail_closed(self):
         for token in (
