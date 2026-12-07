@@ -1418,3 +1418,156 @@ gate recommended. Independent AGENT/Portfolio must diagnose the
 actual workflow validation/annotation or reconcile permitted
 alternative. CHAT does not change its branch, workflow, task,
 controller, or the frozen Legacy. Native comparison NOT_RUN.
+
+
+## Qualified R2a — consolidated source handoff, no additional tuning
+
+**Current reviewed portable input: `13b40d3dfbb207131033a07cff11c97f66c2431c`.**
+Keep that exact commit as the input to independent qualification,
+rather than the subsequent documentation-only handoff. This supersedes
+H/H1/H2/R1 as the recommended engine input for eventual native
+qualification, not the existing independently pinned H until the
+AGENT actually imports and verifies the consolidated delta. It is
+not owner acceptance, a release or a native PASS.
+
+Root tree d9c12719abeec30310250b613b917449db707861, v3 subtree
+92f2b28d1b450c4f00a61b3b587fb225e6d7e8be. Actual run
+[47911063824](https://github.com/lxsdd/foo_smart_tempo-public/actions/runs/47911063824)
+GCC 13.3.0 job 146948334207 and Clang 18.1.3 job 146948334451
+all steps SUCCESS. Both 41/41 suites, 9731 assertions each,
+7 runner selftests each, ASan/UBSan, exact SHA, full receipts,
+zero artifacts. Ring regression 146/146 and resource 90/90 each.
+Runner 4e61c21790487c37c3c68bda0501adf0c24e806b, selftest
+a00ff69bd3aaad09862f1c606e8f334210224c4d.
+Inherited source job 146948333751 FAIL at frozen Legacy Win32
+diagnostic/no-write. Whole workflow FAIL; portable legs PASS.
+19462 runtime assertions are not independent recordings.
+
+### Paired PCM extraction observations
+
+Actual logged observations in microseconds. Same-process original
+R1 reference vs R2a, three pairs per workload/compiler, alternating
+order. All feature bits, extents and checkpoint counts are equal.
+All 18 observed pairs are faster; median of per-pair relative time
+reductions: GCC 12.26%, 7.37%, 4.14%; Clang 11.49%, 7.99%, 8.22%
+for dense mono, stereo and high-rate eight-channel respectively.
+Retain the ring change for its consistent scoped measured benefit.
+No significance claim from three pairs, no production or native
+speedup inference.
+
+| Compiler | case | round | features | checkpoints | R1 us | R2a us |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| g++ | dense_90s | 0 | 17994 | 47942 | 532891 | 458269 |
+| g++ | dense_90s | 1 | 17994 | 47942 | 534667 | 469126 |
+| g++ | dense_90s | 2 | 17994 | 47942 | 532481 | 471189 |
+| g++ | stereo_24s | 0 | 4792 | 33232 | 1198312 | 1094478 |
+| g++ | stereo_24s | 1 | 4792 | 33232 | 1166861 | 1083393 |
+| g++ | stereo_24s | 2 | 4792 | 33232 | 1190803 | 1103098 |
+| g++ | hires_2s | 0 | 392 | 19960 | 1661162 | 1602707 |
+| g++ | hires_2s | 1 | 392 | 19960 | 1670530 | 1601361 |
+| g++ | hires_2s | 2 | 392 | 19960 | 1665592 | 1590338 |
+| clang++ | dense_90s | 0 | 17994 | 47942 | 650822 | 573514 |
+| clang++ | dense_90s | 1 | 17994 | 47942 | 648544 | 574054 |
+| clang++ | dense_90s | 2 | 17994 | 47942 | 644726 | 570984 |
+| clang++ | stereo_24s | 0 | 4792 | 33232 | 1437487 | 1281308 |
+| clang++ | stereo_24s | 1 | 4792 | 33232 | 1384213 | 1273656 |
+| clang++ | stereo_24s | 2 | 4792 | 33232 | 1382999 | 1278095 |
+| clang++ | hires_2s | 0 | 392 | 19960 | 1936799 | 1767415 |
+| clang++ | hires_2s | 1 | 392 | 19960 | 1925399 | 1767214 |
+| clang++ | hires_2s | 2 | 392 | 19960 | 1919652 | 1764364 |
+
+Actual complete portable capture and serialization observations:
+
+| Compiler | case | capture us | receipt us | max capture gap us | max receipt gap us | bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| g++ | dense_90s | 786095 | 55878 | 649 | 1249 | 1703556 |
+| g++ | stereo_24s | 1224874 | 15338 | 357 | 928 | 303616 |
+| g++ | hires_2s | 1726813 | 562 | 2235 | 105 | 16494 |
+| clang++ | dense_90s | 905449 | 52509 | 583 | 1404 | 1703556 |
+| clang++ | stereo_24s | 1396295 | 13214 | 259 | 965 | 303616 |
+| clang++ | hires_2s | 1927309 | 474 | 1462 | 99 | 16494 |
+
+All three cases retain R1 feature/receipt sizes and checkpoint
+counts. Full capture of the two-second high-rate case was below
+two seconds on these runners, not a hard real-time guarantee or
+a paired end-to-end speedup. Native CPU, wall, RSS and decode
+resources remain unmeasured.
+
+### Exact consolidated engine import manifest (H -> R2a)
+
+Input base H `82704a934af71a005c0655726c6259caf1e61ada`, subtree
+1e449006b7ee92211e639df043cf382e076ced17. At observed PR46 HEAD
+`2e99ac0b5b57de63ff3a69e33c2c1df5775fd8e6`, AGENT subtree
+aa514ff6820abae4b932bf5729bbe3c84b07e1d7, all 74 H
+non-documentation files match exactly by path, blob and mode.
+R2a has 78 non-documentation files: 62 unchanged, 12 modified,
+4 added, no removal. Complete non-truncated Git-tree comparison,
+no changed files outside tests/v3_shadow in H-to-R2a. Preserve
+qualification-specific README and its independent workflow,
+corpus, references and scorecard. FULL_ENGINE_REVIEW.md is CHAT
+documentation, not an engine import requirement. Independently
+check current AGENT base again before import, reconcile drift
+rather than blindly overwrite, and verify all 78 non-documentation
+files against the exact R2a input afterward. Do not copy CHAT
+source.yml, its CI jobs or its branch history into AGENT.
+
+All paths below are relative to tests/v3_shadow/:
+
+| File | H blob | R2a blob | mode |
+| --- | --- | --- | --- |
+| `fixture_admission.hpp` | `7501b4d28e61f8cbe7cf1f575800a7177bf46807` | `d4e7cfb17c19eb59ecfbf76cf65edce802c37ec0` | `100644` |
+| `fixture_guarded_capture.hpp` | `d35d5e1b20e8cd216320165da49d3167dd7a7a17` | `300235484ba3972e755ff13a057f7b2c097ff73b` | `100644` |
+| `foobar_leased_shadow_candidate.hpp` | `fc64ae15070318b14a09d732363e0a3afa625741` | `8f4eea94d8efd5f9be2710218530c875e6bc96a4` | `100644` |
+| `foobar_shadow_capture_candidate.hpp` | `a1bd7c052a2c38a5d203f82eb7c58ee8b49cc3b2` | `8efb23c31b88d33bc5b2e7cae6f7025b149648a8` | `100644` |
+| `rhythm_features.hpp` | `e1574855b593fc06187ceac72860eda5a65f4db7` | `99e154d7d6f341a2faf18eb6b1fa544e069f1288` | `100644` |
+| `rhythm_native_capture.hpp` | `581bd65ee305cc52c4744a9c25e886049903793b` | `ff06a7bb898f647482c1776942f1c4fb071825b0` | `100644` |
+| `rhythm_receipt_buffer.hpp` | `9f913fd1610f7e906c95690c197eddf3095c8d9c` | `4fcbcdafce5c29b6457af5cc2f04d6c4b39a5738` | `100644` |
+| `rhythm_shadow.hpp` | `45a9c34d7159fd6b4fc4fbba8b745458c9d21f24` | `07a5e94989c2d9c5d29c738b6ec640e0ef5328d9` | `100644` |
+| `run_portable_tests.py` | `085f865ec56025ce7a5f1be74fe4085bf63c80af` | `4e61c21790487c37c3c68bda0501adf0c24e806b` | `100644` |
+| `test_fixture_admission_snapshot.cpp` | new | `cb31a693971cbfe70c0ae2638bab56dd2040da9d` | `100644` |
+| `test_guarded_fixture.cpp` | `33c99d9b9410a7d763c9da2185f14c44db4b389f` | `28a095e11e6896805cc4c5b6243fe52b72a1ad8b` | `100644` |
+| `test_pcm_ring.cpp` | new | `ff7030dfd8882e2aaf1c797f9a9f408b821d2841` | `100644` |
+| `test_portable_runner.py` | `1c7b6f25b80b52e404e56f2dfde0644f032f2429` | `a00ff69bd3aaad09862f1c606e8f334210224c4d` | `100644` |
+| `test_receipt_reentry.cpp` | new | `ef763bf395fd15536580acb16ec2b06bd9ac6cba` | `100644` |
+| `test_resource_envelope.cpp` | new | `b55ae6e95f0727043ef03c3b8732d87a8378ce28` | `100644` |
+| `test_shadow.cpp` | `6860c6c67b7322a544bd28cf290db3d260a1ca92` | `25e7278b17d2f3cdb1dbad8761b3d9afce714b7c` | `100644` |
+
+H1 and H2 fix reproduced callback provenance and output transaction
+defects. R1 moves known impossible feature budgets to pre-admission.
+R2a changes PCM buffer layout and validates exact feature equality.
+The periodicity, board, tracking, fusion, multiview, accent,
+hierarchy, slower metric, section evidence/context, relation-time
+and host receipt headers are byte-identical to H. ShadowSession
+finish and derived warnings are also exactly unchanged. No altered
+candidate-selection arithmetic, confidence threshold, hold rule
+or receipt schema intended. This is not exhaustive proof of
+identical outcomes for all PCM or independent native compiler
+parity; those remain qualification obligations.
+
+### Stop source churn at this handoff
+
+The known native blocker is still the actual independent PR46
+startup failure, not a pending CHAT algorithm correction. At
+observed PR46 `2e99ac0b5b57de63ff3a69e33c2c1df5775fd8e6`, run 47903526544 (source.yml push,
+check suite 129512561891), 47903524219 (separate native push,
+check suite 129512555585), and 47903493678 (source.yml PR,
+check suite 129512484077) all completed immediately at creation,
+zero jobs/artifacts. Combined commit status empty, check-runs
+count zero. Direct check-suite endpoints not permitted by the
+available connector; no underlying validation annotation obtained.
+Do not claim a runner outage, billing issue, YAML error, SDK
+failure or decoder defect without actual evidence. Native
+qualification NOT_RUN and paired Legacy comparison NOT_RUN.
+
+Further speculative CHAT performance/architecture changes are
+deferred. Next substantial engine changes must be driven by
+reproducible development findings or actual native/paired
+comparison evidence; independent evaluation remains AGENT-owned.
+The immediate critical path is targeted startup diagnosis and
+an actual native job, then verified consolidated import and
+original-host comparison. No unapproved alternate workflow,
+protected dispatch, task/registry edit, claim takeover, Legacy
+repair, main write, production writer, binary artifact or release.
+Historical R6c archive bytes and licensing issue #2 remain open;
+private blind musical acceptance and native no-write/resource
+qualification remain separate mandatory gates.
