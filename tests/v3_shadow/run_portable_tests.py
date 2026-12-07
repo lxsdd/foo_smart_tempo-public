@@ -18,7 +18,7 @@ PORTABLE = (
     "test_core_consolidation", "test_digest_receipt", "test_feature_contract", "test_feature_work", "test_features", "test_fft_plan",
     "test_fixture_path_policy", "test_fusion", "test_guarded_fixture",
     "test_hierarchy", "test_metric_observed_flat", "test_multiview",
-    "test_native_capture", "test_phase_path", "test_probe_fixture_contract",
+    "test_native_capture", "test_phase_path", "test_probe_admission_integrity", "test_probe_fixture_contract",
     "test_probe_start", "test_quality", "test_relation_time", "test_section",
     "test_section_capture", "test_section_context", "test_shadow",
     "test_shadow_probe_request", "test_slower_metric",

@@ -796,3 +796,59 @@ evidence. The independent AGENT owns the documented recovery.
 No Legacy repair/weakening or foreign branch/task/controller change.
 Full review OPEN; next complete the actual integrated portable
 regression and remaining cancellation/resource review.
+
+
+## Tranche G5 — bounded synthetic probe admission and one-shot integrity
+
+Baseline: `bb2ff2d23bcb5f015872cfb59bea4a3444d5f3bc`. Isolated v3 synthetic-host helper source,
+not production writing, Legacy, workflow or independent qualification.
+C20: Use one existing 1..1000 fixture-count contract at both initial
+request admission and the lower-level fixture/receipt/ready path
+derivation. Previously the latter accepted a forged oversized count
+when the index itself was within 0..999. The existing valid filename
+format and exact case binding are unchanged. Share the existing
+component/directory limits and reject an over-budget SDK path before
+allocating/converting the wide representation; retain the lexical
+maximum of 349 characters after the optional file:// prefix. This
+is a lexical/resource boundary, not a proof of Windows filesystem
+identity or long-path support. Existing OS lease checks unchanged.
+C21: OneShot is now noncopyable/nonmovable, preventing reset/duplication
+of the same admission object's state through value operations. The
+existing consumed-before-callback rule still rejects reentrant work
+and publication and retry after failure. The probe still uses the
+single serialized host callback; no new concurrency/thread-safety
+claim or cross-process admission guarantee.
+
+Exact original headers and three original probe test Git blobs were
+restored and verified locally, as was the G4 runner. The new original
+regression test_probe_admission_integrity failed 14 of 1025 checks
+against the exact old headers, and passed all 1025 against the
+candidate. Tests cover every valid index 0..999, exact fixture/receipt/
+ready name agreement, invalid manifest counts at each boundary,
+copy/move traits, reentrancy, valid maximum lexical paths and early
+oversize rejection including one-million-character input. Four
+separately compiled GCC mutations of the new/retained count, path
+budget, ownership and consumption checks were behaviorally detected
+(6, 4, 4 and 5 failures respectively). No global mutation score.
+Actual hardened portable runner results, both GCC C++17 -O2 and Clang
+C++17 -O1 with ASan/UBSan, nonrecovering sanitizers and strict warnings:
+test_fixture_path_policy 63/63; test_probe_admission_integrity
+1025/1025; test_probe_start 39/39; test_shadow_probe_request 27/27.
+PARTIAL_PORTABLE PASS 4/36, 1154 assertions per compiler.
+The new source/test/runner blob IDs are verified before publication.
+
+Direct git ls-remote again failed DNS (github.com); the exact public
+archive could not be downloaded through the available tools.
+Full 36-suite runner correctly refused the incomplete local closure,
+so integrated portable qualification is NOT_RUN, not an engine failure.
+Native lease/host behavior and actual v3 resource costs remain
+independently unqualified. Inherited source CI 47778744523 on the G4
+baseline: SDK builds and actual ordinary Win32/x64 loads PASS;
+frozen Legacy Win32 diagnostic/no-write FAIL, subsequent diagnostic/
+joined steps skipped, zero uploaded artifacts. Controller
+06041f8535db5717f093e4cef9e862100b068ccb still separates PR45 and PR46.
+PR46 a894c14eb97917332e3500b42d96912c4cbb28b6 still has terminal
+startup_failure 47717210430, no actual v3 native jobs. Recovery remains
+AGENT-owned. No source/CI/branch/task changes outside this CHAT draft.
+Review remains OPEN; complete integrated regression, remaining
+cancellation/resource review and independent native/paired comparison.

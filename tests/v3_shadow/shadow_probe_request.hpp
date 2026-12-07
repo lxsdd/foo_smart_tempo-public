@@ -10,7 +10,7 @@ inline std::optional<Request> request(std::wstring_view ci,std::wstring_view opt
  bool legacy_fixture_present,std::size_t count) {
  if(opt_in.empty())return std::nullopt;
  if(ci!=L"true"||opt_in!=L"1"||legacy_fixture_present)throw std::invalid_argument("probe isolation");
- if(!count||count>1000)throw std::invalid_argument("probe fixture count");
+ rhythm_r8b::validate_fixture_count(count);
  (void)rhythm_r8b::directory_chain(runner_temp);
  if(token.size()!=32)throw std::invalid_argument("probe token");
  for(auto c:token)if(!rhythm_r8b::ascii_digit(c)&&!(c>=L'a'&&c<=L'f'))throw std::invalid_argument("probe token");
@@ -39,6 +39,9 @@ inline bool probe_start(ProbePath marker,ProbePath final,ProbePath partial){
 class OneShot {
  bool consumed_=false;
 public:
+ OneShot()=default;
+ OneShot(const OneShot&)=delete;OneShot& operator=(const OneShot&)=delete;
+ OneShot(OneShot&&)=delete;OneShot& operator=(OneShot&&)=delete;
  template<class Work,class Publish> void execute(Work&& work,Publish&& publish){
   if(consumed_)throw std::logic_error("probe already consumed");
   consumed_=true;
