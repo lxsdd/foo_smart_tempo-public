@@ -19,13 +19,18 @@ It does not claim musical superiority or product acceptance.
   native host execution, paired superiority or product acceptance.
 - Independent provenance check compared complete, non-truncated Git trees.
   From the prior pinned H input, R2a changes only `tests/v3_shadow/`:
-  12 files modified, 4 added, no removals. All 78 non-documentation
-  source/test files are regular text blobs and their path, mode and blob SHA
-  match R2a exactly. PR #46 preserves its qualification-specific
-  `README.md`, excludes CHAT-only `FULL_ENGINE_REVIEW.md`, and imports no
-  binaries, media, private data, external code or workflow history.
-  Donor subtree: `92f2b28d1b450c4f00a61b3b587fb225e6d7e8be`;
-  actual PR #46 imported subtree: `64d03a01ec1fb25dda29d5dc4b21b339b5808afd`.
+  12 files modified, 4 added, no removals. Of the 78 non-documentation
+  source/test files, 77 remain byte-identical to the reviewed R2a blobs. The
+  isolated probe translation unit adds a qualification-only `#undef near`
+  after `stdafx.h`, because the Windows SDK defines an empty `near` macro that
+  breaks the candidate's `near(double, ...)` helper declaration. No candidate
+  rhythm implementation or decision logic is altered. PR #46 preserves its
+  qualification-specific `README.md`, excludes CHAT-only
+  `FULL_ENGINE_REVIEW.md`, and imports no binaries, media, private data,
+  external code or workflow history. Donor subtree:
+  `92f2b28d1b450c4f00a61b3b587fb225e6d7e8be`; received subtree before the
+  shim: `64d03a01ec1fb25dda29d5dc4b21b339b5808afd`; qualified PR #46 subtree:
+  `0cf4a470d19fcc24187a98eb8da0f864cb5734fd`.
 - The isolated `tests/v3_shadow/` path is not linked into the ordinary
   component. The host probe remains opt-in and accepts only input-only
   fixtures. Source qualification and independent blob checks are separate
@@ -47,8 +52,10 @@ It does not claim musical superiority or product acceptance.
   that directory to the step path, passes its full path through `GITHUB_ENV`,
   invokes that exact executable for every native-job Python command, verifies
   the selected version, and fails closed if it is absent. It does not download
-  or install Python or add an action. The existing source job and all native
-  gates remain intact.
+  or install Python or add an action. The separate registered workflow is
+  the only v3 job for qualification-branch pushes; the existing `source`
+  workflow keeps its prior gates on its existing triggers and does not run a
+  duplicate job on qualification-branch pushes.
 - At qualification SHA `2187489ad0849cb48b0c539aad1e542a3fedc28f`, native run
   `47926592075` and source runs `47926595866` / `47926605843` ended in
   `startup_failure`. At SHA `21ca451584f43df8285928dba7b5addf98413f2b`, the
@@ -59,6 +66,14 @@ It does not claim musical superiority or product acceptance.
   empty. The follow-up pins the selected executable path explicitly. Native
   qualification remains **NOT_RUN** until Win32 and x64 produce auditable
   receipts.
+- At qualification SHA `e98a21e54b8bd4519ae19cebb00a1fbf5993178e`, exact v3
+  runs `47930775028` and `47930775026` passed Python/corpus/SDK setup but failed
+  compiling the isolated Win32 probe. The first compiler error was C2062 at
+  `rhythm_tracking.hpp(27)`: the Windows SDK's empty `near` macro erased the
+  helper name; the following Winsock declarations were cascades. The new
+  qualification-only probe shim clears that macro after `stdafx.h`, keeping
+  donor engine code byte-identical. Both host decoder stages were skipped,
+  so qualification remains **NOT_RUN**.
 
 ## Frozen corpus
 

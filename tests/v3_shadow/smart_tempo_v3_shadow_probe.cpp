@@ -5,6 +5,9 @@
 #error "isolated synthetic v3 host probe only"
 #endif
 #include "../../src/foo_smart_tempo/stdafx.h"
+#ifdef near
+#undef near
+#endif
 #include "foobar_leased_shadow_candidate.hpp"
 #include "shadow_probe_request.hpp"
 #include "qualification_fixture_specs.hpp"
