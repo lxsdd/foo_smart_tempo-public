@@ -349,13 +349,37 @@ jobs:
           Write-Host "SMART_TEMPO_ENGINE_SUBTREE=$tree"
 
       - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:RUNNER_TOOL_CACHE)) { throw 'Runner tool cache is unavailable' }
+          if ([string]::IsNullOrWhiteSpace($env:GITHUB_PATH)) { throw 'GITHUB_PATH is unavailable' }
+          $pythonRoot = Join-Path $env:RUNNER_TOOL_CACHE 'Python'
+          if (-not (Test-Path -LiteralPath $pythonRoot -PathType Container)) { throw "Preinstalled Python tool cache is missing: $pythonRoot" }
+          $candidates = @(Get-ChildItem -LiteralPath $pythonRoot -Directory | Where-Object { $_.Name -match '^3\.13\.\d+$' } | Sort-Object { [version]($_.Name) } -Descending)
+          foreach ($candidate in $candidates) {
+            $exe = Join-Path $candidate.FullName 'x64/python.exe'
+            if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { continue }
+            $version = ((& $exe -I -c 'import sys; print("%d.%d" % sys.version_info[:2])') | Out-String).Trim()
+            if ($LASTEXITCODE -eq 0 -and $version -ceq '3.13') {
+              $pythonDir = Split-Path -Parent $exe
+              Add-Content -LiteralPath $env:GITHUB_PATH -Value $pythonDir
+              Write-Host "SMART_TEMPO_PYTHON_EXE=$exe"
+              Write-Host "SMART_TEMPO_PYTHON_VERSION=$((& $exe --version) -join '')"
+              $selected = $true
+              break
+            }
+          }
+          if (-not $selected) { throw 'No preinstalled x64 Python 3.13 interpreter was found; refusing downloads or version fallback' }
 
       - name: Run frozen qualification and adversarial receipt contracts
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          $python = Get-Command python.exe -CommandType Application -ErrorAction Stop
+          $version = ((& $python.Source -I -c 'import sys; print("%d.%d" % sys.version_info[:2])') | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $version -cne '3.13') { throw "Expected preinstalled Python 3.13 from tool cache, found $version at $($python.Source)" }
+          Write-Host "SMART_TEMPO_ACTIVE_PYTHON=$($python.Source)"
           python -m unittest discover -s tests -p 'test_v3_qualification_foundation.py' -v
           if ($LASTEXITCODE -ne 0) { throw 'Frozen corpus/scorecard/identity contract failed' }
           python -m unittest discover -s tests -p 'test_v3_probe_receipt_audit.py' -v

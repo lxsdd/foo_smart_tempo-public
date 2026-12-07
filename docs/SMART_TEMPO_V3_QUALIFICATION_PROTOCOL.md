@@ -36,6 +36,23 @@ It does not claim musical superiority or product acceptance.
   actual decoded Source-ID/index and terminal selection. No oracle labels,
   private media, production writer, or Legacy Phase-C work is part of this pin.
 
+## Native runner action policy
+
+- The owner-provided Actions annotation for run `47903526544` says
+  `actions/setup-python@v5` is denied by this repository's action policy; see
+  the owner handoff in [PR #45](https://github.com/lxsdd/foo_smart_tempo-public/pull/45#issuecomment-7496271291).
+- The configured `windows-2025-vs2026` hosted image already publishes Python
+  3.13 in its installed tool inventory. The v3 job therefore selects the
+  highest existing x64 3.13 interpreter from `RUNNER_TOOL_CACHE`, adds only
+  that directory to the step path, verifies the selected version, and fails
+  closed if it is absent. It does not download or install Python or add an
+  action. The existing source job and all native gates remain intact.
+- At qualification SHA `2187489ad0849cb48b0c539aad1e542a3fedc28f`, native run
+  `47926592075` and source runs `47926595866` / `47926605843` ended in
+  `startup_failure`. These are before-host startup failures, not engine or
+  decoder results. Qualification remains **NOT_RUN** until the original
+  Win32 and x64 hosts actually produce auditable receipts.
+
 ## Frozen corpus
 
 `tools/generate_smart_tempo_v3_corpus.py` emits 12 deterministic 24-second,

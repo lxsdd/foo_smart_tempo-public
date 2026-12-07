@@ -54,6 +54,24 @@ class V3NativeWorkflowContract(unittest.TestCase):
                       "audit_smart_tempo_v3_probe_receipts.py"):
             self.assertIn(token, WORKFLOW)
 
+    def test_python_313_is_selected_from_the_preinstalled_runner_cache(self):
+        for workflow in (WORKFLOW, SOURCE_WORKFLOW):
+            self.assertNotIn("actions/setup-python@", workflow)
+            uses = [line.strip() for line in workflow.splitlines() if line.strip().startswith("uses:")]
+            self.assertTrue(uses)
+            allowed = (
+                "uses: actions/checkout@",
+                "uses: lxsdd/dev-infrastructure-public/.github/actions/foobar-host-smoke@",
+            )
+            self.assertTrue(all(line.startswith(allowed) for line in uses), uses)
+            self.assertIn("$env:RUNNER_TOOL_CACHE", workflow)
+            self.assertIn("Join-Path $env:RUNNER_TOOL_CACHE 'Python'", workflow)
+            self.assertIn("$_.Name -match '^3\\.13\\.\\d+$'", workflow)
+            self.assertIn("$version -ceq '3.13'", workflow)
+            self.assertIn("Add-Content -LiteralPath $env:GITHUB_PATH", workflow)
+            self.assertIn("refusing downloads or version fallback", workflow)
+            self.assertIn("SMART_TEMPO_ACTIVE_PYTHON", workflow)
+
     def test_exact_reviewed_engine_commit_and_imported_subtree_are_pinned(self):
         commit = "13b40d3dfbb207131033a07cff11c97f66c2431c"
         self.assertIn(f"V3_ENGINE_SHA: {commit}", WORKFLOW)
