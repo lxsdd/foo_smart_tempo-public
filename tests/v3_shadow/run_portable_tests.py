@@ -8,6 +8,7 @@ import argparse
 import concurrent.futures
 import json
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
@@ -31,12 +32,44 @@ def run_command(command, timeout):
     try:
         result = subprocess.run(command, capture_output=True, text=True,
                                 errors="replace", timeout=timeout, check=False)
-        output = result.stdout + result.stderr
-        return ("PASS" if result.returncode == 0 else "FAIL", output)
+        return ("PASS" if result.returncode == 0 else "FAIL",
+                result.stdout, result.stderr)
     except subprocess.TimeoutExpired:
-        return "TIMEOUT", "command exceeded configured timeout"
+        return "TIMEOUT", "", "command exceeded configured timeout"
     except OSError as error:
-        return "ERROR", str(error)
+        return "ERROR", "", str(error)
+
+
+# The original suites have six terminal summary spellings. A successful process
+# without a positive, unambiguous assertion summary is not a test PASS.
+def assertion_count(stdout, stderr):
+    lines = stdout.strip().splitlines()
+    if stderr.strip() or not lines or any(
+            line.lstrip().startswith(("FAIL ", "ERROR ")) for line in lines):
+        return None
+    summary = lines[-1]
+    for pattern, kind in (
+        (r"TOTAL ([0-9]+) PASS / ([0-9]+) FAIL", "failures"),
+        (r"([0-9]+) PASS ([0-9]+) FAIL", "failures"),
+        (r"TOTAL ([0-9]+)/([0-9]+)", "equal"),
+        (r"([0-9]+)/([0-9]+) PASS", "equal"),
+        (r"TOTAL ([0-9]+)(?: PASS)?", "single"),
+        (r"([0-9]+) tests passed", "single"),
+    ):
+        match = re.fullmatch(pattern, summary)
+        if match:
+            # Bound conversion even on malformed or hostile process output.
+            if any(len(part) > 9 for part in match.groups()):
+                return None
+            passed = int(match[1])
+            if not passed:
+                return None
+            if kind == "failures" and int(match[2]) != 0:
+                return None
+            if kind == "equal" and passed != int(match[2]):
+                return None
+            return passed
+    return None
 
 
 def run_test(name, root, work, options):
@@ -47,16 +80,21 @@ def run_test(name, root, work, options):
                   "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]
     else:
         flags += ["-O2"]
-    status, output = run_command(
+    status, stdout, stderr = run_command(
         [options.cxx, *flags, str(root / (name + ".cpp")), "-o", str(binary)],
         options.compile_timeout)
     if status != "PASS":
         return {"test": name, "stage": "compile", "status": status,
-                "detail": output[-8000:]}
-    status, output = run_command([str(binary)], options.run_timeout)
+                "detail": (stdout + stderr)[-8000:]}
+    status, stdout, stderr = run_command([str(binary)], options.run_timeout)
+    count = assertion_count(stdout, stderr) if status == "PASS" else None
+    if status == "PASS" and count is None:
+        status = "FAIL"
+        stderr += "\nmissing or invalid assertion summary"
     return {"test": name, "stage": "run", "status": status,
-            "detail": output.strip().splitlines()[-1] if status == "PASS" and output.strip()
-            else output[-8000:]}
+            "assertions": count,
+            "detail": stdout.strip().splitlines()[-1] if status == "PASS"
+            else (stdout + stderr)[-8000:]}
 
 
 def main():
@@ -75,7 +113,7 @@ def main():
     expected = set(PORTABLE) | set(NATIVE_ONLY)
     found = {path.stem for path in root.glob("test_*.cpp")}
     requested = set(options.only) if options.only else set(PORTABLE)
-    full = requested == set(PORTABLE)
+    full = options.only is None
     missing = (expected if full else requested) - found
     unclassified = found - expected
     if missing or unclassified:
@@ -93,6 +131,8 @@ def main():
                       "status": "PASS" if passed == len(names) else "FAIL",
                       "compiler": options.cxx, "sanitizers": options.sanitize,
                       "passed": passed, "executed": len(names),
+                      "assertions_passed": sum(result.get("assertions") or 0
+                                               for result in results if result["status"] == "PASS"),
                       "portable_total": len(PORTABLE), "native": "NOT_RUN"}))
     return 0 if passed == len(names) else 1
 

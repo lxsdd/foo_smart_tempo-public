@@ -747,3 +747,52 @@ the G2 baseline was in progress; no terminal result inferred. PR46
 remains 1603b89d0da2a256f1b81d47c38da63de6fee847 with registered native
 workflow, execution NOT_RUN as last observed. Full architecture review
 remains OPEN, no new functional expansion or release acceptance.
+
+
+## Tranche G4 — fail-closed portable development runner evidence
+
+Baseline: `c615d9851ff38b1b94cb27897855ef1d421b5344`. Development test tooling only; no engine,
+Legacy source, workflow or native qualification ownership change.
+
+C19: The original runner treated a zero process exit code as PASS even
+without assertion evidence. Actual compiled GCC controls reproduced three
+false passes on the exact original runner: empty stdout, zero assertions
+and a success-looking summary emitted solely to stderr. All three are
+rejected by the candidate runner. Preserve separate stdout and stderr;
+require a positive terminal assertion count, reject unequal totals,
+reported failures, error lines and nonempty stderr. The six parser
+patterns cover the seven terminal summary forms read from the 35 actual
+portable original test sources. Aggregate successful assertion counts
+separately from suite counts. Any explicit --only selection is labeled
+PARTIAL_PORTABLE, even if the selection lists every portable test; only
+the default run with the full manifest may report FULL_PORTABLE.
+Timeout, compiler error, missing and unclassified source gates remain.
+This checks declared test results, not authenticity or completeness of
+arbitrary test implementations; positive counts are not independently
+replayed or frozen per suite.
+
+New test_portable_runner.py: 5/5 unittest methods PASS with GCC and
+5/5 with Clang. Each execution includes seven accepted summary forms,
+17 rejected output cases, two simulated process error paths, seven
+actual compiled C++ controls (one intentionally invalid source),
+and five manifest/scope scenarios. These are runner regressions,
+not 35 engine suites, native SDK tests, sanitizer or audio evidence.
+The exact original runner blob was verified locally, and source/test
+blobs are checked before publication. Reproduce in tests/v3_shadow:
+python -m unittest -v test_portable_runner.py
+CXX=clang++ python -m unittest -v test_portable_runner.py
+
+Direct checkout again failed DNS (github.com). The full integrated
+35-suite regression is NOT_RUN in this turn. No previous full-suite
+PASS is promoted to the current source. Inherited source CI
+47712794630 on G3: Win32/x64 SDK builds and real ordinary host loads
+PASS; frozen Legacy Win32 diagnostic/no-write FAIL, subsequent
+diagnostics and joined gates skipped, zero uploaded artifacts.
+Controller 06041f8535db5717f093e4cef9e862100b068ccb confirms exclusive
+CHAT PR45 and AGENT PR46. The separate v3 native push workflow on
+PR46 a894c14eb97917332e3500b42d96912c4cbb28b6 has terminal
+startup_failure (47717210430), no native execution or superiority
+evidence. The independent AGENT owns the documented recovery.
+No Legacy repair/weakening or foreign branch/task/controller change.
+Full review OPEN; next complete the actual integrated portable
+regression and remaining cancellation/resource review.
