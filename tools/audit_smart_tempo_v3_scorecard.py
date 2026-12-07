@@ -9,7 +9,7 @@ from pathlib import Path
 from statistics import median
 
 METRICS_VERSION = "smart_tempo_v3_frozen_metrics_2026_12_05_v1"
-PINNED_ENGINE_SHA = "1a38e14e51a6d0e8680de22dd1f24caaa1fd274d"
+PINNED_ENGINE_SHA = "82704a934af71a005c0655726c6259caf1e61ada"
 FROZEN_LEGACY_SHA = "6b7c5445225707848b1fb42bd0bcb89bc04f4e33"
 EXACT_BPM_TOLERANCE = 0.20
 BEAT_TOLERANCE_SECONDS = 0.070
@@ -329,7 +329,8 @@ def _score_run(run, inputs, references):
         for key in resources:
             resources[key].append(cost[key])
         row_scores[cid] = {"held": held, "bpm": bpm, "decoded_source": decoded,
-                           "beat_f1": f1, "confidence": row.get("confidence"), "tsi": row.get("tsi")}
+                           "beat_f1": f1, "confidence": row.get("confidence"), "tsi": row.get("tsi"),
+                           "resources": {key: float(value) for key, value in cost.items()}}
     return {"architecture": run["architecture"], "variant": run["variant"],
             "exact_bpm": {"eligible": eligible, "correct": correct,
                           "accuracy": correct / eligible if eligible else None,
@@ -381,6 +382,8 @@ def audit(inputs, references, receipts):
     by_axis = {(s["architecture"], s["variant"]): s for s in scores}
     paired = {}
     paired_summary = {}
+    paired_numeric = {}
+    paired_segments = {}
     exact_classes = {"fixed", "fixed_meter_5", "polyrhythm_3_2", "structural"}
     family_classes = exact_classes | {"ambiguous_octave"}
 
@@ -462,6 +465,119 @@ def audit(inputs, references, receipts):
                 for kind in classes},
         }
 
+    def numeric_counts(legacy, v3, case_ids, metric):
+        left, right, deltas = [], [], []
+        legacy_only = v3_only = both_missing = 0
+        for cid in case_ids:
+            a, b = legacy[cid], v3[cid]
+            if metric in ("cpu_ms", "wall_ms", "rss_bytes"):
+                av, bv = a["resources"][metric], b["resources"][metric]
+            else:
+                av, bv = a[metric], b[metric]
+            if av is not None:
+                left.append(float(av))
+            if bv is not None:
+                right.append(float(bv))
+            if av is not None and bv is not None:
+                deltas.append(float(bv) - float(av))
+            elif av is not None:
+                legacy_only += 1
+            elif bv is not None:
+                v3_only += 1
+            else:
+                both_missing += 1
+        directional = "lower_is_better" if metric in ("cpu_ms", "wall_ms", "rss_bytes") else (
+            "higher_is_better" if metric == "beat_f1" else "none")
+        result = {
+            "cases": len(case_ids), "legacy_observed": len(left), "v3_observed": len(right),
+            "paired_observed": len(deltas), "legacy_only_observed": legacy_only,
+            "v3_only_observed": v3_only, "both_missing": both_missing,
+            "legacy_median": median(left) if left else None,
+            "v3_median": median(right) if right else None,
+            "median_v3_minus_legacy": median(deltas) if deltas else None,
+            "directional_interpretation": directional,
+        }
+        if directional == "higher_is_better":
+            result.update({"v3_higher": sum(x > 0 for x in deltas),
+                           "equal": sum(x == 0 for x in deltas),
+                           "legacy_higher": sum(x < 0 for x in deltas)})
+        elif directional == "lower_is_better":
+            result.update({"v3_lower": sum(x < 0 for x in deltas),
+                           "equal": sum(x == 0 for x in deltas),
+                           "legacy_lower": sum(x > 0 for x in deltas)})
+        return result
+
+    def numeric_groups(legacy, v3, metric):
+        all_ids = list(input_ids)
+        cohorts = sorted({row["cohort"] for row in input_ids.values()})
+        classes = sorted({row["class"] for row in refs.values()})
+        return {
+            "all": numeric_counts(legacy, v3, all_ids, metric),
+            "by_cohort": {cohort: numeric_counts(
+                legacy, v3, [cid for cid in all_ids if input_ids[cid]["cohort"] == cohort], metric)
+                for cohort in cohorts},
+            "by_case_class": {kind: numeric_counts(
+                legacy, v3, [cid for cid in all_ids if refs[cid]["class"] == kind], metric)
+                for kind in classes},
+        }
+
+    def segment_rows(legacy_errors, v3_errors, cid, expected_count):
+        a = [row for row in legacy_errors if row["case_id"] == cid]
+        b = [row for row in v3_errors if row["case_id"] == cid]
+        out = []
+        for index in range(expected_count):
+            left = a[index] if index < len(a) else None
+            right = b[index] if index < len(b) else None
+            out.append({"case_id": cid, "segment_index": index,
+                        "legacy": left, "v3": right,
+                        "start_error_delta_seconds": None if left is None or right is None else right["start_error_seconds"]-left["start_error_seconds"],
+                        "end_error_delta_seconds": None if left is None or right is None else right["end_error_seconds"]-left["end_error_seconds"],
+                        "bpm_error_delta": None if left is None or right is None else right["bpm_error"]-left["bpm_error"]})
+        return out
+
+    def segment_counts(rows):
+        counts = {metric: {"eligible": 0, "both_within": 0, "v3_only_within": 0,
+                           "legacy_only_within": 0, "neither_within": 0}
+                  for metric in ("boundary", "tempo", "joint")}
+        paired_error_deltas = {"start_error_seconds": [], "end_error_seconds": [], "bpm_error": []}
+        expected = len(rows)
+        legacy_observed = v3_observed = paired_observed = 0
+        for row in rows:
+            a, b = row["legacy"], row["v3"]
+            legacy_observed += int(a is not None)
+            v3_observed += int(b is not None)
+            paired_observed += int(a is not None and b is not None)
+            if a is not None and b is not None:
+                paired_error_deltas["start_error_seconds"].append(row["start_error_delta_seconds"])
+                paired_error_deltas["end_error_seconds"].append(row["end_error_delta_seconds"])
+                paired_error_deltas["bpm_error"].append(row["bpm_error_delta"])
+            for name, keys in (("boundary", ("within_boundary_tolerance",)),
+                               ("tempo", ("within_bpm_tolerance",)),
+                               ("joint", ("within_both_tolerances",))):
+                bucket = counts[name]
+                bucket["eligible"] += 1
+                left = bool(a and all(a[key] for key in keys))
+                right = bool(b and all(b[key] for key in keys))
+                if left and right: bucket["both_within"] += 1
+                elif right: bucket["v3_only_within"] += 1
+                elif left: bucket["legacy_only_within"] += 1
+                else: bucket["neither_within"] += 1
+        return {"expected_segments": expected, "legacy_observed": legacy_observed,
+                "v3_observed": v3_observed, "paired_observed": paired_observed,
+                "outcomes": counts,
+                "median_v3_minus_legacy_error": {key: median(values) if values else None
+                                                   for key, values in paired_error_deltas.items()}}
+
+    def segment_groups(rows):
+        cohorts = sorted({row["cohort"] for row in input_ids.values()})
+        classes = sorted({row["class"] for row in refs.values()})
+        def summarize(selected): return segment_counts([r for r in rows if r["case_id"] in selected])
+        return {"all": summarize(set(input_ids)),
+                "by_cohort": {cohort: summarize({cid for cid, row in input_ids.items() if row["cohort"] == cohort})
+                              for cohort in cohorts},
+                "by_case_class": {kind: summarize({cid for cid, row in refs.items() if row["class"] == kind})
+                                  for kind in classes}}
+
     for arch in ARCHITECTURES:
         legacy = by_axis[(arch, "legacy")]["rows"]
         v3 = by_axis[(arch, "v3")]["rows"]
@@ -478,6 +594,19 @@ def audit(inputs, references, receipts):
             metric: paired_groups(legacy, v3, metric)
             for metric in ("exact_bpm", "tempo_family", "coverage", "no_tempo_false_accept")
         }
+        paired_numeric[arch] = {
+            metric: numeric_groups(legacy, v3, metric)
+            for metric in ("beat_f1", "confidence", "tsi", "cpu_ms", "wall_ms", "rss_bytes")
+        }
+        expected_piecewise = {cid: len(ref["segments"]) for cid, ref in refs.items()
+                              if ref["class"] == "piecewise"}
+        segment_comparisons = []
+        legacy_errors = by_axis[(arch, "legacy")]["piecewise_segment_errors"]
+        v3_errors = by_axis[(arch, "v3")]["piecewise_segment_errors"]
+        for cid, expected_count in expected_piecewise.items():
+            segment_comparisons.extend(segment_rows(legacy_errors, v3_errors, cid, expected_count))
+        paired_segments[arch] = {"cases": segment_comparisons,
+                                 "summary": segment_groups(segment_comparisons)}
     parity = {}
     for variant in VARIANTS:
         x86 = by_axis[("x86", variant)]["rows"]
@@ -486,9 +615,10 @@ def audit(inputs, references, receipts):
                                                         ((x86[c]["bpm"] is None and x64[c]["bpm"] is None) or
                                                          (x86[c]["bpm"] is not None and x64[c]["bpm"] is not None and abs(x86[c]["bpm"]-x64[c]["bpm"]) <= EXACT_BPM_TOLERANCE))
                                                         for c in input_ids), "cases": len(input_ids)}
-    return {"report_schema": "smart_tempo_v3_scorecard_report_v2",
+    return {"report_schema": "smart_tempo_v3_scorecard_report_v3",
             "metrics_version": METRICS_VERSION, "scores": scores,
             "paired_same_pcm": paired, "paired_summary": paired_summary,
+            "paired_numeric": paired_numeric, "paired_segments": paired_segments,
             "architecture_parity": parity,
             "qualification_limit": "Synthetic scorecard only; not independent musical acceptance, production readiness, license clearance, or release approval."}
 
@@ -512,3 +642,4 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except ScorecardError as exc:
         raise SystemExit(f"SCORECARD_REJECTED: {exc}")
+

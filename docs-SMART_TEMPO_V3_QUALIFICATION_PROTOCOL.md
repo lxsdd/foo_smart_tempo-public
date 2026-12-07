@@ -7,24 +7,26 @@ It does not claim musical superiority or product acceptance.
 ## Candidate pin and separation
 
 - Engine source: CHAT PR #45, branch `chat/smart-tempo-v3-engine`, verified
-  source commit `1a38e14e51a6d0e8680de22dd1f24caaa1fd274d`, full Git tree
-  `9627840d22aededbb56f494734673f8d7f1a1493`; upstream
-  `tests/v3_shadow/` tree `ffcf579d146b03c064d928d0f1fd10338ce55695`.
-- Provenance check: the exact PR #45 head is 11 commits ahead of the prior
-  reviewed pin `6410ebd21ff2aa67043fa00606da058f5afe12d6`; GitHub's compare
-  reports that pin as the merge base and all 11 commits list `lxsdd` as author
-  and committer. They are unsigned (`verified=false`). Each of the 73
-  implementation/test file contents imported here was fetched from that exact
-  commit and its Git blob SHA matched the recursive Git tree. The import omits
-  CHAT review prose and replaces the old research README with this source-only
-  note; no archive hash, private media, private reference or external code was
-  imported. The imported directory tree is `073add31b5dd040210b6e8835facababc42970d4`, pinned by the workflow.
-- The complete current portable suite was independently run against those
-  exact source bytes: 36/36 suites and 6,334 assertions passed with GCC 14.2,
-  C++17, `-O2`, strict warnings-as-errors. The portable runner reports
-  `native=NOT_RUN`. This does not close the CHAT's full architecture review,
-  establish native host execution, prove musical superiority, or clear binary
-  redistribution. The source issue remains separate from binary clearance.
+  source commit `82704a934af71a005c0655726c6259caf1e61ada`, full Git tree
+  `1fe0ee576f2c91016ecbda2f15ab4ec480c2afe6`; upstream
+  `tests/v3_shadow/` tree `1e449006b7ee92211e639df043cf382e076ced17`.
+- Independent provenance check: this head is seven commits ahead of the prior
+  pin `1a38e14e51a6d0e8680de22dd1f24caaa1fd274d`; GitHub reports that pin as
+  the merge base. All seven commits list `lxsdd` as author and committer but
+  are unsigned (`verified=false`). Each of the 22 changed source/test blobs
+  was fetched from this exact commit and matched the recursive Git tree. Only
+  these `.hpp`, `.cpp` and portable-runner source/test changes were imported;
+  CHAT review prose and its workflow were excluded, and the earlier sanitized
+  source README remains. No archive, private media, references or external
+  code was imported. The resulting 75-file qualification subtree is
+  `aa514ff6820abae4b932bf5729bbe3c84b07e1d7` and is pinned by the workflow.
+- PR #45's exact-head portable matrix run `47831732201` passed **37/37** full
+  suites and **9,417 assertions** under both GCC and Clang with ASan/UBSan;
+  both receipts report `native=NOT_RUN`, and the run uploaded zero artifacts.
+  The inherited `source` job in that same workflow failed at the unchanged
+  Legacy Win32 diagnostic/no-write gate; x64/joined gates were skipped. This
+  portable pass does not establish native host execution, musical
+  superiority, or binary redistribution clearance. Issue #2 remains open.
   The imported `tests/v3_shadow/` path is not linked into the ordinary
   component; its host probe remains opt-in and requires an input-only header.
 - PR #46 imports only byte-identical, reviewed source/test blobs from this
@@ -107,8 +109,19 @@ Scorecard version: `smart_tempo_v3_frozen_metrics_2026_12_05_v1`.
   architectures to hide a failure. The post-run report also lists paired
   exact-tempo and tempo-family outcomes, acceptance/hold outcomes, and
   no-tempo false-accept discordances by predeclared cohort and case class.
-  These are counts on this finite public synthetic corpus, not confidence
-  intervals or population-level superiority claims.
+- Paired continuous diagnostics: for beat F1, confidence, TSI, CPU, wall time
+  and peak RSS, report observed/paired/missing counts, medians and signed
+  v3-minus-Legacy deltas by cohort and case class. Only beat F1 and resource
+  directions receive descriptive higher/lower counts; confidence and TSI
+  remain uninterpreted without a separately frozen calibration plan.
+- Paired tempo changes: align each predeclared segment by case and ordinal
+  index, report how many boundaries, BPM values and joint segment results are
+  within the existing tolerances for each engine and which side alone meets
+  each tolerance. Missing held segments remain uncovered, never imputed.
+
+All paired counts and deltas are finite-corpus diagnostics, not confidence
+intervals or population-level superiority claims. Resource direction is
+descriptive; synthetic timings are not performance acceptance.
 
 These are measurement definitions, not new production thresholds or a
 release acceptance bar. A complete report must show every case, every hold,
@@ -143,14 +156,14 @@ evidence.
 
 ## Current source pin and review boundary
 
-PR #46 now pins CHAT head `1a38e14e51a6d0e8680de22dd1f24caaa1fd274d`
-(full tree `9627840d22aededbb56f494734673f8d7f1a1493`) and imports only the
-73 source/test files with exact upstream blob identities. The CHAT prose files
-are excluded; the branch's sanitized source README and the exact imported
-directory tree `073add31b5dd040210b6e8835facababc42970d4` are covered by
-separate pins. The engine is a research
-candidate, not an accepted product engine. Source verification does not grant
-binary redistribution clearance; issue #2 remains open.
+PR #46 now pins CHAT commit `82704a934af71a005c0655726c6259caf1e61ada`
+(full tree `1fe0ee576f2c91016ecbda2f15ab4ec480c2afe6`) and imports only
+byte-verified source/test files. The CHAT prose files and portable workflow
+are excluded; the sanitized README is retained. The imported subtree
+`aa514ff6820abae4b932bf5729bbe3c84b07e1d7` is separately checked by the
+native workflow. This is a research candidate, not an accepted product
+engine. Source verification does not grant binary redistribution clearance;
+issue #2 remains open.
 
 The registered exact-branch push workflow exercises only the isolated v3
 capture probe on synthetic fixtures and audits receipts without labels. It
@@ -171,4 +184,5 @@ the matching `GITHUB_SHA`. The inherited `source` workflow is not the v3
 qualification workflow; its Legacy failure is not a v3 result. This
 qualification protocol does not modify the private registry or dispatch a
 workflow.
+
 

@@ -75,22 +75,20 @@ inline std::optional<MetricAssessment> assess_metric(const Fusion& f,const Featu
 // Check the diagnostic ledger against the original candidate identities and
 // replay the preference. Raw spectral scores cannot be independently replayed
 // here after the raw feature run has been discarded.
-inline void validate_metric_assessment(const std::optional<MetricAssessment>& value,const Fusion& f,unsigned rate){
+inline void validate_metric_assessment(const std::optional<MetricAssessment>& value,const Fusion& f,unsigned rate,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
  if(bool(value)!=metric_eligible(f,rate))throw std::invalid_argument("metric assessment gate mismatch");
  if(!value)return;
  const auto& a=*value;if(a.witnesses!=f.decision_witnesses||a.profiles.size()>4)throw std::invalid_argument("metric witness ledger");
  for(unsigned i=0;i<3;++i)if(!a.witnesses[i].analysis||!a.witnesses[i].serial||std::find(a.witnesses.begin(),a.witnesses.begin()+i,a.witnesses[i])!=a.witnesses.begin()+i)throw std::invalid_argument("invalid metric witnesses");
- for(std::size_t i=0;i<a.profiles.size();++i){const auto& p=a.profiles[i];auto w=std::find(a.witnesses.begin(),a.witnesses.end(),p.source);auto m=metric_member(f,p.source);
-  if(w==a.witnesses.end()||!m||!metric_cycle(unsigned(w-a.witnesses.begin()),p.cycle)||p.phase>=p.cycle||p.cycles<6||p.cycle_starts.size()!=p.cycles||!std::isfinite(p.r2)||p.r2>1||!std::isfinite(p.contrast)||p.contrast<0||std::any_of(a.profiles.begin(),a.profiles.begin()+i,[&](const Accent& q){return q.source==p.source&&q.cycle==p.cycle;}))throw std::invalid_argument("metric profile shape");
-  if(!std::isfinite(m->bpm)||m->bpm<30||m->bpm>360||m->matched.empty()||!std::is_sorted(m->matched.begin(),m->matched.end())||std::adjacent_find(m->matched.begin(),m->matched.end())!=m->matched.end())throw std::invalid_argument("metric candidate clock");
-  auto observed_cell=[&](Frame t){if(t<m->matched.front()||!std::binary_search(m->matched.begin(),m->matched.end(),t))throw std::invalid_argument("metric frame outside source");double pos=double(t-m->matched.front())/(60.*rate/m->bpm);if(pos>3600000.)throw std::invalid_argument("metric cell limit");auto cell=std::llround(pos);if(std::abs(pos-cell)>.20)throw std::invalid_argument("metric cell residual");return cell;};
-  std::vector<long long> cells;cells.reserve(m->matched.size());for(auto t:m->matched){auto cell=observed_cell(t);if(!cells.empty()&&cell<=cells.back())throw std::invalid_argument("metric grid order");cells.push_back(cell);}
-  if(p.observed_flat){if(p.phase||p.r2||p.contrast||!p.accents.empty()||p.cycles!=std::size_t((observed_cell(m->matched.back())+1)/p.cycle))throw std::invalid_argument("flat metric shape");}
-  else if(p.accents.size()!=p.cycles)throw std::invalid_argument("metric accent count");
-  long long previous=-1;
-  for(std::size_t j=0;j<p.cycles;++j){auto cell=observed_cell(p.cycle_starts[j]);if(cell%p.cycle||cell<=previous||(p.observed_flat&&cell!=static_cast<long long>(j)*p.cycle))throw std::invalid_argument("metric cycle start");for(unsigned k=0;k<p.cycle;++k)if(!std::binary_search(cells.begin(),cells.end(),cell+k))throw std::invalid_argument("metric incomplete source cycle");if(!p.observed_flat&&observed_cell(p.accents[j])!=cell+p.phase)throw std::invalid_argument("metric accent phase");previous=cell;}
+ unsigned previous_rank=0;
+ for(std::size_t i=0;i<a.profiles.size();++i){poll.tick();const auto& p=a.profiles[i];auto w=std::find(a.witnesses.begin(),a.witnesses.end(),p.source);auto m=metric_member(f,p.source);
+  if(w==a.witnesses.end()||!m||!metric_cycle(unsigned(w-a.witnesses.begin()),p.cycle))throw std::invalid_argument("metric profile identity");
+  const auto rank=unsigned(w-a.witnesses.begin())*8+p.cycle;if(i&&rank<=previous_rank)throw std::invalid_argument("metric profile order");previous_rank=rank;
+  validate_accent_witness(p,m->id,m->bpm,m->matched,rate,checkpoint);
  }
  Hierarchy h;h.accents=a.profiles;auto expected=metric_preference(f,h,rate);const auto& p=a.preference;
  if(!(p.source==expected.source)||p.bpm!=expected.bpm||p.reason!=expected.reason||p.witnesses!=expected.witnesses)throw std::invalid_argument("metric preference replay mismatch");
+ poll.check();
 }
 } // namespace

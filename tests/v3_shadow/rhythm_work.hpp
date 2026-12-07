@@ -9,7 +9,10 @@ class WorkPoll {
  const Checkpoint& callback_;
  std::size_t count_=0;
 public:
+ // Borrow only a callback whose lifetime spans this poll. In particular,
+ // a temporary std::function must not leave a dangling reference.
  explicit WorkPoll(const Checkpoint& callback):callback_(callback){}
+ WorkPoll(const Checkpoint&&)=delete;
  void check(){if(callback_)callback_();}
  void tick(){if(callback_&&++count_==256){count_=0;callback_();}}
 };

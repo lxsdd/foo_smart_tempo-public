@@ -38,7 +38,7 @@ def make_receipts(inputs, refs, *, architecture="x86", variant="v3", bpm_overrid
         item = {"case_id": cid, "input_pcm_sha256": row["pcm_sha256"],
                 "decoded_source": source, "held": held, "bpm": bpm,
                 "selected_source": None if held else dict(source),
-                "beat_times": (ref.get("beat_grids") or [[]])[0],
+                "beat_times": copy.deepcopy((ref.get("beat_grids") or [[]])[0]),
                 "confidence": 0.8 if not held else None, "tsi": 0.75 if not held else None,
                 "resources": {"cpu_ms": 10.0, "wall_ms": 12.0, "rss_bytes": 1024,
                               "decode_frames": inputs["frames"]}}
@@ -249,7 +249,7 @@ class QualificationFoundationTests(unittest.TestCase):
         wrong = next(x for x in v3_x86["cases"] if x["case_id"] == case_id)
         wrong["bpm"] = 80.0  # valid measured-looking receipt, outside frozen ±0.20 BPM
         report = score.audit(self.inputs, self.refs, matrix)
-        self.assertEqual(report["report_schema"], "smart_tempo_v3_scorecard_report_v2")
+        self.assertEqual(report["report_schema"], "smart_tempo_v3_scorecard_report_v3")
         paired = report["paired_summary"]["x86"]
         self.assertEqual(paired["exact_bpm"]["all"]["eligible"], 8)
         self.assertEqual(paired["exact_bpm"]["all"]["legacy_only_correct"], 1)
@@ -259,6 +259,43 @@ class QualificationFoundationTests(unittest.TestCase):
         self.assertEqual(paired["coverage"]["all"]["both_held"], 2)
         self.assertEqual(paired["no_tempo_false_accept"]["all"]["neither_false_accept"], 2)
 
+    def test_paired_beat_confidence_resources_and_segments_report_signed_deltas(self):
+        matrix = complete_matrix(self.inputs, self.refs)
+        v3_x86 = next(r for r in matrix["runs"]
+                      if r["architecture"] == "x86" and r["variant"] == "v3")
+        for row in v3_x86["cases"]:
+            if not row["held"]:
+                row["confidence"] = 0.6
+                row["tsi"] = 0.55
+            row["resources"].update({"cpu_ms": 20.0, "wall_ms": 24.0, "rss_bytes": 2048})
+        beat_case = next(row for row in v3_x86["cases"] if row["case_id"] == "v3f_0001")
+        beat_case["beat_times"][0] += 0.1  # 100 ms exceeds the frozen 70 ms tolerance.
+        piecewise = next(row for row in v3_x86["cases"] if row["case_id"] == "v3f_0008")
+        for segment in piecewise["segments"]:
+            segment["start_seconds"] += 0.3
+            segment["bpm"] += 0.21
+        report = score.audit(self.inputs, self.refs, matrix)
+        continuous = report["paired_numeric"]["x86"]
+        fixed_confidence = continuous["confidence"]["by_case_class"]["fixed"]
+        self.assertEqual(fixed_confidence["paired_observed"], 5)
+        self.assertAlmostEqual(fixed_confidence["median_v3_minus_legacy"], -0.2)
+        self.assertAlmostEqual(continuous["tsi"]["by_case_class"]["fixed"]["median_v3_minus_legacy"], -0.2)
+        cpu = continuous["cpu_ms"]["all"]
+        self.assertEqual(cpu["legacy_median"], 10.0)
+        self.assertEqual(cpu["v3_median"], 20.0)
+        self.assertEqual(cpu["median_v3_minus_legacy"], 10.0)
+        self.assertEqual(cpu["legacy_lower"], 12)
+        beat = continuous["beat_f1"]["by_case_class"]["fixed"]
+        self.assertEqual(beat["legacy_higher"], 1)
+        self.assertEqual(beat["paired_observed"], 5)
+        piecewise_summary = report["paired_segments"]["x86"]["summary"]["by_case_class"]["piecewise"]
+        self.assertEqual(piecewise_summary["expected_segments"], 2)
+        self.assertEqual(piecewise_summary["paired_observed"], 2)
+        self.assertEqual(piecewise_summary["outcomes"]["boundary"]["legacy_only_within"], 2)
+        self.assertEqual(piecewise_summary["outcomes"]["tempo"]["legacy_only_within"], 2)
+        self.assertEqual(piecewise_summary["outcomes"]["joint"]["legacy_only_within"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()
+

@@ -31,4 +31,21 @@ inline std::vector<Accent> accent_profiles(Identity id,double bpm,const std::vec
  unsigned phase=unsigned(hi-strength.begin());Accent a{id,k,phase,cycles.size(),1-sse/base,(*hi-*lo)/mean,{}};for(auto& c:cycles){poll.tick();a.accents.push_back(c[phase].first);a.cycle_starts.push_back(c.front().first);}out.push_back(std::move(a));}
  poll.check();return out;
 }
+// Shared structural validation of an observed accent witness. This verifies
+// source membership and complete listed cycles, not the discarded spectrum.
+// Flat profiles must account for every complete cycle in the measured grid.
+inline void validate_accent_witness(const Accent& p,Identity source,double bpm,const std::vector<Frame>& matched,unsigned rate,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
+ if(!rate||!(p.source==source)||!source.analysis||!source.serial||!std::isfinite(bpm)||bpm<30||bpm>360||matched.empty()||p.cycle<2||p.cycle>7||p.phase>=p.cycle||p.cycles<6||p.cycle_starts.size()!=p.cycles||!std::isfinite(p.r2)||p.r2>1||!std::isfinite(p.contrast)||p.contrast<0||p.contrast>double(p.cycle)+1e-10)throw std::invalid_argument("accent witness shape");
+ // One chronological source-cell scan. A source event never needs a
+ // binary search for membership in its own vector.
+ std::vector<long long> cells;cells.reserve(matched.size());
+ for(Frame t:matched){poll.tick();if(t<matched.front())throw std::invalid_argument("accent witness clock");const double pos=double(t-matched.front())/(60.*rate/bpm);if(pos>3600000.)throw std::invalid_argument("accent witness cell limit");const auto c=std::llround(pos);if(std::abs(pos-c)>.20||(!cells.empty()&&c<=cells.back()))throw std::invalid_argument("accent witness cell order");cells.push_back(c);}
+ auto observed=[&](Frame t){auto it=std::lower_bound(matched.begin(),matched.end(),t);if(it==matched.end()||*it!=t)throw std::invalid_argument("accent witness frame outside source");return cells[std::size_t(it-matched.begin())];};
+ if(p.observed_flat){if(p.phase||p.r2||p.contrast||!p.accents.empty()||p.cycles!=std::size_t((cells.back()+1)/p.cycle))throw std::invalid_argument("flat accent witness shape");}
+ else if(p.accents.size()!=p.cycles)throw std::invalid_argument("accent witness count");
+ long long previous=-1;
+ for(std::size_t j=0;j<p.cycles;++j){poll.tick();auto c=observed(p.cycle_starts[j]);if(c%p.cycle||c<=previous||(p.observed_flat&&c!=static_cast<long long>(j)*p.cycle))throw std::invalid_argument("accent witness cycle");for(unsigned k=0;k<p.cycle;++k)if(!std::binary_search(cells.begin(),cells.end(),c+k))throw std::invalid_argument("accent witness incomplete cycle");if(!p.observed_flat&&observed(p.accents[j])!=c+p.phase)throw std::invalid_argument("accent witness phase");previous=c;}
+ poll.check();
+}
 } // namespace

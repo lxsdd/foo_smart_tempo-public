@@ -103,14 +103,14 @@ inline bool valid_phase_clock(const SliceChoice& a,const SliceChoice& b,unsigned
 }
 // All phase callers share one chronological, one-to-one matcher. Inputs
 // originate in the validated candidate boards; no interpolated events.
-template<class Iterator> inline std::size_t match_frames(Iterator i,Iterator ie,Iterator j,Iterator je,Frame tolerance){
- std::size_t shared=0;
- while(i!=ie&&j!=je){auto x=*i,y=*j;if((x>y?x-y:y-x)<=tolerance){++shared;++i;++j;}else if(x<y)++i;else ++j;}
- return shared;
+template<class Iterator> inline std::size_t match_frames(Iterator i,Iterator ie,Iterator j,Iterator je,Frame tolerance,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();std::size_t shared=0;
+ while(i!=ie&&j!=je){poll.tick();auto x=*i,y=*j;if((x>y?x-y:y-x)<=tolerance){++shared;++i;++j;}else if(x<y)++i;else ++j;}
+ poll.check();return shared;
 }
 enum class PhaseEdge { gap, no_overlap, tempo_change, insufficient, coherent, conflict };
 struct PhaseOverlap {PhaseEdge kind;std::size_t a=0,b=0,shared=0;Frame tolerance=0;};
-inline PhaseOverlap phase_overlap(const SliceChoice& a,const SliceChoice& b,unsigned rate){
+inline PhaseOverlap phase_overlap(const SliceChoice& a,const SliceChoice& b,unsigned rate,const Checkpoint& checkpoint={}){
  if(!rate)throw std::invalid_argument("clock");
  if(!a.source||!b.source)return {PhaseEdge::gap};
  if(!valid_phase_clock(a,b,rate))throw std::invalid_argument("phase tempo");
@@ -120,12 +120,12 @@ inline PhaseOverlap phase_overlap(const SliceChoice& a,const SliceChoice& b,unsi
  auto i=std::lower_bound(a.matched.begin(),a.matched.end(),overlap.begin),ie=std::lower_bound(i,a.matched.end(),overlap.end);
  auto j=std::lower_bound(b.matched.begin(),b.matched.end(),overlap.begin),je=std::lower_bound(j,b.matched.end(),overlap.end);
  PhaseOverlap l{PhaseEdge::insufficient,std::size_t(ie-i),std::size_t(je-j),0,Frame(std::min(.025*rate,.10*60.*rate/std::max(a.bpm,b.bpm)))};
- l.shared=match_frames(i,ie,j,je,l.tolerance);
+ l.shared=match_frames(i,ie,j,je,l.tolerance,checkpoint);
  if(std::min(l.a,l.b)>=2)l.kind=l.shared>=.7*std::max(l.a,l.b)?PhaseEdge::coherent:PhaseEdge::conflict;
  return l;
 }
-inline bool coherent_overlap(const SliceChoice& a,const SliceChoice& b,unsigned rate){
- return a.source&&b.source&&a.owned.end==b.owned.begin&&valid_phase_clock(a,b,rate)&&phase_overlap(a,b,rate).kind==PhaseEdge::coherent;
+inline bool coherent_overlap(const SliceChoice& a,const SliceChoice& b,unsigned rate,const Checkpoint& checkpoint={}){
+ return a.source&&b.source&&a.owned.end==b.owned.begin&&valid_phase_clock(a,b,rate)&&phase_overlap(a,b,rate,checkpoint).kind==PhaseEdge::coherent;
 }
 // A tracking call may select one observation, but all supplied windows must
 // belong to this board. Never let a foreign or malformed unused window hide
@@ -168,12 +168,12 @@ inline Track track(const ResearchResult& global,const std::vector<LocalSlice>& l
  if(nodes.empty())return out;
  std::vector<std::size_t> chosen(nodes.size());chosen.back()=std::max_element(dp.back().begin(),dp.back().end())-dp.back().begin();for(std::size_t j=nodes.size()-1;j>0;--j)chosen[j-1]=back[j][chosen[j]];
  Frame covered_frames=0;std::vector<Frame> segment;auto flush=[&]{if(segment.size()>=2)out.segments.push_back({segment});segment.clear();};
- for(std::size_t j=0;j<nodes.size();++j){poll.check();auto& n=nodes[j][chosen[j]];SliceChoice c{windows[j]->support,owned[j],std::nullopt,0,n.evidence,{}};if(!n.pulse){flush();out.choices.push_back(c);continue;}c.source=n.pulse->id;c.bpm=n.pulse->bpm;c.matched=n.pulse->matched;covered_frames=checked_add(covered_frames,c.owned.end-c.owned.begin);if(j&&!coherent_overlap(out.choices.back(),c,rate))flush();
+ for(std::size_t j=0;j<nodes.size();++j){poll.check();auto& n=nodes[j][chosen[j]];SliceChoice c{windows[j]->support,owned[j],std::nullopt,0,n.evidence,{}};if(!n.pulse){flush();out.choices.push_back(c);continue;}c.source=n.pulse->id;c.bpm=n.pulse->bpm;c.matched=n.pulse->matched;covered_frames=checked_add(covered_frames,c.owned.end-c.owned.begin);if(j&&!coherent_overlap(out.choices.back(),c,rate,checkpoint))flush();
  for(auto b:n.pulse->matched)if(b>=c.owned.begin&&b<c.owned.end){if(!segment.empty()){if(b<=segment.back())throw std::invalid_argument("nonmonotonic selected beat");double interval=double(b-segment.back()), expected=60.*rate/c.bpm;if(interval<.65*expected||interval>1.35*expected)flush();}segment.push_back(b);}
  out.choices.push_back(c);
  for(auto& alt:nodes[j])if(alt.pulse&&!(alt.pulse->id==n.pulse->id)&&alt.evidence.score>=n.evidence.score-.08&&!near(alt.pulse->bpm,c.bpm,.08))out.alternative_sources.push_back(alt.pulse->id);
  }flush();out.coverage=double(covered_frames)/(obs.decoded.end-obs.decoded.begin);
- if(!out.segments.empty()){Hypothesis h{{obs.id.analysis,0},{obs.id},out.segments};out.stats=tempo_stats(h,coverage({obs.decoded},obs.decoded.end),rate);}
+ if(!out.segments.empty())out.stats=rhythm_r0::detail::tempo_stats_segments(out.segments,coverage({obs.decoded},obs.decoded.end),rate,checkpoint);
  if(!out.stats||out.coverage<.5)return out;
  if(!out.alternative_sources.empty()){out.status=Track::Status::ambiguous;return out;}
  if(out.coverage<.95||out.stats->covered_interval_fraction<.5){out.status=Track::Status::partial;return out;}

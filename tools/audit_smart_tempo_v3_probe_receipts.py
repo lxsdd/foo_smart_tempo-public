@@ -11,7 +11,7 @@ import json
 import math
 from pathlib import Path
 
-PINNED_ENGINE_SHA = "1a38e14e51a6d0e8680de22dd1f24caaa1fd274d"
+PINNED_ENGINE_SHA = "82704a934af71a005c0655726c6259caf1e61ada"
 ARCHITECTURES = {"x86", "x64"}
 
 
@@ -335,3 +335,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

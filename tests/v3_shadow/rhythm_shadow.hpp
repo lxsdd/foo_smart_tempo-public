@@ -26,8 +26,8 @@ inline std::vector<Warning> warnings(const Fusion& f,const std::vector<View>& vs
    const Pulse *a=nullptr,*b=nullptr;for(auto& p:v.global.pulses){if(p.id==q.a)a=&p;if(p.id==q.b)b=&p;}
    if(!a||!b)throw std::logic_error("relation identity");
    if(!repeated(*a,span,rate)||!repeated(*b,span,rate))continue;
-   if(aligned(*a,*base,rate))out.push_back({base->id,b->id,a->id,i,WarningKind::raw_noninteger_conflict});
-   else if(aligned(*b,*base,rate))out.push_back({base->id,a->id,b->id,i,WarningKind::raw_noninteger_conflict});
+   if(aligned(*a,*base,rate,checkpoint))out.push_back({base->id,b->id,a->id,i,WarningKind::raw_noninteger_conflict});
+   else if(aligned(*b,*base,rate,checkpoint))out.push_back({base->id,a->id,b->id,i,WarningKind::raw_noninteger_conflict});
   }
  }
  // Detect stronger event density on two different original spectral regions.
@@ -35,10 +35,10 @@ inline std::vector<Warning> warnings(const Fusion& f,const std::vector<View>& vs
  for(unsigned i=5;i<8;++i)for(unsigned j=i+1;j<8;++j){check();auto& a=vs[i];auto& b=vs[j];auto span=a.global.observations.at(0).decoded;
   for(auto& p:a.global.pulses){check();auto ep=measure(p,a.global.onsets[0],span,rate,checkpoint);const auto ratio=p.bpm/base->bpm;if(!std::isfinite(ratio)||ratio<1.5||ratio>=4.5)continue;auto n=std::lround(ratio);
    if(n<2||n>4||!near(p.bpm/base->bpm,double(n),.015)||ep.occupancy<.75||ep.phase_coherence<.8||ep.event_fraction<.20||!repeated(p,span,rate))continue;
-   auto tol=Frame(std::min(.025*rate,.10*60.*rate/p.bpm));if(matching(base->matched,p.matched,tol)<.85*base->matched.size())continue;
+   auto tol=Frame(std::min(.025*rate,.10*60.*rate/p.bpm));if(matching(base->matched,p.matched,tol,checkpoint)<.85*base->matched.size())continue;
    for(auto& q:b.global.pulses){check();auto eq=measure(q,b.global.onsets[0],span,rate,checkpoint);
     if(eq.occupancy<.75||eq.phase_coherence<.8||eq.event_fraction<.20||!repeated(q,span,rate)||!near(p.bpm,q.bpm,.008))continue;
-    const bool phase=aligned(p,q,rate)&&matching(base->matched,q.matched,tol)>=.85*base->matched.size();
+    const bool phase=aligned(p,q,rate,checkpoint)&&matching(base->matched,q.matched,tol,checkpoint)>=.85*base->matched.size();
     out.push_back({base->id,p.id,q.id,i,phase?WarningKind::raw_nested_faster_grid:WarningKind::raw_faster_tempo_phase_unproven});
    }
   }
@@ -55,13 +55,13 @@ struct ShadowResult {
 // pause and cancellation. Aborts/errors poison the session. No result from
 // partial/overlapping/foreign input. No synthetic padding or clamping.
 class ShadowSession {
- unsigned rate_,channels_;Frame expected_,next_=0;Extractor ex_;bool closed_=false;
+ unsigned rate_,channels_;Frame expected_,next_=0;Extractor ex_;bool closed_=false,pushing_=false;
  std::function<void()> checkpoint_;
  void check(){if(checkpoint_)checkpoint_();}
 public:
  ShadowSession(unsigned rate,unsigned channels,Frame expected,std::function<void()> checkpoint={},std::size_t feature_budget=360000):rate_(rate),channels_(channels),expected_(expected),ex_(rate,channels,feature_budget),checkpoint_(std::move(checkpoint)){if(!expected)throw std::invalid_argument("unknown track extent");}
  ShadowSession(const ShadowSession&)=delete;ShadowSession& operator=(const ShadowSession&)=delete;
- void push(Frame first,const float* pcm,std::size_t count){if(closed_)throw std::logic_error("closed shadow");try{if(first!=next_||!count||!pcm||count>expected_-next_||count>std::numeric_limits<std::size_t>::max()/channels_)throw std::invalid_argument("non-contiguous or out-of-track PCM");for(std::size_t offset=0;offset<count;){check();auto n=std::min<std::size_t>(4096,count-offset);ex_.push(next_,pcm+offset*channels_,n);next_+=n;offset+=n;}check();}catch(...){closed_=true;throw;}}
- ShadowResult finish(){if(closed_)throw std::logic_error("closed shadow");closed_=true;check();if(next_!=expected_)throw std::invalid_argument("incomplete decode");auto raw=ex_.finish();if(raw.runs.size()!=1||raw.read_frames!=expected_||raw.runs[0].decoded.begin!=0||raw.runs[0].decoded.end!=expected_)throw std::logic_error("decode extent mismatch");auto robust=suppress_background(raw,checkpoint_);ShadowResult r; r.rate=rate_;r.channels=channels_;r.expected=expected_;r.decoded=raw.read_frames;for(unsigned i=0;i<8;++i){check();r.views.push_back(analyze_view(i<4?robust.features:raw,i,checkpoint_));}check();r.decision=fuse(r.views,rate_,checkpoint_);validate_fusion(r.decision,r.views,rate_,checkpoint_);check();r.metric=assess_metric(r.decision,raw.runs[0],rate_,checkpoint_);validate_metric_assessment(r.metric,r.decision,rate_);check();r.slower=slower_metric(r.decision,r.views,raw.runs[0],rate_,checkpoint_);validate_slower_metric(r.slower,r.decision,r.views,rate_);check();r.sections=section_evidence(raw,checkpoint_);check();r.complete=true;return r;}
+ void push(Frame first,const float* pcm,std::size_t count){if(closed_||pushing_)throw std::logic_error("closed or busy shadow");pushing_=true;try{if(first!=next_||!count||!pcm||count>expected_-next_||count>std::numeric_limits<std::size_t>::max()/channels_)throw std::invalid_argument("non-contiguous or out-of-track PCM");for(std::size_t offset=0;offset<count;){check();auto n=std::min<std::size_t>(4096,count-offset);ex_.push(next_,pcm+offset*channels_,n,checkpoint_);next_+=n;offset+=n;}check();pushing_=false;}catch(...){pushing_=false;closed_=true;throw;}}
+ ShadowResult finish(){if(closed_||pushing_)throw std::logic_error("closed or busy shadow");closed_=true;check();if(next_!=expected_)throw std::invalid_argument("incomplete decode");auto raw=ex_.finish();if(raw.runs.size()!=1||raw.read_frames!=expected_||raw.runs[0].decoded.begin!=0||raw.runs[0].decoded.end!=expected_)throw std::logic_error("decode extent mismatch");auto robust=suppress_background(raw,checkpoint_);ShadowResult r; r.rate=rate_;r.channels=channels_;r.expected=expected_;r.decoded=raw.read_frames;for(unsigned i=0;i<8;++i){check();r.views.push_back(analyze_view(i<4?robust.features:raw,i,checkpoint_));}check();r.decision=fuse(r.views,rate_,checkpoint_);validate_fusion(r.decision,r.views,rate_,checkpoint_);check();r.metric=assess_metric(r.decision,raw.runs[0],rate_,checkpoint_);validate_metric_assessment(r.metric,r.decision,rate_);check();r.slower=slower_metric(r.decision,r.views,raw.runs[0],rate_,checkpoint_);validate_slower_metric(r.slower,r.decision,r.views,rate_);check();r.sections=section_evidence(raw,checkpoint_);check();r.complete=true;return r;}
 };
 } // namespace

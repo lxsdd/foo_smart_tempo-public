@@ -1,5 +1,6 @@
 #pragma once
 // Isolated research contract. No foobar2000 integration, file or tag writes.
+#include "rhythm_work.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -36,10 +37,12 @@ inline Coverage coverage(std::vector<Span> actual_reads, Frame track_frames) {
 }
 // A public Coverage aggregate is not itself proof of a read. Reject malformed
 // summaries at consumption boundaries; actual read provenance remains external.
-inline void validate_coverage(const Coverage& c) {
+inline void validate_coverage(const Coverage& c, const rhythm_r1::Checkpoint& checkpoint={}) {
+    rhythm_r1::WorkPoll poll(checkpoint);poll.check();
     Frame total=0, previous=0;
     bool first=true;
     for (auto s:c.spans) {
+        poll.tick();
         if (s.begin>=s.end || (!first && s.begin<=previous))
             throw std::invalid_argument("noncanonical coverage spans");
         total=checked_add(total,s.end-s.begin);
@@ -47,6 +50,7 @@ inline void validate_coverage(const Coverage& c) {
     }
     if (total!=c.unique_frames || c.read_frames<total || (!total && c.read_frames))
         throw std::invalid_argument("coverage counters mismatch");
+    poll.check();
 }
 inline bool covered(const Coverage& c, Frame first, Frame last) {
     return first <= last && std::any_of(c.spans.begin(), c.spans.end(), [=](Span s){return first >= s.begin && last < s.end;});
@@ -89,22 +93,27 @@ inline double quantile(std::vector<double> x, double q) {
     std::sort(x.begin(), x.end());
     return detail::quantile_sorted(x,q);
 }
-inline TempoStats tempo_stats(const Hypothesis& h, const Coverage& c, std::uint32_t rate) {
-    validate_coverage(c);
-    if (!rate || !c.unique_frames || h.segments.empty()) throw std::invalid_argument("no supported tempo");
+namespace detail {
+// Borrow the already-owned chronological segments; no duplicate beat board.
+inline TempoStats tempo_stats_segments(const std::vector<BeatSegment>& segments, const Coverage& c, std::uint32_t rate, const rhythm_r1::Checkpoint& checkpoint) {
+    rhythm_r1::WorkPoll poll(checkpoint);poll.check();
+    validate_coverage(c,checkpoint);
+    if (!rate || !c.unique_frames || segments.empty()) throw std::invalid_argument("no supported tempo");
     std::vector<double> intervals;
     Frame duration=0, previous=0;
     bool first=true;
     auto span=c.spans.begin();
-    for (const auto& seg : h.segments) {
+    for (const auto& seg : segments) {
+        poll.tick();
         const auto& b = seg.beats;
         if (b.size()<2 || (!first && b.front()<=previous) || b.front()>b.back())
             throw std::invalid_argument("unsupported or overlapping beat segment");
         // Both coverage and accepted segments are chronological. Never bridge a gap.
-        while (span!=c.spans.end() && span->end<=b.front()) ++span;
+        while (span!=c.spans.end() && span->end<=b.front()) {poll.tick();++span;}
         if (span==c.spans.end() || b.front()<span->begin || b.back()>=span->end)
             throw std::invalid_argument("unsupported or overlapping beat segment");
         for (std::size_t i=1;i<b.size();++i) {
+            poll.tick();
             if (b[i]<=b[i-1]) throw std::invalid_argument("unordered beat times");
             intervals.push_back(static_cast<double>(b[i]-b[i-1]));
         }
@@ -114,12 +123,18 @@ inline TempoStats tempo_stats(const Hypothesis& h, const Coverage& c, std::uint3
     // Strictly positive uint64_t frame differences convert to finite doubles.
     // Their median is positive; all ratios and deviations are finite as well.
     // Reuse the owned sample for dispersion after the median has been obtained.
-    std::sort(intervals.begin(),intervals.end());
+    auto less=[&](double a,double b){poll.tick();return a<b;};
+    poll.check();std::sort(intervals.begin(),intervals.end(),less);
     const double med=detail::quantile_sorted(intervals,0.5);
-    for (double& d: intervals) d=std::abs(d/med-1.0);
-    std::sort(intervals.begin(),intervals.end());
+    poll.check();for (double& d: intervals) {poll.tick();d=std::abs(d/med-1.0);}
+    poll.check();std::sort(intervals.begin(),intervals.end(),less);
+    poll.check();
     return {60.0*rate*static_cast<double>(intervals.size())/static_cast<double>(duration),
             60.0*rate/med, detail::quantile_sorted(intervals,0.9), static_cast<double>(duration)/static_cast<double>(c.unique_frames), duration, intervals.size()};
+}
+} // namespace detail
+inline TempoStats tempo_stats(const Hypothesis& h, const Coverage& c, std::uint32_t rate, const rhythm_r1::Checkpoint& checkpoint={}) {
+    return detail::tempo_stats_segments(h.segments,c,rate,checkpoint);
 }
 // Deliberately excludes a production threshold, confidence or TSI calibration.
 // A structurally valid proposed selection is NOT a write authorization.

@@ -38,7 +38,8 @@ inline std::vector<SlowerMetric> slower_metric(const Fusion& f,const std::vector
 }
 // Source-bound ledger validation. The raw spectrum was already discarded;
 // this cannot independently replay R2 or establish completeness of evidence.
-inline void validate_slower_metric(const std::vector<SlowerMetric>& board,const Fusion& f,const std::vector<View>& vs,unsigned rate){
+inline void validate_slower_metric(const std::vector<SlowerMetric>& board,const Fusion& f,const std::vector<View>& vs,unsigned rate,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
  if(board.empty())return;
  if(!f.source||f.status!=Track::Status::stable||!f.conflicts.empty()||!rate||vs.size()!=8||f.view>=8||vs[4].index!=4)throw std::invalid_argument("slower metric gate");
  const auto* base=selected(vs[f.view]);if(!base||!(base->id==*f.source)||base->bpm!=f.bpm||!std::isfinite(base->bpm)||base->bpm<30||base->bpm>360)throw std::invalid_argument("slower metric source");
@@ -46,18 +47,17 @@ inline void validate_slower_metric(const std::vector<SlowerMetric>& board,const 
  const auto tol=Frame(std::min(.025*rate,.10*60.*rate/base->bpm));
  if(!repeated(*base,span,rate))throw std::invalid_argument("slower metric incumbent support");
  std::size_t next=0;
- for(const auto& x:board){
+ for(const auto& x:board){poll.tick();
   auto it=std::find_if(v.global.pulses.begin()+next,v.global.pulses.end(),[&](const Pulse& p){return p.id==x.alternative;});
   if(it==v.global.pulses.end()||!(x.incumbent==base->id)||x.ratio<2||x.ratio>4||!near(base->bpm/it->bpm,double(x.ratio),.015))throw std::invalid_argument("slower metric identity/order");
   next=std::size_t(it-v.global.pulses.begin())+1;
-  const auto e=measure(*it,v.global.onsets.at(0),span,rate);if(e.occupancy<.75||e.phase_coherence<.8||e.event_fraction<.20||!repeated(*it,span,rate))throw std::invalid_argument("slower metric alternative support");
+  const auto e=measure(*it,v.global.onsets.at(0),span,rate,checkpoint);if(e.occupancy<.75||e.phase_coherence<.8||e.event_fraction<.20||!repeated(*it,span,rate))throw std::invalid_argument("slower metric alternative support");
   const auto& a=x.profile;
-  if(!(a.source==base->id)||a.cycle!=x.ratio||a.phase>=a.cycle||!std::isfinite(a.r2)||a.r2>1||!std::isfinite(a.contrast)||!strong_accent(a)||a.accents.size()!=a.cycles||a.cycle_starts.size()!=a.cycles)throw std::invalid_argument("slower metric profile");
-  auto cell=[&](Frame t){if(t<base->matched.front()||!std::binary_search(base->matched.begin(),base->matched.end(),t))throw std::invalid_argument("slower metric unobserved frame");double pos=double(t-base->matched.front())/(60.*rate/base->bpm);if(pos>3600000.)throw std::invalid_argument("slower metric cell bound");auto c=std::llround(pos);if(std::abs(pos-c)>.20)throw std::invalid_argument("slower metric cell phase");return c;};
-  std::vector<long long> cells;for(auto t:base->matched){auto c=cell(t);if(!cells.empty()&&c<=cells.back())throw std::invalid_argument("slower metric cell order");cells.push_back(c);}
-  long long previous=-1;for(std::size_t j=0;j<a.cycles;++j){auto c=cell(a.cycle_starts[j]);if(c<=previous||c%a.cycle||cell(a.accents[j])!=c+a.phase)throw std::invalid_argument("slower metric accent phase");for(unsigned k=0;k<a.cycle;++k)if(!std::binary_search(cells.begin(),cells.end(),c+k))throw std::invalid_argument("slower metric incomplete cycle");previous=c;}
-  const auto grid=matching(it->matched,base->matched,tol),accent=matching(it->matched,a.accents,tol);
+  if(a.cycle!=x.ratio||!strong_accent(a))throw std::invalid_argument("slower metric profile");
+  validate_accent_witness(a,base->id,base->bpm,base->matched,rate,checkpoint);
+  const auto grid=matching(it->matched,base->matched,tol,checkpoint),accent=matching(it->matched,a.accents,tol,checkpoint);
   if(grid!=x.shared_grid||accent!=x.shared_accents||grid<.85*it->matched.size()||accent<.85*std::max(it->matched.size(),a.accents.size())||x.shorter_pattern!=shorter_witness(x,board,tol))throw std::invalid_argument("slower metric match evidence");
  }
+ poll.check();
 }
 } // namespace

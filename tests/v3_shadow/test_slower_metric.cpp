@@ -27,6 +27,7 @@ int main(){try{
  reject([](auto& z){z.slower[0].shared_accents--;},"wrong accent support");
  reject([](auto& z){z.slower[1].shorter_pattern=false;},"false independent multiple");
  reject([](auto& z){z.slower[0].profile.r2=std::numeric_limits<double>::quiet_NaN();},"nonfinite score");
+ reject([](auto& z){z.slower[0].profile.contrast=double(z.slower[0].ratio)+1.;},"impossible normalized accent contrast");
  reject([](auto& z){z.slower[0].profile.observed_flat=true;},"flat positive witness");
  reject([](auto& z){z.slower[0].profile.cycle_starts[0]++;},"fabricated cycle start");
  reject([](auto& z){z.slower[0].profile.phase^=1;},"wrong accent phase");

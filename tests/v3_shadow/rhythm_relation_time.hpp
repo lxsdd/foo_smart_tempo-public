@@ -12,7 +12,8 @@ struct RelationWindow {
 inline std::vector<RelationWindow> relation_windows(const Pulse& a,const Pulse& b,Span span,unsigned rate,const Checkpoint& checkpoint={}){
  WorkPoll poll(checkpoint);poll.check();
  if(!rate||span.begin>=span.end||!std::isfinite(a.bpm)||!std::isfinite(b.bpm)||a.bpm<=0||b.bpm<=0)throw std::invalid_argument("relation window clock");
- auto valid=[&](const std::vector<Frame>& x){return std::is_sorted(x.begin(),x.end())&&std::adjacent_find(x.begin(),x.end())==x.end()&&(x.empty()||(x.front()>=span.begin&&x.back()<span.end));};
+ // One strict chronological scan also checks extent and polls cancellation.
+ auto valid=[&](const std::vector<Frame>& x){Frame previous=0;bool first=true;for(Frame v:x){poll.tick();if(v<span.begin||v>=span.end||(!first&&v<=previous))return false;previous=v;first=false;}return true;};
  if(!valid(a.matched)||!valid(b.matched))throw std::invalid_argument("relation window frames");
  const Frame width=Frame(rate)*6,tail=Frame(rate)*3;
  std::vector<RelationWindow> out;
@@ -31,6 +32,6 @@ inline std::vector<RelationWindow> relation_windows(const Pulse& a,const Pulse& 
   out.push_back({{start,end},na,nb,shared,supported(na,a.bpm),supported(nb,b.bpm)});
   ai=ae;bi=be;start=end;
  }
- return out;
+ poll.check();return out;
 }
 } // namespace
