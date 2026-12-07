@@ -103,6 +103,14 @@ class QualificationFoundationTests(unittest.TestCase):
         self.assertAlmostEqual(poly["beat_grids"][0][1] - poly["beat_grids"][0][0], 0.5)
         self.assertAlmostEqual(poly["beat_grids"][1][1] - poly["beat_grids"][1][0], 0.75)
 
+    def test_beat_f1_uses_maximum_ordered_one_to_one_matching(self):
+        # A nearest-unused greedy choice pairs 0.06 with 0.10 first, leaving
+        # 0.11 unable to match 0.00. The maximum ordered matching is 0.06->0.00
+        # and 0.11->0.10, both inside the frozen 70 ms tolerance.
+        self.assertEqual(score._beat_f1([0.06, 0.11], [[0.0, 0.10]]), 1.0)
+        # One observed beat still cannot satisfy two reference beats.
+        self.assertAlmostEqual(score._beat_f1([0.02], [[0.0, 0.05]]), 2 / 3)
+
     def test_scorecard_requires_complete_four_run_matrix_and_reports_safety_metrics(self):
         matrix = complete_matrix(self.inputs, self.refs)
         report = score.audit(self.inputs, self.refs, matrix)

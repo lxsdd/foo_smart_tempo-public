@@ -87,7 +87,9 @@ Scorecard version: `smart_tempo_v3_frozen_metrics_2026_12_05_v1`.
   no-tempo cases; report ambiguous-class choices independently. The report
   separates wrong automatic selections from held exact-tempo cases and keeps
   each case-class numerator/denominator visible.
-- Beat evidence: one-to-one beat event F1 with a **70 ms** event tolerance.
+- Beat evidence: maximum order-preserving one-to-one beat event F1 with a
+  **70 ms** event tolerance. Ordered events are paired at most once; a local
+  nearest-neighbor tie cannot consume a target needed by a later event.
   For a declared multi-grid ambiguity, report the best declared grid; for
   piecewise tempo, score the combined, predeclared beat sequence.
 - Tempo change: compare each observed piecewise segment with its frozen

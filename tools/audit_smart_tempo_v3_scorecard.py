@@ -140,18 +140,29 @@ def _beat_f1(predicted, grids):
         return None
     best = None
     for expected in grids:
-        unmatched = set(range(len(expected)))
+        # Both inputs are ordered. Pair the earliest compatible beat so a
+        # locally-nearest choice cannot consume a target needed by a later
+        # prediction and undercount a valid one-to-one alignment.
+        pred_ix = 0
+        expected_ix = 0
         tp = 0
-        for p in predicted:
+        while pred_ix < len(predicted) and expected_ix < len(expected):
+            p = _finite(predicted[pred_ix], "predicted beat")
+            if p < 0 or p > 24.0:
+                raise ScorecardError("predicted beat outside fixture duration")
+            target = expected[expected_ix]
+            if p < target - BEAT_TOLERANCE_SECONDS:
+                pred_ix += 1
+            elif target < p - BEAT_TOLERANCE_SECONDS:
+                expected_ix += 1
+            else:
+                tp += 1
+                pred_ix += 1
+                expected_ix += 1
+        for p in predicted[pred_ix:]:
             p = _finite(p, "predicted beat")
             if p < 0 or p > 24.0:
                 raise ScorecardError("predicted beat outside fixture duration")
-            choices = [(abs(p - expected[i]), i) for i in unmatched]
-            if choices:
-                delta, ix = min(choices)
-                if delta <= BEAT_TOLERANCE_SECONDS:
-                    unmatched.remove(ix)
-                    tp += 1
         fp = len(predicted) - tp
         fn = len(expected) - tp
         precision = tp / (tp + fp) if tp + fp else 0.0
