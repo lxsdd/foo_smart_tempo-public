@@ -239,6 +239,26 @@ class QualificationFoundationTests(unittest.TestCase):
             self.assertEqual(run["case_classes"]["fixed"]["false_accepts"], 1)
             self.assertEqual(run["case_classes"]["no_tempo"]["false_accepts"], 1)
 
+    def test_paired_outcomes_are_stratified_by_cohort_and_case_class(self):
+        matrix = complete_matrix(self.inputs, self.refs)
+        case_id = "v3f_0001"
+        cohort = next(x["cohort"] for x in self.inputs["fixtures"]
+                      if x["case_id"] == case_id)
+        v3_x86 = next(r for r in matrix["runs"]
+                      if r["architecture"] == "x86" and r["variant"] == "v3")
+        wrong = next(x for x in v3_x86["cases"] if x["case_id"] == case_id)
+        wrong["bpm"] = 80.0  # valid measured-looking receipt, outside frozen ±0.20 BPM
+        report = score.audit(self.inputs, self.refs, matrix)
+        self.assertEqual(report["report_schema"], "smart_tempo_v3_scorecard_report_v2")
+        paired = report["paired_summary"]["x86"]
+        self.assertEqual(paired["exact_bpm"]["all"]["eligible"], 8)
+        self.assertEqual(paired["exact_bpm"]["all"]["legacy_only_correct"], 1)
+        self.assertEqual(paired["exact_bpm"]["by_case_class"]["fixed"]["legacy_only_correct"], 1)
+        self.assertEqual(paired["exact_bpm"]["by_cohort"][cohort]["legacy_only_correct"], 1)
+        self.assertEqual(paired["coverage"]["all"]["both_accepted"], 10)
+        self.assertEqual(paired["coverage"]["all"]["both_held"], 2)
+        self.assertEqual(paired["no_tempo_false_accept"]["all"]["neither_false_accept"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

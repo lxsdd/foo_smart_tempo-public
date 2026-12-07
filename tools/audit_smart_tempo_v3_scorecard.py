@@ -380,6 +380,88 @@ def audit(inputs, references, receipts):
     scores = [_score_run(r, input_ids, refs) for r in runs]
     by_axis = {(s["architecture"], s["variant"]): s for s in scores}
     paired = {}
+    paired_summary = {}
+    exact_classes = {"fixed", "fixed_meter_5", "polyrhythm_3_2", "structural"}
+    family_classes = exact_classes | {"ambiguous_octave"}
+
+    def paired_counts(legacy, v3, case_ids, metric):
+        counts = {"eligible": 0, "both_correct": 0, "v3_only_correct": 0,
+                  "legacy_only_correct": 0, "neither_correct": 0,
+                  "both_accepted": 0, "v3_only_accepted": 0,
+                  "legacy_only_accepted": 0, "both_held": 0,
+                  "both_false_accepts": 0, "v3_only_false_accept": 0,
+                  "legacy_only_false_accept": 0, "neither_false_accept": 0}
+        for cid in case_ids:
+            ref = refs[cid]
+            kind = ref["class"]
+            a, b = legacy[cid], v3[cid]
+            if metric == "coverage":
+                a_ok, b_ok = not a["held"], not b["held"]
+            elif metric == "no_tempo_false_accept":
+                if kind != "no_tempo":
+                    continue
+                a_ok, b_ok = not a["held"], not b["held"]
+            elif metric == "exact_bpm":
+                if kind not in exact_classes:
+                    continue
+                a_ok = not a["held"] and abs(a["bpm"] - ref["bpm"]) <= EXACT_BPM_TOLERANCE
+                b_ok = not b["held"] and abs(b["bpm"] - ref["bpm"]) <= EXACT_BPM_TOLERANCE
+            elif metric == "tempo_family":
+                if kind not in family_classes:
+                    continue
+                allowed = ref["acceptable_bpm"] if kind == "ambiguous_octave" else [ref["bpm"]]
+                if kind == "polyrhythm_3_2":
+                    allowed = [*allowed, ref["secondary_bpm"]]
+                a_ok = not a["held"] and any(abs(a["bpm"] - value) <= EXACT_BPM_TOLERANCE
+                                              for value in allowed)
+                b_ok = not b["held"] and any(abs(b["bpm"] - value) <= EXACT_BPM_TOLERANCE
+                                              for value in allowed)
+            else:
+                raise ScorecardError("unknown paired metric")
+            counts["eligible"] += 1
+            if metric in ("exact_bpm", "tempo_family"):
+                if a_ok and b_ok:
+                    counts["both_correct"] += 1
+                elif b_ok:
+                    counts["v3_only_correct"] += 1
+                elif a_ok:
+                    counts["legacy_only_correct"] += 1
+                else:
+                    counts["neither_correct"] += 1
+            elif metric == "coverage":
+                if a_ok and b_ok:
+                    counts["both_accepted"] += 1
+                elif b_ok:
+                    counts["v3_only_accepted"] += 1
+                elif a_ok:
+                    counts["legacy_only_accepted"] += 1
+                else:
+                    counts["both_held"] += 1
+            else:
+                if a_ok and b_ok:
+                    counts["both_false_accepts"] += 1
+                elif b_ok:
+                    counts["v3_only_false_accept"] += 1
+                elif a_ok:
+                    counts["legacy_only_false_accept"] += 1
+                else:
+                    counts["neither_false_accept"] += 1
+        return counts
+
+    def paired_groups(legacy, v3, metric):
+        all_ids = list(input_ids)
+        cohorts = sorted({row["cohort"] for row in input_ids.values()})
+        classes = sorted({row["class"] for row in refs.values()})
+        return {
+            "all": paired_counts(legacy, v3, all_ids, metric),
+            "by_cohort": {cohort: paired_counts(
+                legacy, v3, [cid for cid in all_ids if input_ids[cid]["cohort"] == cohort], metric)
+                for cohort in cohorts},
+            "by_case_class": {kind: paired_counts(
+                legacy, v3, [cid for cid in all_ids if refs[cid]["class"] == kind], metric)
+                for kind in classes},
+        }
+
     for arch in ARCHITECTURES:
         legacy = by_axis[(arch, "legacy")]["rows"]
         v3 = by_axis[(arch, "v3")]["rows"]
@@ -392,6 +474,10 @@ def audit(inputs, references, receipts):
                           "legacy_bpm": a["bpm"], "v3_bpm": b["bpm"],
                           "beat_f1_delta": None if a["beat_f1"] is None or b["beat_f1"] is None else b["beat_f1"]-a["beat_f1"]})
         paired[arch] = pairs
+        paired_summary[arch] = {
+            metric: paired_groups(legacy, v3, metric)
+            for metric in ("exact_bpm", "tempo_family", "coverage", "no_tempo_false_accept")
+        }
     parity = {}
     for variant in VARIANTS:
         x86 = by_axis[("x86", variant)]["rows"]
@@ -400,8 +486,10 @@ def audit(inputs, references, receipts):
                                                         ((x86[c]["bpm"] is None and x64[c]["bpm"] is None) or
                                                          (x86[c]["bpm"] is not None and x64[c]["bpm"] is not None and abs(x86[c]["bpm"]-x64[c]["bpm"]) <= EXACT_BPM_TOLERANCE))
                                                         for c in input_ids), "cases": len(input_ids)}
-    return {"metrics_version": METRICS_VERSION, "scores": scores,
-            "paired_same_pcm": paired, "architecture_parity": parity,
+    return {"report_schema": "smart_tempo_v3_scorecard_report_v2",
+            "metrics_version": METRICS_VERSION, "scores": scores,
+            "paired_same_pcm": paired, "paired_summary": paired_summary,
+            "architecture_parity": parity,
             "qualification_limit": "Synthetic scorecard only; not independent musical acceptance, production readiness, license clearance, or release approval."}
 
 
