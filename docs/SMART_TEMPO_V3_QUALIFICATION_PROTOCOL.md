@@ -79,16 +79,23 @@ Scorecard version: `smart_tempo_v3_frozen_metrics_2026_12_05_v1`.
 - Coverage: fraction of all fixtures with a selected BPM. A hold is an
   explicit result, not a miss hidden from the denominator.
 - Safety: count wrong automatic selections and false accepts on both
-  no-tempo cases; report ambiguous-class choices independently.
+  no-tempo cases; report ambiguous-class choices independently. The report
+  separates wrong automatic selections from held exact-tempo cases and keeps
+  each case-class numerator/denominator visible.
 - Beat evidence: one-to-one beat event F1 with a **70 ms** event tolerance.
   For a declared multi-grid ambiguity, report the best declared grid; for
   piecewise tempo, score the combined, predeclared beat sequence.
 - Tempo change: compare each observed piecewise segment with its frozen
   interval; report segment boundary errors against **250 ms** and absolute
-  BPM errors. Do not treat a whole-track scalar as success on this case.
+  BPM errors. Report observed/expected segment counts and the existing
+  boundary, BPM (±0.20), and joint-within-tolerance counts. A legitimate
+  piecewise hold has zero observed segment coverage; it is not a malformed
+  receipt or a successful segment decision. Do not treat a whole-track scalar
+  as success on this case.
 - Confidence and TSI: preserve actual values and compare their outcomes by
-  case class. No calibration threshold is invented here; no confidence or
-  TSI superiority is inferred without a separate frozen calibration plan.
+  case class, including the number of receipts carrying each measurement.
+  No calibration threshold is invented here; no confidence or TSI superiority
+  is inferred without a separate frozen calibration plan.
 - Resources: report actual CPU ms, wall ms, peak RSS bytes and decoded frame
   count per run, then medians by architecture/variant. A synthetic timing
   alone is not a performance acceptance claim.

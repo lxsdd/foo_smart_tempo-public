@@ -192,6 +192,53 @@ class QualificationFoundationTests(unittest.TestCase):
         with self.assertRaisesRegex(score.ScorecardError, "invalid observed segment"):
             score.audit(self.inputs, self.refs, matrix)
 
+    def test_piecewise_metrics_report_frozen_boundary_and_tempo_tolerances(self):
+        matrix = complete_matrix(self.inputs, self.refs)
+        report = score.audit(self.inputs, self.refs, matrix)
+        run = next(x for x in report["scores"]
+                   if x["architecture"] == "x86" and x["variant"] == "v3")
+        segments = run["piecewise_segment_metrics"]
+        self.assertEqual(segments["expected_segments"], 2)
+        self.assertEqual(segments["observed_segments"], 2)
+        self.assertEqual(segments["within_both_tolerances"], 2)
+        self.assertEqual(segments["boundary_tolerance_seconds"],
+                         score.SEGMENT_BOUNDARY_TOLERANCE_SECONDS)
+        self.assertEqual(segments["bpm_tolerance"], score.EXACT_BPM_TOLERANCE)
+        self.assertEqual(run["case_classes"]["piecewise"]["fixtures"], 1)
+        self.assertEqual(run["case_classes"]["piecewise"]["confidence_values"], [0.8])
+        self.assertEqual(run["case_classes"]["piecewise"]["tsi_values"], [0.75])
+
+    def test_piecewise_hold_is_counted_as_no_segment_coverage_not_bad_receipt(self):
+        matrix = complete_matrix(self.inputs, self.refs)
+        for run in matrix["runs"]:
+            row = next(x for x in run["cases"] if x["case_id"] == "v3f_0008")
+            row.update({"held": True, "bpm": None, "selected_source": None})
+            row.pop("segments")
+        report = score.audit(self.inputs, self.refs, matrix)
+        for run in report["scores"]:
+            segments = run["piecewise_segment_metrics"]
+            self.assertEqual(segments["expected_segments"], 2)
+            self.assertEqual(segments["observed_segments"], 0)
+            self.assertEqual(segments["within_both_tolerances"], 0)
+            self.assertEqual(run["case_classes"]["piecewise"]["held"], 1)
+            self.assertEqual(run["case_classes"]["piecewise"]["accepted"], 0)
+            self.assertEqual(run["case_classes"]["piecewise"]["confidence_values"], [0.8])
+
+    def test_false_exact_tempo_and_negative_control_accepts_are_counted(self):
+        matrix = complete_matrix(self.inputs, self.refs)
+        for run in matrix["runs"]:
+            fixed = next(x for x in run["cases"] if x["case_id"] == "v3f_0001")
+            fixed["bpm"] = 90.0
+            negative = next(x for x in run["cases"] if x["case_id"] == "v3f_0011")
+            negative.update({"held": False, "bpm": 120.0,
+                             "selected_source": dict(negative["decoded_source"])})
+        report = score.audit(self.inputs, self.refs, matrix)
+        for run in report["scores"]:
+            self.assertEqual(run["exact_bpm"]["wrong_automatic_selections"], 1)
+            self.assertEqual(run["no_tempo_false_accepts"], 1)
+            self.assertEqual(run["case_classes"]["fixed"]["false_accepts"], 1)
+            self.assertEqual(run["case_classes"]["no_tempo"]["false_accepts"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

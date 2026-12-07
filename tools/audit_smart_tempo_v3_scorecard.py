@@ -234,23 +234,47 @@ def _score_run(run, inputs, references):
     beat_scores, segment_errors = [], []
     resources = {k: [] for k in ("cpu_ms", "wall_ms", "rss_bytes", "decode_frames")}
     row_scores = {}
+    by_class = {}
+    expected_segments = observed_segments = 0
+    segment_boundary_ok = segment_tempo_ok = segment_joint_ok = 0
     for cid, inp in inputs.items():
         row = by_id[cid]
         bpm, held, beats, decoded, cost = _validate_receipt_case(row, cid, inp)
         ref = references[cid]
         classification = ref["class"]
+        class_score = by_class.setdefault(classification, {
+            "fixtures": 0, "accepted": 0, "held": 0,
+            "exact_bpm_eligible": 0, "exact_bpm_correct": 0,
+            "tempo_family_eligible": 0, "tempo_family_correct": 0,
+            "false_accepts": 0, "confidence_observed": 0, "tsi_observed": 0,
+            "confidence_values": [], "tsi_values": [],
+        })
+        class_score["fixtures"] += 1
+        class_score["accepted"] += int(not held)
+        class_score["held"] += int(held)
+        class_score["confidence_observed"] += int(row.get("confidence") is not None)
+        class_score["tsi_observed"] += int(row.get("tsi") is not None)
+        if row.get("confidence") is not None:
+            class_score["confidence_values"].append(row["confidence"])
+        if row.get("tsi") is not None:
+            class_score["tsi_values"].append(row["tsi"])
         if classification != "piecewise" and "segments" in row:
             raise ScorecardError(f"{cid}: unexpected segment report for non-piecewise fixture")
         if classification in ("fixed", "fixed_meter_5", "polyrhythm_3_2", "structural"):
             eligible += 1
+            class_score["exact_bpm_eligible"] += 1
             ok = not held and abs(bpm - ref["bpm"]) <= EXACT_BPM_TOLERANCE
             correct += int(ok)
+            class_score["exact_bpm_correct"] += int(ok)
+            class_score["false_accepts"] += int(not held and not ok)
         if classification in ("fixed", "fixed_meter_5", "polyrhythm_3_2", "structural"):
             allowed = [ref["bpm"]]
             if classification == "polyrhythm_3_2":
                 allowed.append(ref["secondary_bpm"])
             tempo_family_n += 1
             tempo_family_ok += int(not held and any(abs(bpm - x) <= EXACT_BPM_TOLERANCE for x in allowed))
+            class_score["tempo_family_eligible"] += 1
+            class_score["tempo_family_correct"] += int(not held and any(abs(bpm - x) <= EXACT_BPM_TOLERANCE for x in allowed))
             octave_errors += int(not held and any(min(abs(bpm / x - 2.0), abs(bpm / x - 0.5)) < 0.02
                                                   for x in [ref["bpm"]]))
         elif classification == "ambiguous_octave":
@@ -259,8 +283,11 @@ def _score_run(run, inputs, references):
             ambig_ok += int(in_family)
             tempo_family_n += 1
             tempo_family_ok += int(in_family)
+            class_score["tempo_family_eligible"] += 1
+            class_score["tempo_family_correct"] += int(in_family)
         elif classification == "no_tempo":
             false_accepts += int(not held)
+            class_score["false_accepts"] += int(not held)
         if not held:
             accepted += 1
         f1 = _beat_f1(beats, ref.get("beat_grids", []))
@@ -269,8 +296,13 @@ def _score_run(run, inputs, references):
         if classification == "piecewise":
             found = row.get("segments")
             expected = ref["segments"]
-            if not isinstance(found, list) or len(found) != len(expected):
-                raise ScorecardError(f"{cid}: piecewise run lacks matching segment count")
+            expected_segments += len(expected)
+            if held:
+                if found is not None:
+                    raise ScorecardError(f"{cid}: held piecewise result must not contain segments")
+                found = []
+            elif not isinstance(found, list) or len(found) != len(expected):
+                raise ScorecardError(f"{cid}: accepted piecewise run lacks matching segment count")
             previous_end = 0.0
             for got, want in zip(found, expected):
                 if not isinstance(got, dict) or set(got) != {"start_seconds", "end_seconds", "bpm"}:
@@ -280,8 +312,19 @@ def _score_run(run, inputs, references):
                 tempo = _finite(got.get("bpm"), "segment bpm")
                 if start < previous_end or end <= start or end > 24 or not 20 <= tempo <= 300:
                     raise ScorecardError(f"{cid}: invalid observed segment bounds or tempo")
-                segment_errors.append({"case_id": cid, "start_error_seconds": abs(start-want[0]),
-                                       "end_error_seconds": abs(end-want[1]), "bpm_error": abs(tempo-want[2])})
+                start_error, end_error = abs(start-want[0]), abs(end-want[1])
+                bpm_error = abs(tempo-want[2])
+                boundary_ok = start_error <= SEGMENT_BOUNDARY_TOLERANCE_SECONDS and end_error <= SEGMENT_BOUNDARY_TOLERANCE_SECONDS
+                tempo_ok = bpm_error <= EXACT_BPM_TOLERANCE
+                observed_segments += 1
+                segment_boundary_ok += int(boundary_ok)
+                segment_tempo_ok += int(tempo_ok)
+                segment_joint_ok += int(boundary_ok and tempo_ok)
+                segment_errors.append({"case_id": cid, "start_error_seconds": start_error,
+                                       "end_error_seconds": end_error, "bpm_error": bpm_error,
+                                       "within_boundary_tolerance": boundary_ok,
+                                       "within_bpm_tolerance": tempo_ok,
+                                       "within_both_tolerances": boundary_ok and tempo_ok})
                 previous_end = end
         for key in resources:
             resources[key].append(cost[key])
@@ -290,14 +333,30 @@ def _score_run(run, inputs, references):
     return {"architecture": run["architecture"], "variant": run["variant"],
             "exact_bpm": {"eligible": eligible, "correct": correct,
                           "accuracy": correct / eligible if eligible else None,
-                          "coverage": accepted / len(inputs)},
+                          "coverage": accepted / len(inputs),
+                          "wrong_automatic_selections": sum(
+                              value["false_accepts"] for key, value in by_class.items()
+                              if key != "no_tempo"),
+                          "held_eligible": eligible - correct - sum(
+                              value["false_accepts"] for key, value in by_class.items()
+                              if key != "no_tempo")},
             "tempo_family": {"eligible": tempo_family_n, "in_family": tempo_family_ok,
                              "accuracy": tempo_family_ok / tempo_family_n if tempo_family_n else None,
                              "octave_error_count": octave_errors},
             "ambiguous_allowed_family": {"eligible": ambig_n, "accepted_in_family": ambig_ok},
             "no_tempo_false_accepts": false_accepts,
+            "case_classes": by_class,
             "beat_f1_mean": sum(beat_scores) / len(beat_scores) if beat_scores else None,
             "piecewise_segment_errors": segment_errors,
+            "piecewise_segment_metrics": {
+                "expected_segments": expected_segments,
+                "observed_segments": observed_segments,
+                "within_boundary_tolerance": segment_boundary_ok,
+                "within_bpm_tolerance": segment_tempo_ok,
+                "within_both_tolerances": segment_joint_ok,
+                "boundary_tolerance_seconds": SEGMENT_BOUNDARY_TOLERANCE_SECONDS,
+                "bpm_tolerance": EXACT_BPM_TOLERANCE,
+            },
             "resources_median": {key: median(vals) for key, vals in resources.items()},
             "rows": row_scores}
 
