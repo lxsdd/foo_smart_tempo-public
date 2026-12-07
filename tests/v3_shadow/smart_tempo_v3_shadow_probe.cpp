@@ -13,6 +13,7 @@
 #include <chrono>
 #include <optional>
 #include <limits>
+#include <cstring>
 namespace {
 using namespace smart_tempo::rhythm_r8c;
 namespace qual=smart_tempo::rhythm_v3_qualification;
@@ -45,6 +46,16 @@ void publish(const Request& r,const std::string& data){
  if(ok&&::MoveFileExW(temporary.c_str(),final.c_str(),MOVEFILE_WRITE_THROUGH))return;
  (void)::DeleteFileW(temporary.c_str());throw std::runtime_error("probe output commit");
 }
+void publish_failure(const Request& r,const char* code)noexcept{
+ try{
+  const auto path=receipt_path(r,qual::fixture_count)+L".failed";
+  HANDLE h=::CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+  if(h==INVALID_HANDLE_VALUE)return;
+  DWORD written=0;const DWORD size=static_cast<DWORD>(std::strlen(code));
+  const bool ok=::WriteFile(h,code,size,&written,nullptr)&&written==size&&::FlushFileBuffers(h);
+  (void)::CloseHandle(h);if(!ok)(void)::DeleteFileW(path.c_str());
+ }catch(...){}
+}
 ProbePath path_state(const std::wstring& path){
  const auto attrs=::GetFileAttributesW(path.c_str());
  if(attrs==INVALID_FILE_ATTRIBUTES){
@@ -56,6 +67,8 @@ ProbePath path_state(const std::wstring& path){
 void stop_timer()noexcept{if(g_timer){const auto timer=g_timer;g_timer=0;::KillTimer(nullptr,timer);}}
 void CALLBACK run(HWND,UINT,UINT_PTR timer,DWORD){
  if(!g_request||!g_timer||timer!=g_timer)return;
+ const Request failure_request=*g_request;
+ const char* failure_code="fixture_capture_failed";
  try {
   const auto final=receipt_path(*g_request,qual::fixture_count);
   const auto marker=ready_path(*g_request,qual::fixture_count);
@@ -69,9 +82,13 @@ void CALLBACK run(HWND,UINT,UINT_PTR timer,DWORD){
   // The actual carrier and directory handles remain held across publication.
   g_once.execute([&]{
    return smart_tempo::rhythm_r8b::capture_leased_fixture(lease,fixture,fb2k::noAbort,checkpoint);
-  },[&](const std::string& complete){lease.verify_current();checkpoint();publish(r,complete);});
+  },[&](const std::string& complete){failure_code="receipt_publication_failed";lease.verify_current();checkpoint();publish(r,complete);});
   FB2K_console_formatter()<<"SMART_TEMPO_V3_PROBE_RECEIPT_WRITTEN";
- }catch(...){stop_timer();g_request.reset();FB2K_console_formatter()<<"SMART_TEMPO_V3_PROBE_FAILED";}
+ }catch(const std::exception& e){
+  stop_timer();g_request.reset();
+  const char* safe_code=std::strcmp(e.what(),"probe deadline")==0?"analysis_budget_exhausted":failure_code;
+  publish_failure(failure_request,safe_code);FB2K_console_formatter()<<"SMART_TEMPO_V3_PROBE_FAILED";
+ }catch(...){stop_timer();g_request.reset();publish_failure(failure_request,failure_code);FB2K_console_formatter()<<"SMART_TEMPO_V3_PROBE_FAILED";}
 }
 class v3_shadow_probe:public initquit {
 public:

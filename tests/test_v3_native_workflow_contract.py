@@ -6,6 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = (ROOT / ".github/workflows/smart-tempo-v3-qualification.yml").read_text(encoding="utf-8")
 SOURCE_WORKFLOW = (ROOT / ".github/workflows/source.yml").read_text(encoding="utf-8")
 PROBE_SOURCE = (ROOT / "tests/v3_shadow/smart_tempo_v3_shadow_probe.cpp").read_text(encoding="utf-8")
+PROBE_RUNNER = (ROOT / "tests/run_smart_tempo_v3_native_probe.ps1").read_text(encoding="utf-8")
 RHYTHM_TRACKING = (ROOT / "tests/v3_shadow/rhythm_tracking.hpp").read_text(encoding="utf-8")
 RUNNER = (ROOT / "tests/run_smart_tempo_v3_native_probe.ps1").read_text(encoding="utf-8")
 SCORECARD = (ROOT / "tools/audit_smart_tempo_v3_scorecard.py").read_text(encoding="utf-8")
@@ -117,6 +118,22 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertNotIn("reference_bpm", RUNNER.lower())
         self.assertIn("audit_smart_tempo_v3_probe_receipts.py", WORKFLOW)
         self.assertNotIn("upload-artifact", WORKFLOW.lower())
+
+    def test_native_probe_failure_receipt_is_sanitized_temp_only_and_fail_closed(self):
+        for token in (
+            'receipt_path(r,qual::fixture_count)+L".failed"',
+            '"fixture_capture_failed"',
+            '"receipt_publication_failed"',
+            '"analysis_budget_exhausted"',
+            'std::strcmp(e.what(),"probe deadline")==0',
+            'publish_failure(failure_request,failure_code)',
+        ):
+            self.assertIn(token, PROBE_SOURCE)
+        self.assertIn("$failed=$receipt+'.failed'", PROBE_RUNNER)
+        self.assertIn("if (Test-Path -LiteralPath $failed -PathType Leaf)", PROBE_RUNNER)
+        self.assertIn("Native v3 host probe failed at sanitized stage: $failureCode", PROBE_RUNNER)
+        self.assertIn("'analysis_budget_exhausted','fixture_capture_failed','receipt_publication_failed'", PROBE_RUNNER)
+        self.assertNotIn("Get-Content -LiteralPath $failed -Raw | ConvertFrom-Json", PROBE_RUNNER)
 
 
 if __name__ == "__main__":

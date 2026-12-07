@@ -79,7 +79,8 @@ foreach ($row in $manifest.fixtures) {
   $receipt=Join-Path $fixtureRoot ('receipt-{0:D3}.json' -f $index)
   $ready=$receipt+'.ready'
   $partial=$receipt+'.partial'
-  if ((Test-Path $receipt) -or (Test-Path $ready) -or (Test-Path $partial)) { throw 'Stale receipt object before case' }
+  $failed=$receipt+'.failed'
+  if ((Test-Path $receipt) -or (Test-Path $ready) -or (Test-Path $partial) -or (Test-Path $failed)) { throw 'Stale receipt object before case' }
   $oldProbe=$env:SMART_TEMPO_V3_PROBE
   $oldToken=$env:SMART_TEMPO_V3_TOKEN
   $oldIndex=$env:SMART_TEMPO_V3_INDEX
@@ -122,6 +123,12 @@ foreach ($row in $manifest.fixtures) {
     while ([DateTime]::UtcNow -lt $deadline) {
       $proc.Refresh()
       if ($proc.HasExited) { throw 'foobar exited before native receipt publication' }
+      if (Test-Path -LiteralPath $failed -PathType Leaf) {
+        $failureCode=(Get-Content -LiteralPath $failed -Raw).Trim()
+        Remove-Item -LiteralPath $failed -Force
+        if ($failureCode -notin @('analysis_budget_exhausted','fixture_capture_failed','receipt_publication_failed')) { throw 'Invalid sanitized v3 host failure marker' }
+        throw "Native v3 host probe failed at sanitized stage: $failureCode"
+      }
       if (Test-Path -LiteralPath $receipt -PathType Leaf) { break }
       Start-Sleep -Milliseconds 250
     }
