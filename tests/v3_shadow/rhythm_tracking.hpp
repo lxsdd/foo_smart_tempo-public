@@ -173,7 +173,7 @@ inline Track track(const ResearchResult& global,const std::vector<LocalSlice>& l
  out.choices.push_back(c);
  for(auto& alt:nodes[j])if(alt.pulse&&!(alt.pulse->id==n.pulse->id)&&alt.evidence.score>=n.evidence.score-.08&&!near(alt.pulse->bpm,c.bpm,.08))out.alternative_sources.push_back(alt.pulse->id);
  }flush();out.coverage=double(covered_frames)/(obs.decoded.end-obs.decoded.begin);
- if(!out.segments.empty()){Hypothesis h{{obs.id.analysis,0},{obs.id},out.segments};out.stats=tempo_stats(h,coverage({obs.decoded},obs.decoded.end),rate);}
+ if(!out.segments.empty())out.stats=rhythm_r0::detail::tempo_stats_segments(out.segments,coverage({obs.decoded},obs.decoded.end),rate,checkpoint);
  if(!out.stats||out.coverage<.5)return out;
  if(!out.alternative_sources.empty()){out.status=Track::Status::ambiguous;return out;}
  if(out.coverage<.95||out.stats->covered_interval_fraction<.5){out.status=Track::Status::partial;return out;}

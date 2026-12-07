@@ -39,6 +39,21 @@ int main(int argc,char** argv){try{
  x.matched={0,6*rate};y.matched={0,6*rate};w=relation_windows(x,y,{0,9*rate},rate);check(w[0].shared==1&&w[1].shared==1&&!w[0].supported_a&&!w[1].supported_b,"half-open boundary and insufficient counts");
  reject([&]{relation_windows(a,b,span,0);},"zero sample rate rejected");reject([&]{relation_windows(a,b,{100,100},rate);},"empty extent rejected");x=a;x.bpm=std::numeric_limits<double>::quiet_NaN();reject([&]{relation_windows(x,b,span,rate);},"nonfinite tempo rejected");x=a;std::swap(x.matched[0],x.matched[1]);reject([&]{relation_windows(x,b,span,rate);},"unordered matches rejected");x=a;x.matched[1]=x.matched[0];reject([&]{relation_windows(x,b,span,rate);},"duplicate matches rejected");x=a;x.matched.push_back(span.end);reject([&]{relation_windows(x,b,span,rate);},"exclusive extent end rejected");
  bool bounded=false;try{relation_windows(Pulse{{1,2},{1,1},180,1,1,1,{}},Pulse{{1,3},{1,1},120,1,1,1,{}},{0,Frame(4097)*6*rate},rate);}catch(const std::length_error&){bounded=true;}check(bounded,"bounded time-window allocation");
+ // Large disjoint event grids: cancellation must occur in validation,
+ // even when one side has no shared events to merge.
+ auto large=a,empty=b;large.matched.clear();empty.matched.clear();
+ for(Frame i=0;i<4096;++i)large.matched.push_back(i*2);
+ const Span extent{0,8192};const auto saved=large.matched;
+ auto want=relation_windows(large,empty,extent,rate);unsigned calls=0;
+ auto got=relation_windows(large,empty,extent,rate,[&]{++calls;});
+ bool equal=want.size()==got.size();
+ for(std::size_t j=0;j<want.size()&&equal;++j){const auto& u=want[j];const auto& v=got[j];equal=u.span.begin==v.span.begin&&u.span.end==v.span.end&&u.matched_a==v.matched_a&&u.matched_b==v.matched_b&&u.shared==v.shared&&u.supported_a==v.supported_a&&u.supported_b==v.supported_b;}
+ check(equal&&calls>=18,"long one-sided validation is cancellable with exact output");
+ struct Cancelled{};
+ for(unsigned at:{2u,8u,calls}){
+  unsigned seen=0;bool stopped=false;try{(void)relation_windows(large,empty,extent,rate,[&]{if(++seen==at)throw Cancelled{};});}catch(const Cancelled&){stopped=true;}
+  check(stopped&&seen==at&&large.matched==saved&&empty.matched.empty(),"cancel preserves relation source grids");
+ }
  ResearchResult board{{{{1,1},span}},{a,b},{{}}};std::vector<Frame> events;std::set_union(a.matched.begin(),a.matched.end(),b.matched.begin(),b.matched.end(),std::back_inserter(events));for(auto t:events)board.onsets[0].push_back({t,1.,{}});
  auto rel=relations(board,0,rate);auto ledger=relation_evidence(board,0,rate);check(rel.size()==1&&ledger.size()==1&&same_relation(rel[0],ledger[0].pair)&&!ledger[0].covering_source,"unexplained pair retains original relation");exact_counts(ledger.at(0),board);
  Pulse c{{1,4},{1,1},360,1,1,1,{}};for(Frame t=100;t<span.end;t+=200)c.matched.push_back(t);board.pulses.push_back(c);board.onsets[0].clear();for(auto t:c.matched)board.onsets[0].push_back({t,1.,{}});rel=relations(board,0,rate);ledger=relation_evidence(board,0,rate);check(rel.empty()&&ledger.size()==1&&ledger[0].covering_source==std::optional<Identity>{c.id}&&ledger[0].covering_fraction==1.,"measured covering source explains union without erasing diagnostic");exact_counts(ledger.at(0),board);

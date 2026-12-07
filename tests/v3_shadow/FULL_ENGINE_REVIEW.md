@@ -889,3 +889,35 @@ require actual exact-SHA hosted GCC/Clang sanitizer execution;
 no local compile or candidate PASS claimed at publication.
 Full review, native resource/no-write and paired superiority remain
 open. No workflow, Legacy, AGENT, default branch or writer change.
+
+
+## Tranche G7 — cancel and consolidate tempo statistics and relation scans
+
+G6 qualification: exact source d15e2ef0c23814d1942dd1419ef47d80ec63868c,
+subtree 93fc6064ba1661a83da26fda9b6411375836a964, CI 47815938821.
+GCC 13.3.0 job 146618003410 and Clang 18.1.3 job 146618002828:
+37/37 portable suites, 6363 assertions each, 5/5 runner self-tests,
+both ASan/UBSan, exact checkout and full receipts verified, zero
+artifacts. Legacy Win32/x64 SDK and ordinary component loads PASS;
+inherited Win32 diagnostic/no-write FAIL as frozen; native v3 NOT_RUN.
+
+C24: The original tempo_stats path had no cooperative checkpoints
+during coverage validation, beat gathering, median sort, deviation
+calculation or p90 sort. Reuse WorkPoll for those loops/comparisons
+and final return boundary. Preserve comparator, interval arithmetic
+and order of all computations. The track path borrows its already-owned
+segments via a shared internal helper, rather than copying all beat
+segments into a temporary Hypothesis. Public Hypothesis API delegates
+to the same implementation; no decision or thresholds changed.
+C25: Replace two unpolled relation-grid validation scans with one
+strict chronological and extent scan; poll inside it and before
+returning windows. Half-open bins, shared event identities, support
+criteria and output ordering remain unchanged.
+Extend the original tempo statistics oracle to check both callback
+and default paths, including 1000 deterministic fixtures and extreme
+frame values. Add long-work cancellation, input preservation and
+replay checks; relation tests cover the original PCM cases plus a
+4096-event one-sided grid and cancellation during validation and
+at return. All changes are pending exact-SHA integrated hosted tests.
+No native latency, BPM accuracy improvement or hard real-time
+guarantee claimed. No workflow, Legacy, AGENT or production change.
