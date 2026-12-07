@@ -44,7 +44,7 @@ inline Quality quality(const Track& t,const ResearchResult& g,const std::vector<
  if(v.stats){q.observed_coverage=v.stats->covered_interval_fraction;q.observed_intervals=v.stats->interval_count;}
  if((v.status==Track::Status::stable||v.status==Track::Status::variable)&&v.stats&&v.stats->interval_count>=8&&q.observed_coverage>=.5){double d=v.stats->p90_relative_interval_deviation/.05;q.stability_index=100./(1.+d*d);}
  std::size_t j=0;for(auto& w:local)if(w.parent==v.observation){auto& c=v.choices.at(j++);if(!c.source)continue;double score=c.evidence.score;q.min_score=q.min_score?std::min(*q.min_score,score):score;std::optional<double> competitor;
- for(auto& p:w.analysis.pulses)if(!(p.id==*c.source)&&!near(p.bpm,c.bpm,.08)){auto e=measure(p,w.analysis.onsets.at(0),w.support,rate);competitor=competitor?std::max(*competitor,e.score):e.score;}
+ for(auto& p:w.analysis.pulses)if(!(p.id==*c.source)&&!tempo_log_near(p.bpm,c.bpm,.08)){auto e=measure(p,w.analysis.onsets.at(0),w.support,rate);competitor=competitor?std::max(*competitor,e.score):e.score;}
  if(competitor){double m=score-*competitor;q.min_distinct_margin=q.min_distinct_margin?std::min(*q.min_distinct_margin,m):m;}}
  return q;
 }

@@ -34,10 +34,10 @@ inline std::vector<Warning> warnings(const Fusion& f,const std::vector<View>& vs
  // A nested grid is not proof of tactus; report it as a warning only.
  for(unsigned i=5;i<8;++i)for(unsigned j=i+1;j<8;++j){check();auto& a=vs[i];auto& b=vs[j];auto span=a.global.observations.at(0).decoded;
   for(auto& p:a.global.pulses){check();auto ep=measure(p,a.global.onsets[0],span,rate,checkpoint);const auto ratio=p.bpm/base->bpm;if(!std::isfinite(ratio)||ratio<1.5||ratio>=4.5)continue;auto n=std::lround(ratio);
-   if(n<2||n>4||!near(p.bpm/base->bpm,double(n),.015)||ep.occupancy<.75||ep.phase_coherence<.8||ep.event_fraction<.20||!repeated(p,span,rate))continue;
+   if(n<2||n>4||!tempo_log_near(p.bpm/base->bpm,double(n),.015)||ep.occupancy<.75||ep.phase_coherence<.8||ep.event_fraction<.20||!repeated(p,span,rate))continue;
    auto tol=Frame(std::min(.025*rate,.10*60.*rate/p.bpm));if(matching(base->matched,p.matched,tol,checkpoint)<.85*base->matched.size())continue;
    for(auto& q:b.global.pulses){check();auto eq=measure(q,b.global.onsets[0],span,rate,checkpoint);
-    if(eq.occupancy<.75||eq.phase_coherence<.8||eq.event_fraction<.20||!repeated(q,span,rate)||!near(p.bpm,q.bpm,.008))continue;
+    if(eq.occupancy<.75||eq.phase_coherence<.8||eq.event_fraction<.20||!repeated(q,span,rate)||!tempo_log_near(p.bpm,q.bpm,.008))continue;
     const bool phase=aligned(p,q,rate,checkpoint)&&matching(base->matched,q.matched,tol,checkpoint)>=.85*base->matched.size();
     out.push_back({base->id,p.id,q.id,i,phase?WarningKind::raw_nested_faster_grid:WarningKind::raw_faster_tempo_phase_unproven});
    }

@@ -1,4 +1,9 @@
+// Simulate the empty Windows SDK near macro before the complete engine/receipt include closure.
+#define near
 #include "rhythm_host_receipt.hpp"
+#ifndef near
+#error "Engine must not remove the caller SDK near macro"
+#endif
 #include <iostream>
 using namespace smart_tempo::rhythm_r6c;
 unsigned passed=0,failed=0;

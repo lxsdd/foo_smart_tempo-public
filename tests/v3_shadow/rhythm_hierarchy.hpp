@@ -14,7 +14,7 @@ inline std::vector<Accent> accent_profiles(const Member& m,const FeatureRun& raw
 inline std::vector<PhaseLink> phase_links(const Track& t,unsigned rate){
  if(!rate)throw std::invalid_argument("phase clock");
  std::vector<PhaseLink> out;
- for(std::size_t i=1;i<t.choices.size();++i){auto& a=t.choices[i-1];auto& b=t.choices[i];if(!a.source||!b.source||!near(a.bpm,b.bpm,.04))continue;Span o{std::max(a.support.begin,b.support.begin),std::min(a.support.end,b.support.end)};if(o.begin>=o.end)continue;auto cut=[&](const std::vector<Frame>& v){return std::vector<Frame>(std::lower_bound(v.begin(),v.end(),o.begin),std::lower_bound(v.begin(),v.end(),o.end));};auto x=cut(a.matched),y=cut(b.matched);auto phase=phase_overlap(a,b,rate);out.push_back({*a.source,*b.source,o,phase.a,phase.b,phase.shared,phase.kind==PhaseEdge::coherent,std::move(x),std::move(y),phase.tolerance});}
+ for(std::size_t i=1;i<t.choices.size();++i){auto& a=t.choices[i-1];auto& b=t.choices[i];if(!a.source||!b.source||!tempo_log_near(a.bpm,b.bpm,.04))continue;Span o{std::max(a.support.begin,b.support.begin),std::min(a.support.end,b.support.end)};if(o.begin>=o.end)continue;auto cut=[&](const std::vector<Frame>& v){return std::vector<Frame>(std::lower_bound(v.begin(),v.end(),o.begin),std::lower_bound(v.begin(),v.end(),o.end));};auto x=cut(a.matched),y=cut(b.matched);auto phase=phase_overlap(a,b,rate);out.push_back({*a.source,*b.source,o,phase.a,phase.b,phase.shared,phase.kind==PhaseEdge::coherent,std::move(x),std::move(y),phase.tolerance});}
  return out;
 }
 inline Hierarchy hierarchy(const Fusion& f,const std::vector<View>& vs,const FeatureRun& raw,unsigned rate){
@@ -23,7 +23,7 @@ inline Hierarchy hierarchy(const Fusion& f,const std::vector<View>& vs,const Fea
  // the best-scoring representative; never borrow another source's phase fit.
  for(auto& m:fam.members)if(m.id==fam.anchor.id||(f.source&&m.id==*f.source)||std::find(f.decision_witnesses.begin(),f.decision_witnesses.end(),m.id)!=f.decision_witnesses.end()){
  auto a=accent_profiles(m.id,m.bpm,m.matched,raw,rate,true);h.accents.insert(h.accents.end(),a.begin(),a.end());}}
- for(std::size_t i=0;i<f.families.size();++i)for(std::size_t j=i+1;j<f.families.size();++j){auto a=&f.families[i].anchor,b=&f.families[j].anchor;if(a->bpm>b->bpm)std::swap(a,b);auto n=std::lround(b->bpm/a->bpm);if(n<2||n>4||!near(b->bpm/a->bpm,double(n),.015))continue;auto tol=Frame(std::min(.025*rate,.10*60.*rate/b->bpm));auto shared=matching(a->matched,b->matched,tol);double s=double(shared)/a->matched.size(),q=double(shared)/b->matched.size();if(s>=.70)h.nested.push_back({a->id,b->id,unsigned(n),s,q,shared});}
+ for(std::size_t i=0;i<f.families.size();++i)for(std::size_t j=i+1;j<f.families.size();++j){auto a=&f.families[i].anchor,b=&f.families[j].anchor;if(a->bpm>b->bpm)std::swap(a,b);auto n=std::lround(b->bpm/a->bpm);if(n<2||n>4||!tempo_log_near(b->bpm/a->bpm,double(n),.015))continue;auto tol=Frame(std::min(.025*rate,.10*60.*rate/b->bpm));auto shared=matching(a->matched,b->matched,tol);double s=double(shared)/a->matched.size(),q=double(shared)/b->matched.size();if(s>=.70)h.nested.push_back({a->id,b->id,unsigned(n),s,q,shared});}
  // Local phase continuity of the actual selected view; no beat interpolation.
  h.links=phase_links(vs.at(f.view).track,rate);return h;
 }
@@ -44,7 +44,7 @@ inline MetricPreference metric_preference(const Fusion& f,const Hierarchy& h,uns
  const auto slow=f.decision_witnesses[0],mid=f.decision_witnesses[1],fast=f.decision_witnesses[2];
  auto a=metric_member(f,slow),b=metric_member(f,mid),c=metric_member(f,fast);if(!a||!b||!c)return result;
  // Check the actual source objects; do not substitute a different phase by BPM.
- if(!near(b->bpm/a->bpm,2.,.015)||!near(c->bpm/b->bpm,2.,.015))return result;
+ if(!tempo_log_near(b->bpm/a->bpm,2.,.015)||!tempo_log_near(c->bpm/b->bpm,2.,.015))return result;
  auto tol=Frame(std::min(.025*rate,.10*60.*rate/c->bpm));
  if(matching(a->matched,b->matched,tol)<.85*a->matched.size()||matching(b->matched,c->matched,tol)<.85*b->matched.size())return result;
  auto profile=[&](Identity id,unsigned cycle)->const Accent*{for(auto& x:h.accents)if(x.source==id&&x.cycle==cycle)return &x;return nullptr;};

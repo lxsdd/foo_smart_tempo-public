@@ -5,6 +5,8 @@
 #error "isolated synthetic v3 host probe only"
 #endif
 #include "../../src/foo_smart_tempo/stdafx.h"
+// Winsock2 must precede the fixture lease's windows.h and all foobar SDK headers.
+#include <winsock2.h>
 #include "foobar_leased_shadow_candidate.hpp"
 #include "shadow_probe_request.hpp"
 #include "qualification_fixture_specs.hpp"

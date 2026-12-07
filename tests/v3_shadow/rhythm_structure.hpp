@@ -17,5 +17,5 @@ inline std::vector<MeterEvidence> accent_cycles(const ResearchResult& g,const Tr
  return out;
 }
 struct ChangeEvidence {Identity before,after;Span bracket;double before_bpm,after_bpm;};
-inline std::vector<ChangeEvidence> change_brackets(const Track& t){std::vector<ChangeEvidence> out;for(std::size_t i=1;i<t.choices.size();++i){const auto& a=t.choices[i-1];const auto& b=t.choices[i];if(!a.source||!b.source||near(a.bpm,b.bpm,.15))continue;std::optional<Frame> left,right;for(auto v:a.matched)if(v>=a.owned.begin&&v<a.owned.end)left=v;for(auto v:b.matched)if(v>=b.owned.begin&&v<b.owned.end){right=v;break;}if(left&&right&&*left<*right)out.push_back({*a.source,*b.source,{*left,*right},a.bpm,b.bpm});}return out;}
+inline std::vector<ChangeEvidence> change_brackets(const Track& t){std::vector<ChangeEvidence> out;for(std::size_t i=1;i<t.choices.size();++i){const auto& a=t.choices[i-1];const auto& b=t.choices[i];if(!a.source||!b.source||tempo_log_near(a.bpm,b.bpm,.15))continue;std::optional<Frame> left,right;for(auto v:a.matched)if(v>=a.owned.begin&&v<a.owned.end)left=v;for(auto v:b.matched)if(v>=b.owned.begin&&v<b.owned.end){right=v;break;}if(left&&right&&*left<*right)out.push_back({*a.source,*b.source,{*left,*right},a.bpm,b.bpm});}return out;}
 } // namespace
