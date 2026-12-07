@@ -364,6 +364,7 @@ jobs:
             if ($LASTEXITCODE -eq 0 -and $version -ceq '3.13') {
               $pythonDir = Split-Path -Parent $exe
               Add-Content -LiteralPath $env:GITHUB_PATH -Value $pythonDir
+              Add-Content -LiteralPath $env:GITHUB_ENV -Value "V3_PYTHON_EXE=$exe"
               Write-Host "SMART_TEMPO_PYTHON_EXE=$exe"
               Write-Host "SMART_TEMPO_PYTHON_VERSION=$((& $exe --version) -join '')"
               $selected = $true
@@ -376,15 +377,16 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $python = Get-Command python.exe -CommandType Application -ErrorAction Stop
-          $version = ((& $python.Source -I -c 'import sys; print("%d.%d" % sys.version_info[:2])') | Out-String).Trim()
-          if ($LASTEXITCODE -ne 0 -or $version -cne '3.13') { throw "Expected preinstalled Python 3.13 from tool cache, found $version at $($python.Source)" }
-          Write-Host "SMART_TEMPO_ACTIVE_PYTHON=$($python.Source)"
-          python -m unittest discover -s tests -p 'test_v3_qualification_foundation.py' -v
+          $pythonExe = $env:V3_PYTHON_EXE
+          if ([string]::IsNullOrWhiteSpace($pythonExe) -or -not (Test-Path -LiteralPath $pythonExe -PathType Leaf)) { throw 'Verified Python executable path was not carried to the test step' }
+          $version = ((& $pythonExe -I -c 'import sys; print("%d.%d" % sys.version_info[:2])') | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $version -cne '3.13') { throw "Expected preinstalled Python 3.13 from tool cache, found $version at $pythonExe" }
+          Write-Host "SMART_TEMPO_ACTIVE_PYTHON=$pythonExe"
+          & $pythonExe -m unittest discover -s tests -p 'test_v3_qualification_foundation.py' -v
           if ($LASTEXITCODE -ne 0) { throw 'Frozen corpus/scorecard/identity contract failed' }
-          python -m unittest discover -s tests -p 'test_v3_probe_receipt_audit.py' -v
+          & $pythonExe -m unittest discover -s tests -p 'test_v3_probe_receipt_audit.py' -v
           if ($LASTEXITCODE -ne 0) { throw 'Native receipt positive/negative contract failed' }
-          python -m unittest discover -s tests -p 'test_v3_native_workflow_contract.py' -v
+          & $pythonExe -m unittest discover -s tests -p 'test_v3_native_workflow_contract.py' -v
           if ($LASTEXITCODE -ne 0) { throw 'Exact-branch push workflow/no-artifact safety contract failed' }
 
       - name: Generate labels-separated synthetic inputs and input-only C++ header
@@ -393,7 +395,7 @@ jobs:
           $tmp = Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-corpus'
           $refs = Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-references.json'
           $header = Join-Path $env:GITHUB_WORKSPACE 'tests/v3_shadow/qualification_fixture_specs.hpp'
-          python tools/generate_smart_tempo_v3_corpus.py $tmp --references $refs --header $header
+          & $env:V3_PYTHON_EXE tools/generate_smart_tempo_v3_corpus.py $tmp --references $refs --header $header
           if ($LASTEXITCODE -ne 0) { throw 'Deterministic v3 corpus generation failed' }
           $input = Get-Content -LiteralPath (Join-Path $tmp 'input_manifest.json') -Raw | ConvertFrom-Json
           if ($input.fixtures.Count -ne 12) { throw 'Expected exactly twelve input-only fixtures' }
@@ -484,7 +486,7 @@ jobs:
       - name: Audit exact Win32 native receipts without reference labels
         shell: pwsh
         run: |
-          python tools/audit_smart_tempo_v3_probe_receipts.py --manifest (Join-Path $env:V3_CORPUS 'input_manifest.json') --run (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-Win32.json')
+          & $env:V3_PYTHON_EXE tools/audit_smart_tempo_v3_probe_receipts.py --manifest (Join-Path $env:V3_CORPUS 'input_manifest.json') --run (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-Win32.json')
           if ($LASTEXITCODE -ne 0) { throw 'Win32 v3 host receipt audit failed' }
 
       - name: Run real x64 foobar2000 decoder with no-write fixture leases
@@ -495,7 +497,7 @@ jobs:
       - name: Audit exact x64 native receipts without reference labels
         shell: pwsh
         run: |
-          python tools/audit_smart_tempo_v3_probe_receipts.py --manifest (Join-Path $env:V3_CORPUS 'input_manifest.json') --run (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-x64.json')
+          & $env:V3_PYTHON_EXE tools/audit_smart_tempo_v3_probe_receipts.py --manifest (Join-Path $env:V3_CORPUS 'input_manifest.json') --run (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-x64.json')
           if ($LASTEXITCODE -ne 0) { throw 'x64 v3 host receipt audit failed' }
 
       - name: Assert source-only and no uploaded-artifact boundary

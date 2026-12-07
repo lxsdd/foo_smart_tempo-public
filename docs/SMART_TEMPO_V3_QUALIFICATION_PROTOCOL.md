@@ -44,14 +44,21 @@ It does not claim musical superiority or product acceptance.
 - The configured `windows-2025-vs2026` hosted image already publishes Python
   3.13 in its installed tool inventory. The v3 job therefore selects the
   highest existing x64 3.13 interpreter from `RUNNER_TOOL_CACHE`, adds only
-  that directory to the step path, verifies the selected version, and fails
-  closed if it is absent. It does not download or install Python or add an
-  action. The existing source job and all native gates remain intact.
+  that directory to the step path, passes its full path through `GITHUB_ENV`,
+  invokes that exact executable for every native-job Python command, verifies
+  the selected version, and fails closed if it is absent. It does not download
+  or install Python or add an action. The existing source job and all native
+  gates remain intact.
 - At qualification SHA `2187489ad0849cb48b0c539aad1e542a3fedc28f`, native run
   `47926592075` and source runs `47926595866` / `47926605843` ended in
-  `startup_failure`. These are before-host startup failures, not engine or
-  decoder results. Qualification remains **NOT_RUN** until the original
-  Win32 and x64 hosts actually produce auditable receipts.
+  `startup_failure`. At SHA `21ca451584f43df8285928dba7b5addf98413f2b`, the
+  native run selected and reported Python `3.13.17` successfully, then failed
+  because PowerShell's `Get-Command python.exe` yielded multiple cached
+  interpreters. Run `47928651436` failed in the preflight test step; the
+  original host decode steps were skipped and the artifact inventory was
+  empty. The follow-up pins the selected executable path explicitly. Native
+  qualification remains **NOT_RUN** until Win32 and x64 produce auditable
+  receipts.
 
 ## Frozen corpus
 

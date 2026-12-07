@@ -55,6 +55,8 @@ class V3NativeWorkflowContract(unittest.TestCase):
             self.assertIn(token, WORKFLOW)
 
     def test_python_313_is_selected_from_the_preinstalled_runner_cache(self):
+        marker = "\n  smart-tempo-v3-qualification:\n"
+        native_source_job = "  smart-tempo-v3-qualification:\n" + SOURCE_WORKFLOW.split(marker, 1)[1]
         for workflow in (WORKFLOW, SOURCE_WORKFLOW):
             self.assertNotIn("actions/setup-python@", workflow)
             uses = [line.strip() for line in workflow.splitlines() if line.strip().startswith("uses:")]
@@ -69,8 +71,13 @@ class V3NativeWorkflowContract(unittest.TestCase):
             self.assertIn("$_.Name -match '^3\\.13\\.\\d+$'", workflow)
             self.assertIn("$version -ceq '3.13'", workflow)
             self.assertIn("Add-Content -LiteralPath $env:GITHUB_PATH", workflow)
+            self.assertIn('Add-Content -LiteralPath $env:GITHUB_ENV -Value "V3_PYTHON_EXE=$exe"', workflow)
             self.assertIn("refusing downloads or version fallback", workflow)
             self.assertIn("SMART_TEMPO_ACTIVE_PYTHON", workflow)
+            self.assertNotIn("Get-Command python.exe", workflow)
+        for native_workflow in (WORKFLOW, native_source_job):
+            self.assertIn("& $pythonExe -m unittest", native_workflow)
+            self.assertNotRegex(native_workflow, r"(?m)^\s+python(?:\s|$)")
 
     def test_exact_reviewed_engine_commit_and_imported_subtree_are_pinned(self):
         commit = "13b40d3dfbb207131033a07cff11c97f66c2431c"
