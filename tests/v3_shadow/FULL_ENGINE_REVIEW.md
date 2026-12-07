@@ -1375,3 +1375,46 @@ No local compilation or native execution claimed for R2. No workflow,
 Legacy, AGENT, main, task, writer or release changes. Independent
 native alternative still unpublished at PR46 00b22ef13bc8890d54f232939b215829e7e3de4d;
 do not delay its recovery with a new pin.
+
+
+## R2a — restore paired performance regression
+
+R2 exact commit beed672b3f7540005f38ff8763639cc714a2addf,
+subtree 55f10db0149e3f3440df50056341c51e5d820df5,
+CI [47896865503](https://github.com/lxsdd/foo_smart_tempo-public/actions/runs/47896865503):
+GCC job 146901697592 and Clang job 146901697153 both terminal
+FULL_PORTABLE FAIL, 40/41 suites, 9585 passing assertions each,
+7 runner selftests each; zero artifacts. Only test_pcm_ring failed
+to compile: the new test-local Observation type conflicts with
+rhythm_r0::Observation imported by the namespace using-directive.
+All 40 existing suites, including the independent FFT oracle and
+R1 resource envelope (90/90), passed on both compilers.
+Source job 146901696691 inherited Legacy diagnostic/no-write FAIL.
+Paired timings and full R1/R2 feature parity NOT_RUN; single-run
+R1/R2 resource observations from different hosts do not establish
+a speedup.
+
+Rename only the three test-local Observation type references to
+PcmRingTimingObservation. Exact inverse substitution reconstructs
+the original test bytes. No change to ring implementation,
+reference implementation, timing or tests. Full gate required on
+new exact source before deciding to retain the optimization.
+No local compilation claim. R1 remains the accepted portable
+comparison input until that decision.
+
+Independent qualification progress: PR46 exact
+2e99ac0b5b57de63ff3a69e33c2c1df5775fd8e6 publishes the authorized
+alternative native job in source.yml (blob
+8ad8f80db2e118b935d657be1d459cb0784ea0b3) and matching workflow
+contract test. Actual push run 47903526544, separate native push
+run 47903524219 and pull_request run 47903493678 all terminal
+startup_failure, zero jobs and zero artifacts. No native step
+executed. Earlier source job did start before this change.
+This distinguishes a new workflow-start failure from an in-job
+SDK, decoder or audio failure; underlying cause remains unknown.
+The alternative is implemented but not an executable equivalent
+gate yet. No further blind retry or retirement of the original
+gate recommended. Independent AGENT/Portfolio must diagnose the
+actual workflow validation/annotation or reconcile permitted
+alternative. CHAT does not change its branch, workflow, task,
+controller, or the frozen Legacy. Native comparison NOT_RUN.

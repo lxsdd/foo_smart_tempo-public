@@ -80,8 +80,8 @@ std::vector<float> signal(const Case& c){
 }
 
 using Clock=std::chrono::steady_clock;
-struct Observation {Features features;std::uint64_t us,calls;};
-template<class T> Observation measured(const Case& c,const std::vector<float>& pcm){
+struct PcmRingTimingObservation {Features features;std::uint64_t us,calls;};
+template<class T> PcmRingTimingObservation measured(const Case& c,const std::vector<float>& pcm){
  const auto start=Clock::now();std::uint64_t calls=0;
  T ex(c.rate,c.channels);const auto frames=pcm.size()/c.channels;
  for(std::size_t i=0;i<frames;){const auto count=std::min<std::size_t>(4096,frames-i);ex.push(i,pcm.data()+i*c.channels,count,[&]{++calls;});i+=count;}
@@ -110,7 +110,7 @@ int main(){try{
  for(const Case c:{Case{"dense_90s",16000,1,90,4},Case{"stereo_24s",48000,2,24,3},Case{"hires_2s",192000,8,2,255}}){
   const auto pcm=signal(c);
   for(unsigned round=0;round<3;++round){
-   std::optional<Observation> old,ring;
+   std::optional<PcmRingTimingObservation> old,ring;
    if(round%2==0){old=measured<ReferenceExtractor>(c,pcm);ring=measured<Extractor>(c,pcm);}
    else{ring=measured<Extractor>(c,pcm);old=measured<ReferenceExtractor>(c,pcm);}
    check(equal_features(old->features,ring->features),"paired full workload feature bit parity");
