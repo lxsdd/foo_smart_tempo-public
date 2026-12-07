@@ -75,6 +75,24 @@ class RunnerTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 runner.resource_observations(bad)
 
+    def test_ring_observations(self):
+        names = ("dense_90s", "stereo_24s", "hires_2s")
+        lines = [f"RING {case} {round_id} 392 20000 12000 11000"
+                 for case in names for round_id in range(3)]
+        good = "\n".join(lines + ["TOTAL 146 PASS"])
+        rows = runner.ring_observations(good)
+        self.assertEqual(len(rows), 9)
+        self.assertEqual(rows[0], {"case": names[0], "round": 0, "features": 392,
+                                   "checks": 20000, "r1_us": 12000, "ring_us": 11000})
+        for bad in (lines[0], "\n".join(reversed(lines)),
+                    good.replace(" 392 ", " 0 "),
+                    good.replace(" 11000", " -1"),
+                    good.replace(" 12000 ", " 1234567890123456 "),
+                    good.replace("hires_2s 2", "hires_2s 1"),
+                    good + "\n" + lines[0]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                runner.ring_observations(bad)
+
     def test_manifest_and_scope(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

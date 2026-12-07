@@ -85,26 +85,34 @@ inline std::size_t admit_complete_feature_budget(unsigned rate,Frame expected,st
  return budget;
 }
 class Extractor {
- Features out_; std::deque<std::array<float,8>> pcm_; std::vector<double> prev_,win_; Frame start_=0,next_=0; bool active_=false,finished_=false,failed_=false,have_prev_=false,busy_=false; std::size_t limit_;
+ Features out_; std::vector<float> pcm_; std::size_t head_=0,used_=0; std::vector<double> prev_,win_; Frame start_=0,next_=0; bool active_=false,finished_=false,failed_=false,have_prev_=false,busy_=false; std::size_t limit_;
  // Bounded scratch storage reused across windows and channels.
  std::optional<FftPlan> plan_;std::vector<std::complex<double>> work_;std::vector<double> mag_;
  std::vector<std::size_t> band_;std::array<unsigned,bands> counts_{};
  void emit(WorkPoll& poll){
   const auto n=out_.fft_size;auto& a=work_;auto& mag=mag_;std::fill(mag.begin(),mag.end(),0.);double energy=0;
-  for(unsigned c=0;c<out_.channels;++c){poll.check();for(std::size_t i=0;i<n;++i){double v=pcm_[i][c];energy+=v*v;a[i]=v*win_[i];}plan_->apply(a);poll.check();for(std::size_t k=1;k<mag.size();++k)mag[k]+=std::norm(a[k]);}
+  // Channel-major circular storage. Read the two chronological contiguous
+  // spans in the original sample/channel order; FFT and sums are unchanged.
+  const auto first=n-head_;
+  for(unsigned c=0;c<out_.channels;++c){
+   poll.check();const auto* channel=pcm_.data()+std::size_t(c)*n;
+   for(std::size_t i=0;i<first;++i){double v=channel[head_+i];energy+=v*v;a[i]=v*win_[i];}
+   for(std::size_t i=first;i<n;++i){double v=channel[i-first];energy+=v*v;a[i]=v*win_[i];}
+   plan_->apply(a);poll.check();for(std::size_t k=1;k<mag.size();++k)mag[k]+=std::norm(a[k]);
+  }
   Feature f{};f.center=checked_add(start_,n/2);f.rms=std::sqrt(energy/(n*out_.channels));
   for(std::size_t k=1;k<mag.size();++k){auto b=band_[k];double v=std::log1p(100*std::sqrt(mag[k]/out_.channels)/n);if(have_prev_)f.flux[b]+=std::max(0.0,v-prev_[k]);prev_[k]=v;}
   for(std::size_t b=0;b<bands;++b)if(counts_[b])f.flux[b]/=counts_[b];
   have_prev_=true;
   if(limit_==0)throw std::length_error("feature budget exhausted");
   --limit_;out_.runs.back().frames.push_back(f);
-  for(std::size_t i=0;i<out_.hop;++i){pcm_.pop_front();}start_=checked_add(start_,out_.hop);
+  head_=(head_+out_.hop)&(n-1);used_-=out_.hop;start_=checked_add(start_,out_.hop);
  }
  public:
  Extractor(std::uint32_t rate,unsigned channels,std::size_t max_features=360000):out_{rate,channels,0,0,0,{}},limit_(max_features){
   if(rate<8000||rate>192000||channels<1||channels>8||!max_features)throw std::invalid_argument("PCM configuration");
   const auto geometry=feature_geometry(rate);const auto n=geometry.fft_size;out_.fft_size=n;out_.hop=geometry.hop;prev_.resize(n/2+1);win_.resize(n);for(std::size_t i=0;i<n;++i)win_[i]=.5-.5*std::cos(2*pi*i/(n-1));
-  plan_.emplace(n);work_.resize(n);mag_.resize(n/2+1);band_.resize(n/2+1);
+  pcm_.resize(n*out_.channels);plan_.emplace(n);work_.resize(n);mag_.resize(n/2+1);band_.resize(n/2+1);
   constexpr std::array<double,5> edges{100,250,600,1500,4000};
   for(std::size_t k=1;k<mag_.size();++k){double hz=double(k)*out_.rate/n;auto b=std::upper_bound(edges.begin(),edges.end(),hz)-edges.begin();band_[k]=static_cast<std::size_t>(b);++counts_[b];}
  }
@@ -118,10 +126,14 @@ class Extractor {
   try {WorkPoll poll(checkpoint);poll.check();if(!count||!interleaved||count>std::numeric_limits<std::size_t>::max()/out_.channels)throw std::invalid_argument("PCM block");
   Frame end=checked_add(first,count);if(active_&&first<next_)throw std::invalid_argument("overlap/backward PCM");
   for(std::size_t i=0;i<count*out_.channels;++i){poll.tick();if(!std::isfinite(interleaved[i])||std::abs(interleaved[i])>1.0f)throw std::invalid_argument("invalid normalized PCM");}
-  if(!active_||first!=next_){if(out_.runs.size()>=4096)throw std::length_error("run budget exhausted");pcm_.clear();have_prev_=false;start_=first;out_.runs.push_back({{first,end},{}});active_=true;}
+  if(!active_||first!=next_){if(out_.runs.size()>=4096)throw std::length_error("run budget exhausted");head_=0;used_=0;have_prev_=false;start_=first;out_.runs.push_back({{first,end},{}});active_=true;}
   else out_.runs.back().decoded.end=end;
   out_.read_frames=checked_add(out_.read_frames,count);next_=end;
-  for(std::size_t i=0;i<count;++i){poll.tick();std::array<float,8> f{};for(unsigned c=0;c<out_.channels;++c)f[c]=interleaved[i*out_.channels+c];pcm_.push_back(f);if(pcm_.size()==out_.fft_size)emit(poll);}
+  const auto n=out_.fft_size;
+  for(std::size_t i=0;i<count;++i){poll.tick();const auto tail=(head_+used_)&(n-1);
+   for(unsigned c=0;c<out_.channels;++c)pcm_[std::size_t(c)*n+tail]=interleaved[i*out_.channels+c];
+   if(++used_==n)emit(poll);
+  }
   poll.check();busy_=false;
   }catch(...){busy_=false;failed_=true;throw;}
  }

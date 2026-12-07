@@ -1314,3 +1314,64 @@ input until this development delta is verified. H remains the
 currently imported AGENT reference; do not interfere with the
 authorized native alternative on its branch. All acceptance,
 licensing and independent comparison requirements remain open.
+
+
+## R1 exact full qualification and R2 measured-hot-path candidate
+
+R1 source 7f2c0ef49f4ed78576a9ce4d65d647a34a21fb43, root
+5cc823eefa0a6c37cc9b0376c708526253e29569, v3 subtree
+4d2de7b242dc1df2d3d37df4fe4d269eec95e884. Actual CI
+[47894403929](https://github.com/lxsdd/foo_smart_tempo-public/actions/runs/47894403929):
+GCC 13.3.0 job 146892942545 and Clang 18.1.3 job 146892943158
+all steps SUCCESS. 40/40 suites, 9585 assertions each, 6 runner
+selftests each, ASan/UBSan, exact checkout/final SHA, zero artifacts.
+Runner c4eb5c84e52e13ac8da36837c7023f66fcfde0e8, selftest
+bf08f5d8e78f4ee7d53343119ba230112981869b. Resource envelope 90/90
+each. Inherited source job 146892943304 FAIL at frozen Legacy
+Win32 diagnostic/no-write. Native v3 NOT_RUN.
+
+Observed portable synthetic diagnostics (microseconds, GCC/Clang):
+case | capture | serialization | largest capture/receipt checkpoint gaps | bytes
+--- | --- | --- | --- | ---
+dense_90s | 1210869/1296673 | 70878/73622 | 872/1612 and 809/1970 | 1703556
+stereo_24s | 1790509/2009008 | 17825/17787 | 4790/1124 and 6939/1387 | 303616
+hires_2s | 2398744/2709360 | 656/594 | 2311/101 and 2072/106 | 16494
+
+Identical feature counts 17994/4792/392; capture checkpoints
+184627/59925/20893 and receipt checkpoints 15531/4407/223 across
+both compilers. 2-second eight-channel 192 kHz workload exceeds
+real-time under the observed sanitizer conditions. This is measured
+portable workload evidence, not proof of a native bottleneck,
+a profile of FFT versus other CPU costs, or a Legacy speed comparison.
+
+R2 candidate: reduce per-window PCM access overhead in that path.
+Replace the dynamically segmented frame deque with one bounded
+channel-major circular storage allocation (fft_size*channels floats).
+Write only real input channels; read two chronological contiguous
+spans in original channel/sample order. Advance by exact hop; gaps
+reset head/used and spectral history. The power-of-two FFT size
+justifies the index mask, with hop below FFT size. Preserve
+arithmetic order, original FftPlan, FFT coefficients, input checks,
+feature budget, checkpoint cadence, extents and all selection rules.
+No new audio transformation, resampling, mixed-channel FFT, threshold,
+confidence or schema. No increase to maximum PCM geometry.
+
+Original test_fft_plan's independent direct FFT oracle is unchanged.
+Add test_pcm_ring, suite 41, with test-only exact R1 Extractor body
+(only class/constructor renamed, shared FFT plan unchanged), extracted
+from pinned blob baed0d6f0da2b695bd8885c3f9c232dff849fc58. Verify
+every feature bit and checkpoint count at all eight rates and all
+eight channel counts, wraps, gaps and short runs. Use R1's actual
+synthetic workload generator for three paired feature-only timings per
+case, same process/flags/PCM/chunk size, alternating order, compare
+complete feature values and counts in every pair. Expose bounded
+structured observations; parser negatives added, all old checks
+retained. Timing is diagnostic, not a PASS speed threshold or native
+CPU/RSS estimate. Compare paired runs rather than infer a speedup
+from different CI hosts. R1 remains the corrected qualified reference
+pending R2 full gate and measured benefit; if no meaningful benefit
+or parity fails, do not advance the optimization for qualification.
+No local compilation or native execution claimed for R2. No workflow,
+Legacy, AGENT, main, task, writer or release changes. Independent
+native alternative still unpublished at PR46 00b22ef13bc8890d54f232939b215829e7e3de4d;
+do not delay its recovery with a new pin.

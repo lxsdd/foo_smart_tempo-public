@@ -18,7 +18,7 @@ PORTABLE = (
     "test_core_consolidation", "test_digest_receipt", "test_feature_contract", "test_feature_work", "test_features", "test_fft_plan",
     "test_fixture_admission_snapshot", "test_fixture_path_policy", "test_fusion", "test_guarded_fixture",
     "test_hierarchy", "test_metric_observed_flat", "test_multiview",
-    "test_native_capture", "test_pcm_checkpoint", "test_phase_path", "test_probe_admission_integrity", "test_probe_fixture_contract",
+    "test_native_capture", "test_pcm_checkpoint", "test_pcm_ring", "test_phase_path", "test_probe_admission_integrity", "test_probe_fixture_contract",
     "test_probe_start", "test_quality", "test_receipt_reentry", "test_relation_time", "test_resource_envelope", "test_section",
     "test_section_capture", "test_section_context", "test_shadow",
     "test_shadow_probe_request", "test_slower_metric",
@@ -97,6 +97,25 @@ def resource_observations(stdout):
     return result
 
 
+def ring_observations(stdout):
+    expected = [(case, round_id) for case in ("dense_90s", "stereo_24s", "hires_2s")
+                for round_id in range(3)]
+    rows = [line.split() for line in stdout.splitlines() if line.startswith("RING ")]
+    if len(rows) != len(expected):
+        raise ValueError("ring observation count")
+    result = []
+    for (case, round_id), row in zip(expected, rows):
+        if (len(row) != 7 or row[1] != case or row[2] != str(round_id) or
+                any(not re.fullmatch(r"[0-9]{1,15}", v) for v in row[3:])):
+            raise ValueError("ring observation shape")
+        features, checks, old_us, ring_us = map(int, row[3:])
+        if min(features, checks, old_us, ring_us) <= 0:
+            raise ValueError("ring observation not positive")
+        result.append({"case": case, "round": round_id, "features": features,
+                       "checks": checks, "r1_us": old_us, "ring_us": ring_us})
+    return result
+
+
 def run_test(name, root, work, options):
     binary = work / (name + ".exe")
     flags = ["-std=c++17", "-Wall", "-Wextra", "-Wpedantic", "-Werror"]
@@ -117,9 +136,10 @@ def run_test(name, root, work, options):
         status = "FAIL"
         stderr += "\nmissing or invalid assertion summary"
     observations = None
-    if status == "PASS" and name == "test_resource_envelope":
+    if status == "PASS" and name in ("test_resource_envelope", "test_pcm_ring"):
         try:
-            observations = resource_observations(stdout)
+            observations = (resource_observations(stdout) if name == "test_resource_envelope"
+                            else ring_observations(stdout))
         except ValueError as error:
             status = "FAIL"
             count = None
@@ -129,8 +149,12 @@ def run_test(name, root, work, options):
            "detail": stdout.strip().splitlines()[-1] if status == "PASS"
            else (stdout + stderr)[-8000:]}
     if observations is not None:
-        row["observation_scope"] = "PORTABLE_SYNTHETIC_DIAGNOSTIC"
-        row["resource_observations"] = observations
+        if name == "test_resource_envelope":
+            row["observation_scope"] = "PORTABLE_SYNTHETIC_DIAGNOSTIC"
+            row["resource_observations"] = observations
+        else:
+            row["observation_scope"] = "PORTABLE_PAIRED_FEATURE_DIAGNOSTIC"
+            row["ring_observations"] = observations
     return row
 
 
