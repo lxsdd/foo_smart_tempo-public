@@ -73,13 +73,13 @@ inline FeatureGeometry feature_geometry(unsigned rate){
  return {n,std::max<std::size_t>(1,rate/200)};
 }
 class Extractor {
- Features out_; std::deque<std::array<float,8>> pcm_; std::vector<double> prev_,win_; Frame start_=0,next_=0; bool active_=false,finished_=false,failed_=false,have_prev_=false; std::size_t limit_;
+ Features out_; std::deque<std::array<float,8>> pcm_; std::vector<double> prev_,win_; Frame start_=0,next_=0; bool active_=false,finished_=false,failed_=false,have_prev_=false,busy_=false; std::size_t limit_;
  // Bounded scratch storage reused across windows and channels.
  std::optional<FftPlan> plan_;std::vector<std::complex<double>> work_;std::vector<double> mag_;
  std::vector<std::size_t> band_;std::array<unsigned,bands> counts_{};
- void emit(){
+ void emit(WorkPoll& poll){
   const auto n=out_.fft_size;auto& a=work_;auto& mag=mag_;std::fill(mag.begin(),mag.end(),0.);double energy=0;
-  for(unsigned c=0;c<out_.channels;++c){for(std::size_t i=0;i<n;++i){double v=pcm_[i][c];energy+=v*v;a[i]=v*win_[i];}plan_->apply(a);for(std::size_t k=1;k<mag.size();++k)mag[k]+=std::norm(a[k]);}
+  for(unsigned c=0;c<out_.channels;++c){poll.check();for(std::size_t i=0;i<n;++i){double v=pcm_[i][c];energy+=v*v;a[i]=v*win_[i];}plan_->apply(a);poll.check();for(std::size_t k=1;k<mag.size();++k)mag[k]+=std::norm(a[k]);}
   Feature f{};f.center=checked_add(start_,n/2);f.rms=std::sqrt(energy/(n*out_.channels));
   for(std::size_t k=1;k<mag.size();++k){auto b=band_[k];double v=std::log1p(100*std::sqrt(mag[k]/out_.channels)/n);if(have_prev_)f.flux[b]+=std::max(0.0,v-prev_[k]);prev_[k]=v;}
   for(std::size_t b=0;b<bands;++b)if(counts_[b])f.flux[b]/=counts_[b];
@@ -98,18 +98,22 @@ class Extractor {
  }
  // Caller supplies actual decoded frames, in increasing track-relative order.
  // Reject overlap rather than silently count it; gaps explicitly reset spectral history.
- void push(Frame first,const float* interleaved,std::size_t count){
-  if(finished_||failed_)throw std::logic_error("extractor closed");
-  try {if(!count||!interleaved||count>std::numeric_limits<std::size_t>::max()/out_.channels)throw std::invalid_argument("PCM block");
+ // The callback is borrowed only for this call. Reentry cannot mutate the
+ // in-flight state; a propagated cancellation poisons the entire extractor.
+ void push(Frame first,const float* interleaved,std::size_t count,const Checkpoint& checkpoint={}){
+  if(finished_||failed_||busy_)throw std::logic_error("extractor closed or busy");
+  busy_=true;
+  try {WorkPoll poll(checkpoint);poll.check();if(!count||!interleaved||count>std::numeric_limits<std::size_t>::max()/out_.channels)throw std::invalid_argument("PCM block");
   Frame end=checked_add(first,count);if(active_&&first<next_)throw std::invalid_argument("overlap/backward PCM");
-  for(std::size_t i=0;i<count*out_.channels;++i)if(!std::isfinite(interleaved[i])||std::abs(interleaved[i])>1.0f)throw std::invalid_argument("invalid normalized PCM");
+  for(std::size_t i=0;i<count*out_.channels;++i){poll.tick();if(!std::isfinite(interleaved[i])||std::abs(interleaved[i])>1.0f)throw std::invalid_argument("invalid normalized PCM");}
   if(!active_||first!=next_){if(out_.runs.size()>=4096)throw std::length_error("run budget exhausted");pcm_.clear();have_prev_=false;start_=first;out_.runs.push_back({{first,end},{}});active_=true;}
   else out_.runs.back().decoded.end=end;
   out_.read_frames=checked_add(out_.read_frames,count);next_=end;
-  for(std::size_t i=0;i<count;++i){std::array<float,8> f{};for(unsigned c=0;c<out_.channels;++c)f[c]=interleaved[i*out_.channels+c];pcm_.push_back(f);if(pcm_.size()==out_.fft_size)emit();}
-  }catch(...){failed_=true;throw;}
+  for(std::size_t i=0;i<count;++i){poll.tick();std::array<float,8> f{};for(unsigned c=0;c<out_.channels;++c)f[c]=interleaved[i*out_.channels+c];pcm_.push_back(f);if(pcm_.size()==out_.fft_size)emit(poll);}
+  poll.check();busy_=false;
+  }catch(...){busy_=false;failed_=true;throw;}
  }
- Features finish(){if(finished_||failed_)throw std::logic_error("extractor closed");finished_=true;return std::move(out_);}
+ Features finish(){if(finished_||failed_||busy_)throw std::logic_error("extractor closed or busy");finished_=true;return std::move(out_);}
 };
 struct Event {Frame frame; double strength; Band flux;};
 inline std::vector<Event> events(const FeatureRun& r,std::uint32_t rate,std::size_t hop,const Checkpoint& checkpoint={}){

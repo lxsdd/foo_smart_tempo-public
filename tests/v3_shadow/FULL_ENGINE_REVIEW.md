@@ -852,3 +852,40 @@ startup_failure 47717210430, no actual v3 native jobs. Recovery remains
 AGENT-owned. No source/CI/branch/task changes outside this CHAT draft.
 Review remains OPEN; complete integrated regression, remaining
 cancellation/resource review and independent native/paired comparison.
+
+
+## Tranche G6 — integrated CI baseline and PCM cancellation boundaries
+
+Exact G5 engine subtree ffcf579d146b03c064d928d0f1fd10338ce55695
+qualified on source commit 121869fae5e71cebf02fe30328c9f099e7a93f34,
+public CI 47806677451. GCC 13.3.0 job 146586270440 and Clang 18.1.3
+job 146586270721 both ran the exact full manifest with ASan/UBSan:
+36/36 suites, 6334 assertions and 5/5 runner self-tests each.
+Both full receipts, exact checkout SHA, runner/selftest blob IDs and
+zero artifacts independently read. Legacy source job remains FAIL at
+the unchanged Win32 diagnostic/no-write gate; SDK and ordinary
+Win32/x64 loads passed. Separate native v3 is still NOT_RUN.
+Portable baseline is no longer dependent on local DNS.
+
+C22: WorkPoll borrows a named callback, not a temporary std::function.
+Delete rvalue construction to prevent an immediately dangling reference.
+C23: Extractor::push accepts a per-call checkpoint, polls during PCM
+validation and frame ingestion and before/after each channel FFT.
+ShadowSession forwards its existing callback inside the original
+4096-frame chunks. Cancellation poisons both layers; reentrant push
+and finish reject while a push is active. No change to FFT arithmetic,
+window geometry, feature values, candidate thresholds or decision
+ordering is intended. One channel transform is bounded by the existing
+8192-point FFT cap; this is cooperative polling, not a hard real-time
+latency guarantee. Callback still requires valid immutable inputs and
+serialized caller ownership, not a new concurrent/thread-safe API.
+
+New test_pcm_checkpoint covers named/temporary callback admission,
+bit-identical feature values across rates/channels/chunks/gaps,
+cancellation at six actual validation/ingestion/FFT/return boundaries,
+terminal failed extractors/sessions and denied callback reentry.
+Registered as the 37th portable suite. All new source/test results
+require actual exact-SHA hosted GCC/Clang sanitizer execution;
+no local compile or candidate PASS claimed at publication.
+Full review, native resource/no-write and paired superiority remain
+open. No workflow, Legacy, AGENT, default branch or writer change.
