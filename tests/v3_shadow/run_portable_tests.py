@@ -19,7 +19,7 @@ PORTABLE = (
     "test_fixture_admission_snapshot", "test_fixture_path_policy", "test_fusion", "test_guarded_fixture",
     "test_hierarchy", "test_metric_observed_flat", "test_multiview",
     "test_native_capture", "test_pcm_checkpoint", "test_phase_path", "test_probe_admission_integrity", "test_probe_fixture_contract",
-    "test_probe_start", "test_quality", "test_relation_time", "test_section",
+    "test_probe_start", "test_quality", "test_receipt_reentry", "test_relation_time", "test_section",
     "test_section_capture", "test_section_context", "test_shadow",
     "test_shadow_probe_request", "test_slower_metric",
     "test_tempo_stats_work", "test_track_phase_continuity", "test_tracking", "test_tracking_integrity",

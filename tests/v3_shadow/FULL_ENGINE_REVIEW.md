@@ -1204,3 +1204,61 @@ workflow recovery merely to repin this pending fix. Once H1 passes
 both full development jobs, independently review/import the bounded
 delta for final qualification before accepting a new reference.
 No work in AGENT, main, Legacy, controller, task or workflow.
+
+
+## H1 exact qualification and H2 bounded receipt reentry correction (C31)
+
+H1 source `cac9702fd9493a43aaeed57d376cfdc4b110a24f`, tree
+`bbb553970f10a63447f1cb1040da4c97367f4906`, v3 subtree
+`540d3447f5db68660586b121d31fd4b91ca49198` is FULL_PORTABLE PASS.
+Actual run [47887856965](https://github.com/lxsdd/foo_smart_tempo-public/actions/runs/47887856965),
+GCC 13.3.0 job 146869943311 and Clang 18.1.3 job 146869943471:
+38/38 suites, 9448 assertions and 5 runner self-tests each, both
+ASan/UBSan, exact checkout SHA before and after, runner blob
+2a96b724bc36db094b3fcbf2dcaea1de2ad8e3c9, selftest blob
+1c7b6f25b80b52e404e56f2dfde0644f032f2429, zero artifacts.
+Fixture admission snapshot 24/24 and guarded fixture 25/25 each.
+Whole workflow FAIL at unchanged Legacy Win32 diagnostic/no-write.
+H1 is the corrected reviewed portable input, not a native PASS.
+
+C31: The original bounded ReceiptBuffer checked remaining size
+before invoking a checkpoint and did not exclude synchronous
+reentrant writes or finish. A nested write could consume the
+remaining budget before the outer append, and nested finish could
+deliver partial bytes. Reproduced on the actual original header,
+not an observed native host exploit. The host serializer normally
+keeps the buffer local; the defect is in its reusable output
+transaction API, not the musical selection path.
+
+Take an explicit busy-state guard during append and seal. Reentrant
+mutation or finish poisons the transaction even when the callback
+catches the exception; check the failed/stream state after callback
+return. Do not retry or publish partial bytes. Preserve the existing
+byte budget, checkpoint cadence, serialization arithmetic and
+ordinary exact bytes. Still a synchronous caller-owned API, not
+general concurrent safety or protection against arbitrary stream
+buffer replacement or object destruction by the caller.
+
+Exact original header 9f913fd1610f7e906c95690c197eddf3095c8d9c
+reconstructed and Git hash checked locally. New
+test_receipt_reentry.cpp ef763bf395fd15536580acb16ec2b06bd9ac6cba
+covers nested bulk/character/direct streambuf writes and finish at
+the first and second chunk, caught and propagated errors, final
+seal reentry, cleared stream, exact successful multi-chunk output
+and original limit/cancellation. Both GCC and Clang ASan/UBSan:
+original 19 PASS / 28 FAIL (exit 1), candidate 47/47 PASS (exit 0).
+Local candidate header 4fcbcdafce5c29b6457af5cc2f04d6c4b39a5738.
+C++17 -O1 -g, strict warnings as errors, nonrecovering ASan/UBSan,
+non-PIE sanitizer executables. Scoped Clang --analyze of the same
+header/test translation unit exited zero without emitted diagnostics;
+not a full static-analysis campaign. Add suite 39 to original
+manifest. Integrated H2 results pending actual exact-source CI.
+
+Independent PR46 at observed 00b22ef13bc8890d54f232939b215829e7e3de4d
+still pins H; native startup_failure run 47881327017. The authorized
+alternative native job is not yet published there. Do not delay
+that recovery with speculative source churn. H and H1 identities
+are immutable; after actual H2 gate, review the complete bounded
+H-to-H2 delta as a single input for eventual qualification rather
+than importing every intermediate commit. No AGENT write, CI change,
+new threshold, Legacy change, production activation or release.
