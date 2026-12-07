@@ -26,8 +26,8 @@ inline std::vector<Warning> warnings(const Fusion& f,const std::vector<View>& vs
    const Pulse *a=nullptr,*b=nullptr;for(auto& p:v.global.pulses){if(p.id==q.a)a=&p;if(p.id==q.b)b=&p;}
    if(!a||!b)throw std::logic_error("relation identity");
    if(!repeated(*a,span,rate)||!repeated(*b,span,rate))continue;
-   if(aligned(*a,*base,rate))out.push_back({base->id,b->id,a->id,i,WarningKind::raw_noninteger_conflict});
-   else if(aligned(*b,*base,rate))out.push_back({base->id,a->id,b->id,i,WarningKind::raw_noninteger_conflict});
+   if(aligned(*a,*base,rate,checkpoint))out.push_back({base->id,b->id,a->id,i,WarningKind::raw_noninteger_conflict});
+   else if(aligned(*b,*base,rate,checkpoint))out.push_back({base->id,a->id,b->id,i,WarningKind::raw_noninteger_conflict});
   }
  }
  // Detect stronger event density on two different original spectral regions.
@@ -35,10 +35,10 @@ inline std::vector<Warning> warnings(const Fusion& f,const std::vector<View>& vs
  for(unsigned i=5;i<8;++i)for(unsigned j=i+1;j<8;++j){check();auto& a=vs[i];auto& b=vs[j];auto span=a.global.observations.at(0).decoded;
   for(auto& p:a.global.pulses){check();auto ep=measure(p,a.global.onsets[0],span,rate,checkpoint);const auto ratio=p.bpm/base->bpm;if(!std::isfinite(ratio)||ratio<1.5||ratio>=4.5)continue;auto n=std::lround(ratio);
    if(n<2||n>4||!near(p.bpm/base->bpm,double(n),.015)||ep.occupancy<.75||ep.phase_coherence<.8||ep.event_fraction<.20||!repeated(p,span,rate))continue;
-   auto tol=Frame(std::min(.025*rate,.10*60.*rate/p.bpm));if(matching(base->matched,p.matched,tol)<.85*base->matched.size())continue;
+   auto tol=Frame(std::min(.025*rate,.10*60.*rate/p.bpm));if(matching(base->matched,p.matched,tol,checkpoint)<.85*base->matched.size())continue;
    for(auto& q:b.global.pulses){check();auto eq=measure(q,b.global.onsets[0],span,rate,checkpoint);
     if(eq.occupancy<.75||eq.phase_coherence<.8||eq.event_fraction<.20||!repeated(q,span,rate)||!near(p.bpm,q.bpm,.008))continue;
-    const bool phase=aligned(p,q,rate)&&matching(base->matched,q.matched,tol)>=.85*base->matched.size();
+    const bool phase=aligned(p,q,rate,checkpoint)&&matching(base->matched,q.matched,tol,checkpoint)>=.85*base->matched.size();
     out.push_back({base->id,p.id,q.id,i,phase?WarningKind::raw_nested_faster_grid:WarningKind::raw_faster_tempo_phase_unproven});
    }
   }

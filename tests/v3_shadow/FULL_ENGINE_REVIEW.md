@@ -969,3 +969,38 @@ arithmetic/schema/threshold changes. No local full compile claim.
 New exact-SHA integrated qualification required; G7 is the last fully
 qualified portable source until both legs succeed. No new feature
 block while this gate is red. Native AGENT remains independently owned.
+
+
+## Tranche G9 — decision-path phase matching and fusion replay
+
+G8a exact commit a69b41c3722577f831d8c22c5c12e72a9261eb3c,
+subtree 8148ec8d8d8dce7b0f1711618bb90f01da63d59d, CI 47827923003:
+GCC 13.3.0 job 146659016747 and Clang 18.1.3 job 146659016723,
+37/37 portable suites, 9400 assertions each, 5/5 runner self-tests,
+ASan/UBSan, exact checkout and full receipts verified, zero artifacts.
+Section context 2104/2104 each. Inherited source job FAIL at frozen
+Win32 diagnostic/no-write; separate native v3 NOT_RUN.
+
+C27: Shared one-to-one phase matcher now accepts the existing
+cooperative checkpoint. Propagate it through active tracking overlap,
+fusion grouping, hierarchy veto, recovery and raw warning matches.
+Add polling to fusion ordering, nested family scans, final result
+and full replay member comparisons. Borrow already-owned immutable
+family members for recovery proposals rather than copying their beat
+vectors again; their owners remain alive and unchanged through the
+decision. Same ordering, tie-breaks, thresholds, matches and witness
+identities; no new candidate or confidence calibration.
+Original fusion regression adds a 4096-event exact match, inner/final
+cancellation, preserved source arrays, complete fusion replay and
+late-cancellation checks on actual generated PCM. Exact-SHA integrated
+qualification pending. No native latency or analytical gain inferred.
+
+Closing-review scope: complete the remaining material provenance and
+evidence-completeness dispositions, including optional meter/slower
+evidence and active versus exploratory decision paths. Separate native
+lease, decoder, no-write, resource and independent comparative
+acceptance from portable closure. Do not indefinitely extend this
+review through cosmetic refactoring; freeze a reviewed source for the
+independent qualification lane once material findings are resolved.
+Native workflow repair and pin/import remain AGENT-owned.
+No workflow, Legacy, other branch, production writer or release change.

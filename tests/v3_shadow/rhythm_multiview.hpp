@@ -37,8 +37,8 @@ inline const Pulse* selected(const View& v){
 struct CrossView {unsigned a,b; Identity source_a,source_b; double bpm_a,bpm_b; double exclusive_a,exclusive_b; unsigned numerator,denominator;};
 // One-to-one timestamp matching allows different band attack delays;
 // exclusive-event fractions are diagnostic, not a conflict decision.
-inline std::size_t matching(const std::vector<Frame>& a,const std::vector<Frame>& b,Frame tolerance){
- return match_frames(a.begin(),a.end(),b.begin(),b.end(),tolerance);
+inline std::size_t matching(const std::vector<Frame>& a,const std::vector<Frame>& b,Frame tolerance,const Checkpoint& checkpoint={}){
+ return match_frames(a.begin(),a.end(),b.begin(),b.end(),tolerance,checkpoint);
 }
 inline std::vector<CrossView> cross_relations(const std::vector<View>& views,unsigned rate){
  if(!rate)throw std::invalid_argument("rate");
