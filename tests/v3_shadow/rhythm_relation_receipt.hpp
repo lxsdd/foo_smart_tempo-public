@@ -5,8 +5,8 @@
 namespace smart_tempo::rhythm_r3 {
 // Recompute from original observed candidate objects, rather than accepting a
 // mutable copy of a relation ledger. This is diagnostic, not terminal output.
-inline void relation_view_json(std::ostream& o,const ResearchResult& r,std::size_t observation,unsigned rate,unsigned view){
- const auto board=relation_evidence(r,observation,rate);
+inline void relation_view_json(std::ostream& o,const ResearchResult& r,std::size_t observation,unsigned rate,unsigned view,const Checkpoint& checkpoint={}){
+ const auto board=relation_evidence(r,observation,rate,checkpoint);
  auto id=[&](Identity x){o<<'['<<x.analysis<<','<<x.serial<<']';};
  o<<std::setprecision(17)<<"{\"view\":"<<view<<",\"pairs\":[";
  bool sep=false;
@@ -19,11 +19,11 @@ inline void relation_view_json(std::ostream& o,const ResearchResult& r,std::size
  o<<"]}";
 }
 // Full raw and three raw band views; do not treat correlated views as votes.
-inline void relation_raw_views_json(std::ostream& o,const std::vector<rhythm_r5b::View>& views,unsigned rate){
+inline void relation_raw_views_json(std::ostream& o,const std::vector<rhythm_r5b::View>& views,unsigned rate,const Checkpoint& checkpoint={}){
  if(!rate||views.size()!=8||views[0].global.observations.size()!=1)throw std::invalid_argument("relation evidence view count");
  const auto extent=views[0].global.observations[0].decoded;
  for(unsigned i=4;i<8;++i){const auto& v=views[i];if(v.index!=i||v.global.observations.size()!=1||v.global.observations[0].id.analysis!=1+8192ULL*i||v.global.observations[0].decoded.begin!=extent.begin||v.global.observations[0].decoded.end!=extent.end)throw std::invalid_argument("relation evidence view identity");}
  o<<"{\"schema\":\"rhythm-noninteger-relations-v1\",\"views\":[";
- for(unsigned i=4;i<8;++i){if(i!=4)o<<',';relation_view_json(o,views[i].global,0,rate,i);}o<<"]}";
+ for(unsigned i=4;i<8;++i){if(i!=4)o<<',';relation_view_json(o,views[i].global,0,rate,i,checkpoint);}o<<"]}";
 }
 } // namespace

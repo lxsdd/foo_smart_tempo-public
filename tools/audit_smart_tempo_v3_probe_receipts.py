@@ -11,7 +11,7 @@ import json
 import math
 from pathlib import Path
 
-PINNED_ENGINE_SHA = "6410ebd21ff2aa67043fa00606da058f5afe12d6"
+PINNED_ENGINE_SHA = "1a38e14e51a6d0e8680de22dd1f24caaa1fd274d"
 ARCHITECTURES = {"x86", "x64"}
 
 

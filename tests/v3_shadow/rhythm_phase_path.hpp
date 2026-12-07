@@ -4,25 +4,13 @@
 namespace smart_tempo::rhythm_r5e {
 using namespace rhythm_r5d;
 // Research path only. No replacement of scalar fusion or write eligibility.
-enum class Edge { gap, no_overlap, tempo_change, insufficient, coherent, conflict };
+using Edge=PhaseEdge;
 inline const char* edge_name(Edge e){switch(e){case Edge::gap:return "gap";case Edge::no_overlap:return "no_overlap";case Edge::tempo_change:return "tempo_change";case Edge::insufficient:return "insufficient";case Edge::coherent:return "coherent";default:return "conflict";}}
-struct Link {Edge kind;std::size_t a=0,b=0,shared=0;Frame tolerance=0;};
-inline Link link(const SliceChoice& a,const SliceChoice& b,unsigned rate){
- if(!rate)throw std::invalid_argument("clock");
- if(!a.source||!b.source)return {Edge::gap};
- Span s{std::max(a.support.begin,b.support.begin),std::min(a.support.end,b.support.end)};
- if(s.begin>=s.end)return {Edge::no_overlap};
- if(!near(a.bpm,b.bpm,.04))return {Edge::tempo_change};
- auto i=std::lower_bound(a.matched.begin(),a.matched.end(),s.begin),ie=std::lower_bound(i,a.matched.end(),s.end);
- auto j=std::lower_bound(b.matched.begin(),b.matched.end(),s.begin),je=std::lower_bound(j,b.matched.end(),s.end);
- Link l{Edge::insufficient,std::size_t(ie-i),std::size_t(je-j),0,Frame(std::min(.025*rate,.10*60.*rate/std::max(a.bpm,b.bpm)))};
- while(i!=ie&&j!=je){auto x=*i,y=*j;if((x>y?x-y:y-x)<=l.tolerance){++l.shared;++i;++j;}else if(x<y)++i;else ++j;}
- if(std::min(l.a,l.b)>=2)l.kind=l.shared>=.7*std::max(l.a,l.b)?Edge::coherent:Edge::conflict;
- return l;
-}
+using Link=PhaseOverlap;
+inline Link link(const SliceChoice& a,const SliceChoice& b,unsigned rate){return phase_overlap(a,b,rate);}
 struct Path {std::vector<std::vector<SliceChoice>> board;std::vector<std::size_t> selected;std::vector<Link> links;std::vector<BeatSegment> segments;double score=0,coverage=0;};
 inline double emission(const SliceChoice& c,unsigned rate){return c.source?double(c.owned.end-c.owned.begin)/(3.*rate)*(c.evidence.score-.58):0.;}
-inline double cost(const SliceChoice& a,const SliceChoice& b){if(!a.source&&!b.source)return 0;if(!a.source||!b.source)return .04;return .10*std::min(2.,std::abs(std::log(a.bpm/b.bpm)))+(near(a.bpm,b.bpm,.15)?0:.08);}
+inline double cost(const SliceChoice& a,const SliceChoice& b){return transition_cost(bool(a.source),bool(b.source),a.bpm,b.bpm);}
 // All admitted nodes remain in the board; conflict is a disallowed edge, not a
 // fabricated veto on the source itself. Other unproven edges split beat segments.
 inline Path solve(std::vector<std::vector<SliceChoice>> board,unsigned rate,Span extent){

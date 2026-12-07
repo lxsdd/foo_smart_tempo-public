@@ -9,21 +9,22 @@ struct RelationWindow {
  std::size_t matched_a,matched_b,shared;
  bool supported_a,supported_b;
 };
-inline std::vector<RelationWindow> relation_windows(const Pulse& a,const Pulse& b,Span span,unsigned rate){
+inline std::vector<RelationWindow> relation_windows(const Pulse& a,const Pulse& b,Span span,unsigned rate,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
  if(!rate||span.begin>=span.end||!std::isfinite(a.bpm)||!std::isfinite(b.bpm)||a.bpm<=0||b.bpm<=0)throw std::invalid_argument("relation window clock");
  auto valid=[&](const std::vector<Frame>& x){return std::is_sorted(x.begin(),x.end())&&std::adjacent_find(x.begin(),x.end())==x.end()&&(x.empty()||(x.front()>=span.begin&&x.back()<span.end));};
  if(!valid(a.matched)||!valid(b.matched))throw std::invalid_argument("relation window frames");
  const Frame width=Frame(rate)*6,tail=Frame(rate)*3;
  std::vector<RelationWindow> out;
  auto ai=a.matched.begin(),bi=b.matched.begin();
- for(Frame start=span.begin;start<span.end;){
+ for(Frame start=span.begin;start<span.end;){poll.tick();
   if(out.size()>=4096)throw std::length_error("relation window budget");
   const Frame remaining=span.end-start;
   const Frame end=start+(remaining<width+tail?remaining:width);
   auto ae=std::lower_bound(ai,a.matched.end(),end),be=std::lower_bound(bi,b.matched.end(),end);
   const auto na=std::size_t(ae-ai),nb=std::size_t(be-bi);
   std::size_t shared=0;
-  while(ai!=ae&&bi!=be){if(*ai==*bi){++shared;++ai;++bi;}else if(*ai<*bi)++ai;else ++bi;}
+  while(ai!=ae&&bi!=be){poll.tick();if(*ai==*bi){++shared;++ai;++bi;}else if(*ai<*bi)++ai;else ++bi;}
   // Reuse the existing exploratory sustained-support and exclusivity points.
   // A local bin with fewer than three observed beats is not a witness.
   auto supported=[&](std::size_t n,double bpm){return n>=3&&n>=.65*double(end-start)*bpm/(60.*rate)&&1.-double(shared)/n>=.35;};

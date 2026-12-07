@@ -14,7 +14,7 @@ inline std::vector<Accent> accent_profiles(const Member& m,const FeatureRun& raw
 inline std::vector<PhaseLink> phase_links(const Track& t,unsigned rate){
  if(!rate)throw std::invalid_argument("phase clock");
  std::vector<PhaseLink> out;
- for(std::size_t i=1;i<t.choices.size();++i){auto& a=t.choices[i-1];auto& b=t.choices[i];if(!a.source||!b.source||!near(a.bpm,b.bpm,.04))continue;Span o{std::max(a.support.begin,b.support.begin),std::min(a.support.end,b.support.end)};if(o.begin>=o.end)continue;auto cut=[&](const std::vector<Frame>& v){return std::vector<Frame>(std::lower_bound(v.begin(),v.end(),o.begin),std::lower_bound(v.begin(),v.end(),o.end));};auto x=cut(a.matched),y=cut(b.matched);auto tol=Frame(std::min(.025*rate,.10*60.*rate/std::max(a.bpm,b.bpm)));auto common=matching(x,y,tol);bool ok=x.size()>=2&&y.size()>=2&&common>=.7*std::max(x.size(),y.size());out.push_back({*a.source,*b.source,o,x.size(),y.size(),common,ok,std::move(x),std::move(y),tol});}
+ for(std::size_t i=1;i<t.choices.size();++i){auto& a=t.choices[i-1];auto& b=t.choices[i];if(!a.source||!b.source||!near(a.bpm,b.bpm,.04))continue;Span o{std::max(a.support.begin,b.support.begin),std::min(a.support.end,b.support.end)};if(o.begin>=o.end)continue;auto cut=[&](const std::vector<Frame>& v){return std::vector<Frame>(std::lower_bound(v.begin(),v.end(),o.begin),std::lower_bound(v.begin(),v.end(),o.end));};auto x=cut(a.matched),y=cut(b.matched);auto phase=phase_overlap(a,b,rate);out.push_back({*a.source,*b.source,o,phase.a,phase.b,phase.shared,phase.kind==PhaseEdge::coherent,std::move(x),std::move(y),phase.tolerance});}
  return out;
 }
 inline Hierarchy hierarchy(const Fusion& f,const std::vector<View>& vs,const FeatureRun& raw,unsigned rate){
@@ -63,12 +63,12 @@ inline MetricPreference metric_preference(const Fusion& f,const Hierarchy& h,uns
 // feature run is still available. No full-family cost or new terminal selector.
 struct MetricAssessment {std::vector<Identity> witnesses;std::vector<Accent> profiles;MetricPreference preference;};
 inline bool metric_cycle(unsigned witness,unsigned cycle){return cycle==2||(witness==2&&cycle==4);}
-inline std::optional<MetricAssessment> assess_metric(const Fusion& f,const FeatureRun& raw,unsigned rate){
+inline std::optional<MetricAssessment> assess_metric(const Fusion& f,const FeatureRun& raw,unsigned rate,const Checkpoint& checkpoint={}){
  if(!metric_eligible(f,rate))return std::nullopt;
  MetricAssessment result;result.witnesses=f.decision_witnesses;
  for(unsigned i=0;i<3;++i){auto id=result.witnesses[i];if(!id.analysis||!id.serial||std::find(result.witnesses.begin(),result.witnesses.begin()+i,id)!=result.witnesses.begin()+i)throw std::invalid_argument("invalid metric witnesses");
   auto m=metric_member(f,id);if(!m)continue;
-  for(auto a:accent_profiles(m->id,m->bpm,m->matched,raw,rate,true))if(metric_cycle(i,a.cycle))result.profiles.push_back(std::move(a));
+  for(auto a:accent_profiles(m->id,m->bpm,m->matched,raw,rate,true,checkpoint))if(metric_cycle(i,a.cycle))result.profiles.push_back(std::move(a));
  }
  Hierarchy h;h.accents=result.profiles;result.preference=metric_preference(f,h,rate);return result;
 }

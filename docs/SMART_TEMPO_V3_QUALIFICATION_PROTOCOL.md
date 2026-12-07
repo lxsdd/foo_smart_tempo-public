@@ -6,23 +6,26 @@ It does not claim musical superiority or product acceptance.
 
 ## Candidate pin and separation
 
-- Engine source: CHAT PR #45, branch `chat/smart-tempo-v3-engine`, reviewed
-  commit `6410ebd21ff2aa67043fa00606da058f5afe12d6`, full tree
-  `e70aec077b208aa903447340d38677c735a1ab27`; isolated
-  `tests/v3_shadow/` subtree `a3fcb4249856c4769c7363d0c22181157cd562a8`.
-- This is the newest independently reviewed source baseline on PR #45, authored
-and committed by `lxsdd`; its independent full-engine review is explicitly
-OPEN and incomplete (17/27 portable suites, no acceptance). The current PR #45
-head is newer and is not substituted for this reviewed pin. The pinned source
-directly descends
-  from the previously reviewed `4f8fef942b476badea8d40b05b22d23698e207e4`.
-  The new phase-continuity block requires observed one-to-one beat support
-  across overlapping adjacent windows before joining beat segments. It can
-  change segment membership and derived research coverage/status; the
-  candidate path, measured local BPMs, production writer and Legacy code are
-  unchanged. The source history reports focused C++ controls, but those are
-  not native host qualification or independent musical-superiority evidence.
-  The isolated `tests/v3_shadow/` path is not linked into the ordinary
+- Engine source: CHAT PR #45, branch `chat/smart-tempo-v3-engine`, verified
+  source commit `1a38e14e51a6d0e8680de22dd1f24caaa1fd274d`, full Git tree
+  `9627840d22aededbb56f494734673f8d7f1a1493`; upstream
+  `tests/v3_shadow/` tree `ffcf579d146b03c064d928d0f1fd10338ce55695`.
+- Provenance check: the exact PR #45 head is 11 commits ahead of the prior
+  reviewed pin `6410ebd21ff2aa67043fa00606da058f5afe12d6`; GitHub's compare
+  reports that pin as the merge base and all 11 commits list `lxsdd` as author
+  and committer. They are unsigned (`verified=false`). Each of the 73
+  implementation/test file contents imported here was fetched from that exact
+  commit and its Git blob SHA matched the recursive Git tree. The import omits
+  CHAT review prose and replaces the old research README with this source-only
+  note; no archive hash, private media, private reference or external code was
+  imported. The imported directory tree is `073add31b5dd040210b6e8835facababc42970d4`, pinned by the workflow.
+- The complete current portable suite was independently run against those
+  exact source bytes: 36/36 suites and 6,334 assertions passed with GCC 14.2,
+  C++17, `-O2`, strict warnings-as-errors. The portable runner reports
+  `native=NOT_RUN`. This does not close the CHAT's full architecture review,
+  establish native host execution, prove musical superiority, or clear binary
+  redistribution. The source issue remains separate from binary clearance.
+  The imported `tests/v3_shadow/` path is not linked into the ordinary
   component; its host probe remains opt-in and requires an input-only header.
 - PR #46 imports only byte-identical, reviewed source/test blobs from this
   exact pin. It does not import private archives, external dependencies,
@@ -136,15 +139,14 @@ evidence.
 
 ## Current source pin and review boundary
 
-At qualification bootstrap, PR #45 head was
-`448bf813262e9026ac562cd0cd4d9d753f021246`; the newest independent review
-baseline was `6410ebd21ff2aa67043fa00606da058f5afe12d6`. Git tree `e70aec077b208aa903447340d38677c735a1ab27` and the complete
-`tests/v3_shadow/` subtree `a3fcb4249856c4769c7363d0c22181157cd562a8` were verified at that commit.
-PR #46 imports the 59-file subtree by exact blob identity. The review report
-at the newer CHAT head says its full review is OPEN and incomplete; this pin
-is a research candidate, not an accepted engine. No later CHAT source is
-imported. Source review does not grant binary redistribution clearance;
-issue #2 remains open.
+PR #46 now pins CHAT head `1a38e14e51a6d0e8680de22dd1f24caaa1fd274d`
+(full tree `9627840d22aededbb56f494734673f8d7f1a1493`) and imports only the
+73 source/test files with exact upstream blob identities. The CHAT prose files
+are excluded; the branch's sanitized source README and the exact imported
+directory tree `073add31b5dd040210b6e8835facababc42970d4` are covered by
+separate pins. The engine is a research
+candidate, not an accepted product engine. Source verification does not grant
+binary redistribution clearance; issue #2 remains open.
 
 The registered exact-branch push workflow exercises only the isolated v3
 capture probe on synthetic fixtures and audits receipts without labels. It

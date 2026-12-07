@@ -1,6 +1,7 @@
 #pragma once
 // Portable read-only PCM research engine; no foobar SDK or metadata input.
 #include "rhythm_contract.hpp"
+#include "rhythm_work.hpp"
 #include <array>
 #include <complex>
 #include <deque>
@@ -13,6 +14,32 @@ using Band=std::array<double,bands>;
 struct Feature { Frame center; Band flux{}; double rms=0; };
 struct FeatureRun { Span decoded; std::vector<Feature> frames; };
 struct Features { std::uint32_t rate; unsigned channels; std::size_t fft_size,hop; Frame read_frames=0; std::vector<FeatureRun> runs; };
+// Shared input contract. Subsets may retain their original decoded extent;
+// read_frames and complete FFT-edge coverage are deliberately not inferred.
+inline void validate_feature_clock(unsigned rate,std::size_t hop){
+ if(!rate||rate>192000||!hop||hop>rate)throw std::invalid_argument("feature clock");
+}
+inline void validate_feature_run(const FeatureRun& r,std::size_t contiguous_hop=0,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
+ if(r.decoded.begin>=r.decoded.end)throw std::invalid_argument("feature extent");
+ Frame previous=0;bool first=true;
+ for(const auto& x:r.frames){poll.tick();
+  if(x.center<r.decoded.begin||x.center>=r.decoded.end||(!first&&(x.center<=previous||(contiguous_hop&&x.center-previous!=contiguous_hop))))throw std::invalid_argument("feature frame clock");
+  if(!std::isfinite(x.rms)||x.rms<0)throw std::invalid_argument("feature rms");
+  for(double v:x.flux)if(!std::isfinite(v)||v<0)throw std::invalid_argument("feature flux");
+  first=false;previous=x.center;
+ }
+}
+inline void validate_feature_layout(const Features& f){
+ validate_feature_clock(f.rate,f.hop);
+ if(!f.channels||f.channels>8||f.fft_size<2||f.fft_size>8192||(f.fft_size&(f.fft_size-1))||f.hop>f.fft_size)throw std::invalid_argument("feature geometry");
+ Frame end=0;bool first=true;
+ for(const auto& r:f.runs){if(r.decoded.begin>=r.decoded.end||(!first&&r.decoded.begin<end))throw std::invalid_argument("feature run order");end=r.decoded.end;first=false;}
+}
+inline void validate_features(const Features& f,bool contiguous=false,const Checkpoint& checkpoint={}){
+ validate_feature_layout(f);
+ for(const auto& r:f.runs)validate_feature_run(r,contiguous?f.hop:0,checkpoint);
+}
 inline void fft(std::vector<std::complex<double>>& a) {
  const auto n=a.size();
  if(n<2 || (n&(n-1))) throw std::invalid_argument("fft size");
@@ -38,6 +65,13 @@ public:
   for(std::size_t len=2;len<=n_;len*=2){const auto offset=len/2-1;for(std::size_t i=0;i<n_;i+=len)for(std::size_t j=0;j<len/2;++j){auto u=a[i+j],v=a[i+j+len/2]*twiddles_[offset+j];a[i+j]=u+v;a[i+j+len/2]=u-v;}if(len==n_)break;}
  }
 };
+// Shared physical PCM FFT geometry, also used to audit the full capture clock.
+struct FeatureGeometry {std::size_t fft_size,hop;};
+inline FeatureGeometry feature_geometry(unsigned rate){
+ if(rate<8000||rate>192000)throw std::invalid_argument("PCM configuration");
+ std::size_t n=256;while(n<rate*.025)n*=2;
+ return {n,std::max<std::size_t>(1,rate/200)};
+}
 class Extractor {
  Features out_; std::deque<std::array<float,8>> pcm_; std::vector<double> prev_,win_; Frame start_=0,next_=0; bool active_=false,finished_=false,failed_=false,have_prev_=false; std::size_t limit_;
  // Bounded scratch storage reused across windows and channels.
@@ -57,7 +91,7 @@ class Extractor {
  public:
  Extractor(std::uint32_t rate,unsigned channels,std::size_t max_features=360000):out_{rate,channels,0,0,0,{}},limit_(max_features){
   if(rate<8000||rate>192000||channels<1||channels>8||!max_features)throw std::invalid_argument("PCM configuration");
-  std::size_t n=256;while(n<rate*.025)n*=2;out_.fft_size=n;out_.hop=std::max<std::size_t>(1,rate/200);prev_.resize(n/2+1);win_.resize(n);for(std::size_t i=0;i<n;++i)win_[i]=.5-.5*std::cos(2*pi*i/(n-1));
+  const auto geometry=feature_geometry(rate);const auto n=geometry.fft_size;out_.fft_size=n;out_.hop=geometry.hop;prev_.resize(n/2+1);win_.resize(n);for(std::size_t i=0;i<n;++i)win_[i]=.5-.5*std::cos(2*pi*i/(n-1));
   plan_.emplace(n);work_.resize(n);mag_.resize(n/2+1);band_.resize(n/2+1);
   constexpr std::array<double,5> edges{100,250,600,1500,4000};
   for(std::size_t k=1;k<mag_.size();++k){double hz=double(k)*out_.rate/n;auto b=std::upper_bound(edges.begin(),edges.end(),hz)-edges.begin();band_[k]=static_cast<std::size_t>(b);++counts_[b];}
@@ -78,16 +112,19 @@ class Extractor {
  Features finish(){if(finished_||failed_)throw std::logic_error("extractor closed");finished_=true;return std::move(out_);}
 };
 struct Event {Frame frame; double strength; Band flux;};
-inline std::vector<Event> events(const FeatureRun& r,std::uint32_t rate,std::size_t hop){
+inline std::vector<Event> events(const FeatureRun& r,std::uint32_t rate,std::size_t hop,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
+ // Index-based peak neighborhoods require consecutive observed hop centers.
+ validate_feature_clock(rate,hop);validate_feature_run(r,hop,checkpoint);
  std::vector<Event> e;if(r.frames.size()<3)return e;
  // Band normalization is computed once per observed run; no oracle or metadata.
- Band peak{};for(auto& f:r.frames)for(std::size_t b=0;b<bands;++b)peak[b]=std::max(peak[b],f.flux[b]);
- std::vector<double> x;for(auto& f:r.frames){double s=0;for(std::size_t b=0;b<bands;++b)if(peak[b]>1e-5)s+=f.flux[b]/peak[b];x.push_back(s/bands);}
+ Band peak{};for(auto& f:r.frames){poll.tick();for(std::size_t b=0;b<bands;++b)peak[b]=std::max(peak[b],f.flux[b]);}
+ std::vector<double> x;x.reserve(r.frames.size());for(auto& f:r.frames){poll.tick();double s=0;for(std::size_t b=0;b<bands;++b)if(peak[b]>1e-5)s+=f.flux[b]/peak[b];x.push_back(s/bands);}
  double max=*std::max_element(x.begin(),x.end());if(max<1e-4)return e;
  auto radius=std::max<std::size_t>(1,static_cast<std::size_t>(.035*rate/hop));
- for(std::size_t i=1;i+1<x.size();++i){if(x[i]<.12*max||x[i]<=x[i-1]||x[i]<x[i+1])continue;
-  bool best=true;for(std::size_t j=i>radius?i-radius:0;j<std::min(x.size(),i+radius+1);++j)if(x[j]>x[i]||(x[j]==x[i]&&j<i)){best=false;break;}
+ for(std::size_t i=1;i+1<x.size();++i){poll.tick();if(x[i]<.12*max||x[i]<=x[i-1]||x[i]<x[i+1])continue;
+  bool best=true;for(std::size_t j=i>radius?i-radius:0;j<std::min(x.size(),i+radius+1);++j){poll.tick();if(x[j]>x[i]||(x[j]==x[i]&&j<i)){best=false;break;}}
   if(best)e.push_back({r.frames[i].center,x[i],r.frames[i].flux});
- }return e;
+ }poll.check();return e;
 }
 } // namespace

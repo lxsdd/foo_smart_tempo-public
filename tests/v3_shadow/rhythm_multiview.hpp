@@ -5,17 +5,21 @@ using namespace rhythm_r5;
 // Disjoint spectral regions, plus the full-view reference. These are correlated
 // transformations of the same observations, never independent votes.
 struct View { unsigned index; ResearchResult global; std::vector<LocalSlice> local; Track track; };
-inline Features spectral_view(const Features& f,unsigned index){
+inline Features spectral_view(const Features& f,unsigned index,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
  if(index>3)throw std::invalid_argument("view index");
+ validate_features(f,false,checkpoint);
  Features out=f;
- if(index)for(auto& r:out.runs)for(auto& x:r.frames)for(unsigned b=0;b<bands;++b)if(b/2!=index-1)x.flux[b]=0;
+ if(index)for(auto& r:out.runs)for(auto& x:r.frames){poll.tick();for(unsigned b=0;b<bands;++b)if(b/2!=index-1)x.flux[b]=0;}
  return out;
 }
-inline View analyze_view(const Features& f,unsigned index){
+inline View analyze_view(const Features& f,unsigned index,const Checkpoint& checkpoint={}){
  if(f.runs.size()!=1)throw std::invalid_argument("single run research contract");
  if(index>7)throw std::invalid_argument("view identity");
- auto v=spectral_view(f,index%4);auto g=analyze(v,1+8192ULL*index);auto l=tracking_windows(v,g);auto t=track(g,l,0,v.rate);
- return {index,std::move(g),std::move(l),std::move(t)};
+ auto run=[&](const Features& v)->View{auto g=analyze(v,1+8192ULL*index,checkpoint);auto l=tracking_windows(v,g,checkpoint);auto t=track(g,l,0,v.rate,checkpoint);
+ return {index,std::move(g),std::move(l),std::move(t)};};
+ if(index%4==0){validate_features(f,false,checkpoint);return run(f);}
+ const auto v=spectral_view(f,index%4,checkpoint);return run(v);
 }
 struct PulseWitness {unsigned view; Identity id; double bpm, score; std::size_t matched;};
 inline std::vector<PulseWitness> witnesses(const View& v,unsigned rate){
@@ -34,7 +38,7 @@ struct CrossView {unsigned a,b; Identity source_a,source_b; double bpm_a,bpm_b; 
 // One-to-one timestamp matching allows different band attack delays;
 // exclusive-event fractions are diagnostic, not a conflict decision.
 inline std::size_t matching(const std::vector<Frame>& a,const std::vector<Frame>& b,Frame tolerance){
- std::size_t i=0,j=0,n=0;while(i<a.size()&&j<b.size()){auto x=a[i],y=b[j];if((x>y?x-y:y-x)<=tolerance){++i;++j;++n;}else if(x<y)++i;else ++j;}return n;
+ return match_frames(a.begin(),a.end(),b.begin(),b.end(),tolerance);
 }
 inline std::vector<CrossView> cross_relations(const std::vector<View>& views,unsigned rate){
  if(!rate)throw std::invalid_argument("rate");
@@ -66,13 +70,9 @@ inline std::vector<RefinedChange> refine_changes(const Track& t,unsigned rate){
 // Exact same DFT grid, but reuse the regularly spaced phase step. Reset the
 // recurrence every 128 frames to bound numerical drift; handle irregular clocks.
 inline std::vector<SpectralBin> fast_tempogram(const FeatureRun& r,Span span,unsigned rate){
- if(!rate||span.begin<r.decoded.begin||span.end>r.decoded.end||span.begin>=span.end)throw std::invalid_argument("tempogram span");
- std::vector<const Feature*> frames;Band peak{};
- for(auto& f:r.frames)if(f.center>=span.begin&&f.center<span.end){if(!frames.empty()&&frames.back()->center>=f.center)throw std::invalid_argument("feature order");frames.push_back(&f);for(std::size_t b=0;b<bands;++b){if(!std::isfinite(f.flux[b])||f.flux[b]<0)throw std::invalid_argument("flux");peak[b]=std::max(peak[b],f.flux[b]);}}
- if(frames.size()<3)return {};
- auto step=frames[1]->center-frames[0]->center;for(std::size_t i=1;i<frames.size();++i)if(frames[i]->center-frames[i-1]->center!=step)return tempogram(r,span,rate);
- std::vector<double> y;double mean=0;for(auto f:frames){double v=0;for(std::size_t b=0;b<bands;++b)if(peak[b]>1e-5)v+=f->flux[b]/peak[b];y.push_back(v);mean+=v;}mean/=y.size();double norm=0;
- for(std::size_t i=0;i<y.size();++i){y[i]=(y[i]-mean)*(.5-.5*std::cos(2*pi*double(i)/(y.size()-1)));norm+=std::abs(y[i]);}if(norm<=1e-12)return {};
- std::vector<SpectralBin> out;for(unsigned bpm=30;bpm<=360;++bpm){double omega=2*pi*bpm/(60.*rate);auto rot=std::polar(1.,omega*step);std::complex<double> phase{},sum{};for(std::size_t i=0;i<y.size();++i){if(i%128==0)phase=std::polar(1.,omega*double(frames[i]->center-span.begin));sum+=y[i]*phase;phase*=rot;}out.push_back({double(bpm),std::min(1.,std::abs(sum)/norm)});}return out;
+ const auto input=prepare_tempogram(r,span,rate);const auto& frames=input.centers;const auto& y=input.values;const auto norm=input.norm;
+ if(norm<=1e-12)return {};
+ auto step=frames[1]-frames[0];for(std::size_t i=1;i<frames.size();++i)if(frames[i]-frames[i-1]!=step)return direct_tempogram(input,span,rate);
+ std::vector<SpectralBin> out;for(unsigned bpm=30;bpm<=360;++bpm){double omega=2*pi*bpm/(60.*rate);auto rot=std::polar(1.,omega*step);std::complex<double> phase{},sum{};for(std::size_t i=0;i<y.size();++i){if(i%128==0)phase=std::polar(1.,omega*double(frames[i]-span.begin));sum+=y[i]*phase;phase*=rot;}out.push_back({double(bpm),std::min(1.,std::abs(sum)/norm)});}return out;
 }
 } // namespace

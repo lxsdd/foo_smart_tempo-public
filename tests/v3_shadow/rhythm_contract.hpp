@@ -72,16 +72,22 @@ struct TempoStats {
     Frame supported_frames;
     std::size_t interval_count;
 };
-inline double quantile(std::vector<double> x, double q) {
-    if (x.empty() || !std::isfinite(q) || q < 0 || q > 1) throw std::invalid_argument("invalid quantile");
-    if (std::any_of(x.begin(),x.end(),[](double v){return !std::isfinite(v);}))
-        throw std::invalid_argument("nonfinite quantile input");
-    std::sort(x.begin(), x.end());
+namespace detail {
+// Internal interpolation for a validated nonempty sorted finite sample.
+inline double quantile_sorted(const std::vector<double>& x,double q) {
     double p = q * static_cast<double>(x.size()-1);
     auto i = static_cast<std::size_t>(p);
     const double value=x[i] + (x[std::min(i+1,x.size()-1)]-x[i])*(p-static_cast<double>(i));
     if (!std::isfinite(value)) throw std::invalid_argument("nonfinite quantile result");
     return value;
+}
+} // namespace detail
+inline double quantile(std::vector<double> x, double q) {
+    if (x.empty() || !std::isfinite(q) || q < 0 || q > 1) throw std::invalid_argument("invalid quantile");
+    if (std::any_of(x.begin(),x.end(),[](double v){return !std::isfinite(v);}))
+        throw std::invalid_argument("nonfinite quantile input");
+    std::sort(x.begin(), x.end());
+    return detail::quantile_sorted(x,q);
 }
 inline TempoStats tempo_stats(const Hypothesis& h, const Coverage& c, std::uint32_t rate) {
     validate_coverage(c);
@@ -89,9 +95,14 @@ inline TempoStats tempo_stats(const Hypothesis& h, const Coverage& c, std::uint3
     std::vector<double> intervals;
     Frame duration=0, previous=0;
     bool first=true;
+    auto span=c.spans.begin();
     for (const auto& seg : h.segments) {
         const auto& b = seg.beats;
-        if (b.size()<2 || (!first && b.front()<=previous) || !covered(c,b.front(),b.back()))
+        if (b.size()<2 || (!first && b.front()<=previous) || b.front()>b.back())
+            throw std::invalid_argument("unsupported or overlapping beat segment");
+        // Both coverage and accepted segments are chronological. Never bridge a gap.
+        while (span!=c.spans.end() && span->end<=b.front()) ++span;
+        if (span==c.spans.end() || b.front()<span->begin || b.back()>=span->end)
             throw std::invalid_argument("unsupported or overlapping beat segment");
         for (std::size_t i=1;i<b.size();++i) {
             if (b[i]<=b[i-1]) throw std::invalid_argument("unordered beat times");
@@ -100,11 +111,15 @@ inline TempoStats tempo_stats(const Hypothesis& h, const Coverage& c, std::uint3
         duration=checked_add(duration,b.back()-b.front());
         previous=b.back(); first=false;
     }
-    double med=quantile(intervals,0.5);
-    std::vector<double> dev;
-    for (double d: intervals) dev.push_back(std::abs(d/med-1.0));
+    // Strictly positive uint64_t frame differences convert to finite doubles.
+    // Their median is positive; all ratios and deviations are finite as well.
+    // Reuse the owned sample for dispersion after the median has been obtained.
+    std::sort(intervals.begin(),intervals.end());
+    const double med=detail::quantile_sorted(intervals,0.5);
+    for (double& d: intervals) d=std::abs(d/med-1.0);
+    std::sort(intervals.begin(),intervals.end());
     return {60.0*rate*static_cast<double>(intervals.size())/static_cast<double>(duration),
-            60.0*rate/med, quantile(dev,0.9), static_cast<double>(duration)/static_cast<double>(c.unique_frames), duration, intervals.size()};
+            60.0*rate/med, detail::quantile_sorted(intervals,0.9), static_cast<double>(duration)/static_cast<double>(c.unique_frames), duration, intervals.size()};
 }
 // Deliberately excludes a production threshold, confidence or TSI calibration.
 // A structurally valid proposed selection is NOT a write authorization.

@@ -1,0 +1,53 @@
+#include "rhythm_host_receipt.hpp"
+#include <iostream>
+#include <type_traits>
+using namespace smart_tempo::rhythm_r6c;
+// These are API admission properties, not just successful runtime checks.
+static_assert(!std::is_default_constructible_v<CapturedShadow>);
+static_assert(!std::is_constructible_v<CapturedShadow,CapturedShadowData>);
+static_assert(!std::is_copy_constructible_v<CapturedShadow>);
+static_assert(std::is_nothrow_move_constructible_v<CapturedShadow>);
+static_assert(std::is_same_v<decltype(std::declval<CapturedShadow&>().data()),const CapturedShadowData&>);
+static_assert(!std::is_assignable_v<decltype((std::declval<CapturedShadow&>().data().rhythm.sections[0].level_log_ratio)),double>);
+static_assert(std::is_same_v<decltype(std::declval<const CapturedShadow&>().snapshot()),std::shared_ptr<const CapturedShadowData>>);
+static_assert(!std::is_invocable_v<decltype(&host_result_json),const CapturedShadowData&,const std::function<void()>&,std::size_t>);
+static_assert(!std::is_invocable_v<decltype(&receipt_json),std::ostream&,const CapturedShadowData&>);
+unsigned passed=0,failed=0;
+void check(bool ok,const char* name){std::cout<<(ok?"PASS ":"FAIL ")<<name<<'\n';ok?++passed:++failed;}
+template<class F> void reject(F fn,const char* name){bool caught=false;try{fn();}catch(const std::invalid_argument&){caught=true;}check(caught,name);}
+std::vector<float> signal(unsigned rate,unsigned seconds,bool accented){std::vector<float> pcm(rate*seconds);if(accented)for(unsigned n=0;n<seconds*4;++n){auto at=rate/10+n*rate/4;double amp=n%2?.25:.75;for(unsigned j=0;j<100&&at+j<pcm.size();++j)pcm[at+j]=float(amp*std::exp(-double(j)/40)*std::sin(2*pi*730*j/rate));}return pcm;}
+CapturedShadow run(const std::vector<float>& pcm,unsigned rate){Sha256 hash;update_pcm(hash,pcm.data(),pcm.size());CaptureContract c{{rate,1,4},pcm.size(),hash.finish()};bool sent=false;return capture([&]()->Block<float>{if(sent)return {PullKind::eof,{},nullptr,0};sent=true;return {PullKind::data,c.format,pcm.data(),pcm.size()};},c);}
+int main(){try{
+ constexpr unsigned rate=8000;
+ auto original=run(signal(rate,20,true),rate);const auto& data=original.data();const auto record=host_result_json(original);
+ check(data.eof_observed&&data.rhythm.complete&&data.rhythm.decision.source&&data.rhythm.slower.size()==2&&!data.rhythm.sections.empty(),"actual accented PCM has complete original acoustic evidence");
+ const auto* address=&data;const auto* rows=data.rhythm.sections.data();const auto* slower=data.rhythm.slower.data();
+ // Deliberate edits to an untrusted, detached research copy. A structurally
+ // plausible score change cannot be authenticated by replay after raw feature
+ // disposal; the copy must never become an owning native capture.
+ auto detached=data;detached.rhythm.slower.clear();detached.rhythm.sections[0].level_log_ratio+=.5;
+ check(detached.rhythm.slower.empty()&&detached.rhythm.sections[0].level_log_ratio!=data.rhythm.sections[0].level_log_ratio,"detached research edits do not alias owned acoustic evidence");
+ check(host_result_json(original)==record&&original.data().rhythm.slower.size()==2,"native publication retains complete acoustic ledger");
+ auto moved=std::move(original);
+ check(&moved.data()==address&&moved.data().rhythm.sections.data()==rows&&moved.data().rhythm.slower.data()==slower,"move transfers one owned record without copying evidence");
+ reject([&]{(void)original.data();},"moved-from capture cannot be inspected");
+ reject([&]{(void)host_result_json(original);},"moved-from capture cannot produce host receipt");
+ std::ostringstream invalid;reject([&]{receipt_json(invalid,original);},"moved-from capture cannot produce direct receipt");check(invalid.str().empty(),"invalid owner produces no direct bytes");
+ check(host_result_json(moved)==record,"valid moved owner preserves all receipt bytes");
+ auto short_capture=run(signal(rate,1,false),rate);check(short_capture.data().rhythm.complete&&short_capture.data().rhythm.sections.empty()&&!short_capture.data().rhythm.metric&&short_capture.data().rhythm.slower.empty()&&!short_capture.data().rhythm.decision.source,"complete short silence may legitimately have no optional evidence");
+ check(!host_result_json(short_capture).empty(),"complete empty diagnostic is distinct from missing capture ownership");
+ short_capture=std::move(moved);check(&short_capture.data()==address&&host_result_json(short_capture)==record,"move assignment replaces the whole capture, never individual fields");
+ reject([&]{(void)host_result_json(moved);},"move-assigned source cannot publish");
+ unsigned calls=0;bool cancelled=false;try{(void)host_result_json(short_capture,[&]{if(++calls==2)throw std::runtime_error("cancel");});}catch(const std::runtime_error&){cancelled=true;}check(cancelled&&calls==2,"receipt cancellation does not transfer or modify ownership");
+ check(host_result_json(short_capture)==record,"original sealed evidence remains usable after cancellation");
+ // A synchronous checkpoint may release the original owner. The serializer
+ // must keep its own lifetime pin, not borrow through the callback.
+ auto pin=short_capture.snapshot();check(pin.get()==address,"snapshot shares exact immutable evidence storage");pin.reset();
+ calls=0;auto reentrant=host_result_json(short_capture,[&]{if(++calls==1){auto released=std::move(short_capture);(void)released;}});
+ check(reentrant==record&&calls>1,"serializer pins evidence across callback releasing owner");
+ reject([&]{(void)host_result_json(short_capture);},"released owner cannot start a second publication");
+ auto held=run(signal(rate,1,false),rate);auto saved=held.snapshot();const auto* saved_address=saved.get();{auto discarded=std::move(held);(void)discarded;}
+ check(saved.get()==saved_address&&saved->rhythm.complete&&saved->frames==rate,"immutable snapshot remains alive independently of outer owner");
+ reject([&]{(void)held.snapshot();},"empty owner cannot issue another snapshot");
+ std::cout<<"TOTAL "<<passed<<" PASS / "<<failed<<" FAIL\n";return failed?1:0;
+}catch(const std::exception& e){std::cerr<<"ERROR "<<e.what()<<'\n';return 2;}}

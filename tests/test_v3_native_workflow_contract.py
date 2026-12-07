@@ -5,6 +5,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = (ROOT / ".github/workflows/smart-tempo-v3-qualification.yml").read_text(encoding="utf-8")
 RUNNER = (ROOT / "tests/run_smart_tempo_v3_native_probe.ps1").read_text(encoding="utf-8")
+SCORECARD = (ROOT / "tools/audit_smart_tempo_v3_scorecard.py").read_text(encoding="utf-8")
+RECEIPT_AUDIT = (ROOT / "tools/audit_smart_tempo_v3_probe_receipts.py").read_text(encoding="utf-8")
 
 
 class V3NativeWorkflowContract(unittest.TestCase):
@@ -27,6 +29,13 @@ class V3NativeWorkflowContract(unittest.TestCase):
                       "Audit exact Win32 native receipts", "Audit exact x64 native receipts",
                       "audit_smart_tempo_v3_probe_receipts.py"):
             self.assertIn(token, WORKFLOW)
+
+    def test_exact_reviewed_engine_commit_and_imported_subtree_are_pinned(self):
+        commit = "1a38e14e51a6d0e8680de22dd1f24caaa1fd274d"
+        self.assertIn(f"V3_ENGINE_SHA: {commit}", WORKFLOW)
+        self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', SCORECARD)
+        self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', RECEIPT_AUDIT)
+        self.assertIn("if ($tree -cne '073add31b5dd040210b6e8835facababc42970d4')", WORKFLOW)
 
     def test_probe_is_temp_only_and_does_not_receive_oracle_labels(self):
         for token in ("SMART_TEMPO_V3_PROBE", "SMART_TEMPO_V3_TOKEN", "SMART_TEMPO_V3_INDEX",

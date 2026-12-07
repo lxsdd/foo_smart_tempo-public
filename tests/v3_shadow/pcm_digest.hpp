@@ -1,6 +1,7 @@
 #pragma once
 // Portable SHA-256, canonical normalized float32 PCM fingerprint. No metadata.
 #include <array>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -24,10 +25,22 @@ class Sha256 {
  }
  void put(unsigned char v){b_[used_++]=v;if(used_==64){block();used_=0;}}
 public:
- void update(const void* data,std::size_t n){if(closed_||(!data&&n)||n>std::numeric_limits<std::uint64_t>::max()/8-total_)throw std::invalid_argument("digest input");auto p=static_cast<const unsigned char*>(data);total_+=n;for(std::size_t i=0;i<n;++i)put(p[i]);}
+ void check_update_size(std::size_t n)const{if(closed_||n>std::numeric_limits<std::uint64_t>::max()/8-total_)throw std::invalid_argument("digest input");}
+ void update(const void* data,std::size_t n){check_update_size(n);if(!data&&n)throw std::invalid_argument("digest input");auto p=static_cast<const unsigned char*>(data);total_+=n;
+  while(n){const auto take=(std::min)(n,b_.size()-used_);std::memcpy(b_.data()+used_,p,take);used_+=take;p+=take;n-=take;if(used_==b_.size()){block();used_=0;}}
+ }
  std::string finish(){if(closed_)throw std::logic_error("digest closed");closed_=true;auto bits=total_*8;put(0x80);while(used_!=56)put(0);for(int i=7;i>=0;--i)put(static_cast<unsigned char>(bits>>(i*8)));std::string s;const char* hex="0123456789abcdef";for(auto u:h_)for(int i=7;i>=0;--i)s+=hex[(u>>(4*i))&15];return s;}
 };
 // Digest only IEEE-754 binary32 little-endian interleaved sample bytes.
 // Signed zero preserved; input is validated *before* rounding from SDK double.
-inline void update_pcm(Sha256& hash,const float* p,std::size_t n){static_assert(sizeof(float)==4&&std::numeric_limits<float>::is_iec559,"binary32 required");if(!p&&n)throw std::invalid_argument("PCM digest null");for(std::size_t i=0;i<n;++i){if(!std::isfinite(p[i])||std::abs(p[i])>1)throw std::invalid_argument("PCM digest sample");std::uint32_t v;std::memcpy(&v,p+i,4);unsigned char b[4];for(unsigned j=0;j<4;++j)b[j]=static_cast<unsigned char>(v>>(8*j));hash.update(b,4);}}
+inline void update_pcm(Sha256& hash,const float* p,std::size_t n){
+ static_assert(sizeof(float)==4&&std::numeric_limits<float>::is_iec559,"binary32 required");
+ if((!p&&n)||n>std::numeric_limits<std::size_t>::max()/4)throw std::invalid_argument("PCM digest extent");
+ hash.check_update_size(n*4);
+ // Validate the entire supplied block before changing the digest. The caller
+ // owns immutable sample memory throughout this synchronous operation.
+ for(std::size_t i=0;i<n;++i)if(!std::isfinite(p[i])||std::abs(p[i])>1)throw std::invalid_argument("PCM digest sample");
+ std::array<unsigned char,4096> bytes{};
+ for(std::size_t pos=0;pos<n;){const auto count=(std::min)(n-pos,bytes.size()/4);for(std::size_t i=0;i<count;++i){std::uint32_t v;std::memcpy(&v,p+pos+i,4);for(unsigned j=0;j<4;++j)bytes[4*i+j]=static_cast<unsigned char>(v>>(8*j));}hash.update(bytes.data(),4*count);pos+=count;}
+}
 }
