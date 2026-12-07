@@ -17,6 +17,99 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  v3-portable:
+    # Development-only test gate; independent of the original native job.
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 45 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'chat/smart-tempo-v3-engine' }}
+    name: Smart Tempo v3 portable (${{ matrix.label }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: GCC ASan UBSan
+            cxx: g++
+          - label: Clang ASan UBSan
+            cxx: clang++
+    steps:
+      - name: Checkout exact engine PR head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify source identity and public-only boundary
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          printf 'SMART_TEMPO_EXACT_CHECKOUT_SHA=%s\n' "$EXPECTED_SHA"
+          printf 'SMART_TEMPO_V3_SUBTREE=%s\n' "$(git rev-parse HEAD:tests/v3_shadow)"
+          printf 'SMART_TEMPO_PORTABLE_RUNNER_BLOB=%s\n' "$(git rev-parse HEAD:tests/v3_shadow/run_portable_tests.py)"
+          printf 'SMART_TEMPO_PORTABLE_SELFTEST_BLOB=%s\n' "$(git rev-parse HEAD:tests/v3_shadow/test_portable_runner.py)"
+          forbidden=$(git ls-files | grep -Ei '(^|/)(docs/reports|private-research|owner-data|local-research|holdout|audio-corpus|ground-truth)|\.(mp3|flac|wav|wvp|m4a|tsv\.gz|sqlite|sqlite\.gz|b64)$' || test "$?" -eq 1)
+          test -z "$forbidden"
+      - name: Run original portable runner regressions
+        working-directory: tests/v3_shadow
+        shell: bash
+        env:
+          CXX: ${{ matrix.cxx }}
+        run: |
+          set -euo pipefail
+          python3 --version
+          "$CXX" --version
+          python3 -m unittest -v test_portable_runner.py
+      - name: HARD GATE - full original v3 portable manifest with ASan UBSan
+        working-directory: tests/v3_shadow
+        shell: bash
+        env:
+          CXX: ${{ matrix.cxx }}
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+          ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          receipt=$(mktemp)
+          trap 'rm -f -- "$receipt"' EXIT
+          python3 run_portable_tests.py --cxx "$CXX" --jobs 2 --sanitize --compile-timeout 300 --run-timeout 300 | tee "$receipt"
+          python3 - "$receipt" "$CXX" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          from run_portable_tests import PORTABLE, assertion_count
+
+          def require(condition, reason):
+              if not condition:
+                  raise SystemExit('Portable evidence rejected: ' + reason)
+
+          rows = [json.loads(line) for line in Path(sys.argv[1]).read_text(encoding='utf-8').splitlines()]
+          require(bool(PORTABLE) and len(set(PORTABLE)) == len(PORTABLE), 'manifest')
+          require(len(rows) == len(PORTABLE) + 1, 'receipt count')
+          require(all(isinstance(row, dict) for row in rows), 'receipt shape')
+          total = 0
+          for name, row in zip(PORTABLE, rows[:-1]):
+              require(row.get('test') == name and row.get('stage') == 'run' and row.get('status') == 'PASS', 'suite identity/status: ' + name)
+              count = row.get('assertions')
+              require(type(count) is int and count > 0, 'assertion count: ' + name)
+              require(isinstance(row.get('detail'), str) and assertion_count(row['detail'], '') == count, 'assertion summary: ' + name)
+              total += count
+          summary = rows[-1]
+          require(summary.get('scope') == 'FULL_PORTABLE' and summary.get('status') == 'PASS', 'full scope/status')
+          require(summary.get('compiler') == sys.argv[2] and summary.get('sanitizers') is True, 'compiler/sanitizers')
+          require(summary.get('native') == 'NOT_RUN', 'native scope')
+          for key in ('passed', 'executed', 'portable_total'):
+              require(type(summary.get(key)) is int and summary[key] == len(PORTABLE), key)
+          require(type(summary.get('assertions_passed')) is int and summary['assertions_passed'] == total, 'aggregate assertions')
+          print('SMART_TEMPO_V3_PORTABLE_RECEIPT=PASS', len(PORTABLE), total, sys.argv[2])
+          PY
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          printf 'SMART_TEMPO_V3_PORTABLE_FULL_PASS_SHA=%s\n' "$EXPECTED_SHA"
+          printf 'SMART_TEMPO_NATIVE_V3_QUALIFICATION=NOT_INFERRED\n'
+
   source:
     runs-on: windows-2025-vs2026
     timeout-minutes: 90
