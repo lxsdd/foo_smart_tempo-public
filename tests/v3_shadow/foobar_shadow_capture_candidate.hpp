@@ -1,33 +1,39 @@
 #pragma once
-// STAGED SDK adapter candidate, NOT compiled against the foobar2000 SDK here.
-// Integrate only into a separately authorized synthetic CI probe TU. Do not
-// include from the ordinary AnalyzerFactory, menu, or writer.
+// Isolated synthetic read-only SDK decoder; no ordinary analyzer/menu/writer.
+// The caller has already admitted a leased physical PCM carrier.
 #if !defined(SMART_TEMPO_CI_ORACLE_PROBE) || !defined(SMART_TEMPO_V3_SYNTHETIC_SHADOW)
 #error "Synthetic read-only host probe only"
 #endif
 #include "rhythm_native_capture.hpp"
+#include "fixture_path_policy.hpp"
 #include "foobar2000/SDK/foobar2000.h"
-#include "foobar2000/helpers/helpers.h"
 namespace smart_tempo::rhythm_r6b {
-// Caller supplies a handle for a disposable independently generated physical
-// PCM fixture, and verifies its membership in the approved fixture set.
-// Subsong zero is necessary, NOT sufficient to prove a physical carrier.
-// No arbitrary production/library handles. No CUE, compressed files or live streams.
-inline CapturedShadow capture_synthetic_host_track(metadb_handle_ptr track,
-    const CaptureContract& requested, abort_callback& abort,
+// Use the original SDK decoder directly. input_helper's default info hook
+// calls metadb_io::hint_reader; playlist_loader's simple callback also
+// submits hints. Neither belongs in a database-no-write probe.
+template<class Verify>
+CapturedShadow capture_synthetic_host_path(const char* canonical_path,
+    const CaptureContract& requested,abort_callback& abort,Verify&& verify,
     std::function<void()> pause_checkpoint={}) {
- if(!track.is_valid()||track->get_subsong_index()!=0)throw std::invalid_argument("unsupported synthetic track handle");
+ if(!canonical_path||!*canonical_path)throw std::invalid_argument("missing synthetic decoder path");
  check_contract(requested);const CaptureContract contract=requested;
  auto checkpoint=[&]{if(abort.is_aborting())throw std::runtime_error("shadow aborted");if(pause_checkpoint)pause_checkpoint();if(abort.is_aborting())throw std::runtime_error("shadow aborted");};
- checkpoint();input_helper input;service_ptr_t<file> file_service;
- // Same original SDK open signature as ModernBpmAnalyzer, fresh decoder.
- input.open(file_service,track,0,abort,false,false);
- if(!input.is_open())throw std::runtime_error("shadow decoder open failed");
+ checkpoint();
+ service_ptr_t<file> file_service;service_ptr_t<input_decoder> decoder;
+ input_entry::g_open_for_decoding(decoder,file_service,canonical_path,abort,false);
+ if(!decoder.is_valid())throw std::runtime_error("shadow decoder open failed");
+ auto verify_decoder=[&]{
+  checkpoint();const auto sub=rhythm_r8b::admit_decoder_subsong(*decoder.get_ptr());
+  verify(canonical_path,sub.count,sub.id);checkpoint();
+ };
+ verify_decoder();
+ decoder->initialize(0,0,abort);checkpoint();
  audio_chunk_impl chunk;
  auto pull=[&]()->Block<audio_sample>{
-  if(!input.run(chunk,abort))return {PullKind::eof,{},nullptr,0};
+  if(!decoder->run(chunk,abort))return {PullKind::eof,{},nullptr,0};
   return {PullKind::data,{chunk.get_srate(),chunk.get_channels(),chunk.get_channel_config()},chunk.get_data(),chunk.get_sample_count()};
  };
- return capture(pull,contract,checkpoint);
+ auto result=capture(pull,contract,checkpoint);
+ verify_decoder();return result;
 }
 }

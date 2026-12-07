@@ -8,6 +8,9 @@ SOURCE_WORKFLOW = (ROOT / ".github/workflows/source.yml").read_text(encoding="ut
 PROBE_SOURCE = (ROOT / "tests/v3_qualification/smart_tempo_v3_shadow_probe.cpp").read_text(encoding="utf-8")
 PROBE_RUNNER = (ROOT / "tests/run_smart_tempo_v3_native_probe.ps1").read_text(encoding="utf-8")
 RHYTHM_TRACKING = (ROOT / "tests/v3_shadow/rhythm_tracking.hpp").read_text(encoding="utf-8")
+HOST_CAPTURE = (ROOT / "tests/v3_shadow/foobar_shadow_capture_candidate.hpp").read_text(encoding="utf-8")
+LEASED_CAPTURE = (ROOT / "tests/v3_shadow/foobar_leased_shadow_candidate.hpp").read_text(encoding="utf-8")
+HOST_RECEIPT = (ROOT / "tests/v3_shadow/rhythm_host_receipt.hpp").read_text(encoding="utf-8")
 RUNNER = (ROOT / "tests/run_smart_tempo_v3_native_probe.ps1").read_text(encoding="utf-8")
 SCORECARD = (ROOT / "tools/audit_smart_tempo_v3_scorecard.py").read_text(encoding="utf-8")
 RECEIPT_AUDIT = (ROOT / "tools/audit_smart_tempo_v3_probe_receipts.py").read_text(encoding="utf-8")
@@ -92,11 +95,23 @@ class V3NativeWorkflowContract(unittest.TestCase):
             self.assertNotRegex(native_workflow, r"(?m)^\s+python(?:\s|$)")
 
     def test_exact_reviewed_engine_commit_and_imported_subtree_are_pinned(self):
-        commit = "54727bed1dfdfe9bcd018159f15be71b29756c1f"
+        commit = "1690b8a8b880daec3dcf2bf3b07ad3879dea0d4e"
         self.assertIn(f"V3_ENGINE_SHA: {commit}", WORKFLOW)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', SCORECARD)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', RECEIPT_AUDIT)
-        self.assertIn("if ($tree -cne '6649c3f8c3860d8716cb951514e98933fdc7568d')", WORKFLOW)
+        self.assertIn("if ($tree -cne '2344b428b24b32a74b6625fcdfa4a16f0e5a914d')", WORKFLOW)
+
+    def test_host_probe_uses_direct_decoder_and_rejects_metadata_hint_helpers(self):
+        self.assertIn("input_entry::g_open_for_decoding", HOST_CAPTURE)
+        self.assertIn("admit_decoder_subsong(*decoder.get_ptr())", HOST_CAPTURE)
+        self.assertEqual(HOST_CAPTURE.count("verify_decoder();"), 2)
+        self.assertNotIn("input_helper input", HOST_CAPTURE)
+        self.assertNotIn("input.open(", HOST_CAPTURE)
+        self.assertNotIn('#include "foobar2000/SDK/playlist_loader.h"', LEASED_CAPTURE)
+        self.assertNotIn("playlist_loader::g_path_to_handles_simple", LEASED_CAPTURE)
+        self.assertIn("lease.verify_sdk(sdk_path,actual_count,actual_subsong);", LEASED_CAPTURE)
+        self.assertIn("o<<std::setprecision(17)", HOST_RECEIPT)
+        self.assertNotIn("std::setprecision(12)", HOST_RECEIPT)
 
     def test_engine_avoids_windows_near_macro_without_clearing_it(self):
         self.assertIn("inline bool tempo_log_near(double a,double b,double tol)", RHYTHM_TRACKING)

@@ -10,6 +10,13 @@ int main(){unsigned n=0;auto ck=[&](bool v,const char* s){if(!v)throw std::runti
  const std::string sdk="file://C:\\Runner Temp\\smart-tempo-v3\\fixture-042.wav";ck(sdk_local_path(sdk)==expected,"local SDK path");ck(sdk_local_path(sdk.substr(7))==expected,"bare local SDK path");ck(equal_path(expected,L"c:\\runner temp\\SMART-tempo-v3\\fixture-042.WAV"),"ASCII case comparison");
  for(auto path:{"http://C:\\a\\b.wav","file://server\\a.wav","file:///C:\\a\\b.wav","file://C:\\a\\b.wav:stream","file://C:\\a\\..\\b.wav","file://C:\\a\\b.wav%00","file://C:\\a\\b.wav ","file://C:\\a\\NUL.wav","file://C:\\a\\b.wav|1"})reject([&]{sdk_local_path(path);},"unsupported SDK form");
  reject([]{sdk_local_path(std::string("C:\\a\\b.wav\0bad",15));},"embedded NUL");
+ // Use actual enumeration order: rejected cardinality must not query an
+ // out-of-range index; a nonzero identifier is not a physical zero subsong.
+ struct MockDecoder{unsigned count,id,calls=0;unsigned get_subsong_count(){return count;}unsigned get_subsong(unsigned i){if(i!=0)throw std::logic_error("wrong index");++calls;return id;}};
+ MockDecoder physical{1,0};const auto admitted=admit_decoder_subsong(physical);ck(admitted.count==1&&admitted.id==0&&physical.calls==1,"actual decoder single physical subsong");
+ for(unsigned count:{0u,2u,std::numeric_limits<unsigned>::max()}){MockDecoder invalid{count,0};reject([&]{(void)admit_decoder_subsong(invalid);},"reject decoder cardinality");ck(invalid.calls==0,"no subsong access after invalid cardinality");}
+ MockDecoder virtual_track{1,7};reject([&]{(void)admit_decoder_subsong(virtual_track);},"reject actual nonzero decoder identifier");ck(virtual_track.calls==1,"inspect actual identifier exactly once");
+ physical.id=2;reject([&]{(void)admit_decoder_subsong(physical);},"reject changed decoder enumeration after capture");
  Identity orig{7,55,1234,1,false,false,true};verify_binding(expected,sdk,1,0,orig,orig);ck(true,"exact SDK physical identity");
  reject([&]{verify_binding(expected,sdk,0,0,orig,orig);},"missing handle");reject([&]{verify_binding(expected,sdk,2,0,orig,orig);},"multiple handles");reject([&]{verify_binding(expected,sdk,1,1,orig,orig);},"virtual subsong");reject([&]{verify_binding(expected,"C:\\Runner Temp\\smart-tempo-v3\\fixture-041.wav",1,0,orig,orig);},"different fixture path");
  for(unsigned k=0;k<8;++k){auto changed=orig;switch(k){case 0:changed.volume++;break;case 1:changed.index++;break;case 2:changed.bytes++;break;case 3:changed.links=2;break;case 4:changed.directory=true;break;case 5:changed.reparse=true;break;case 6:changed.disk=false;break;case 7:changed.index=0;break;}reject([&]{verify_binding(expected,sdk,1,0,orig,changed);},"physical identity mutation");}

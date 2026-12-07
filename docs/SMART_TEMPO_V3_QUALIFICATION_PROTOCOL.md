@@ -6,45 +6,14 @@ It does not claim musical superiority or product acceptance.
 
 ## Candidate pin and separation
 
-- Qualified candidate input: public CHAT PR #45 commit `54727bed1dfdfe9bcd018159f15be71b29756c1f`, Git root
-  tree `269f4dc813eae3f7a6f07fe4a8744d8b5636da02`, donor
-  `tests/v3_shadow/` subtree `67f6f6c24439cd6e4ac7933f4247a33085fb9a33`.
-  This exact PR #45 HEAD is R2a plus a two-commit review-only successor; its
-  source changes are limited to a Windows SDK macro/include-order portability
-  fix and the matching synthetic regression.
-- Exact public CI run [#47911063824](https://github.com/lxsdd/foo_smart_tempo-public/actions/runs/47911063824)
-  checked out R2a. GCC 13.3.0 and Clang 18.1.3 each passed all
-  41/41 suites, 9,731 assertions and 7 runner self-tests with ASan/UBSan;
-  zero artifacts. The separate inherited `source` job failed at the frozen
-  Legacy Win32 diagnostic/no-write gate. These portable results do not prove
-  native host execution, paired superiority or product acceptance.
-- At exact CHAT candidate SHA `54727bed1dfdfe9bcd018159f15be71b29756c1f`,
-  PR run [#47933857428](https://github.com/lxsdd/foo_smart_tempo-public/actions/runs/47933857428)
-  produced successful GCC and Clang ASan/UBSan portable jobs: each executed
-  41/41 suites and 9,731 assertions, with explicit `native=NOT_RUN` markers.
-  The inherited `source` job is separate and does not qualify this candidate's
-  native host behavior.
-- Independent provenance check compared complete, non-truncated Git trees.
-  The new candidate commit changes 11 files inside `tests/v3_shadow/`:
-  eight headers rename the internal `near` helper and its callers to
-  `tempo_log_near` without changing the arithmetic; the probe orders Winsock2
-  before the candidate/lease headers; and the capture test defines an empty
-  `near` macro around the complete include closure and asserts the caller
-  macro remains defined. No threshold, selection rule, writer, or fixture
-  decision changed in this commit. PR #46 preserves its qualification-specific
-  `README.md`, excludes CHAT-only `FULL_ENGINE_REVIEW.md`, and imports no
-  binaries, media, private data, external code or workflow history. Donor
-  subtree: `67f6f6c24439cd6e4ac7933f4247a33085fb9a33`; PR #46's updated import
-  subtree: `6649c3f8c3860d8716cb951514e98933fdc7568d`.
-- The isolated `tests/v3_shadow/` path is not linked into the ordinary
-  component. The host probe remains opt-in and accepts only input-only
-  fixtures. Source qualification and independent blob checks are separate
-  from binary redistribution; licensing issue #2 remains open.
-- Candidate source and Legacy comparator are built and run separately. The
-  original host must decode each exact same synthetic PCM file for each
-  implementation and architecture. Receipts bind exact source/fixture hashes,
-  actual decoded Source-ID/index and terminal selection. No oracle labels,
-  private media, production writer, or Legacy Phase-C work is part of this pin.
+- Qualified donor input: current public CHAT PR #45 commit `1690b8a8b880daec3dcf2bf3b07ad3879dea0d4e`, Git root tree `2193ebaa04aa87d73901f42990b94e5b82f93bb4`, and `tests/v3_shadow/` donor subtree `e2e259d83b7f746823435b2f6aa43720c750f627` (80 entries). The PR46 qualification tree imports only six reviewed source/test blobs changed since the prior candidate `54727bed1dfdfe9bcd018159f15be71b29756c1f`; its resulting subtree is `2344b428b24b32a74b6625fcdfa4a16f0e5a914d` (79 entries). PR46 retains its qualification-specific README and excludes CHAT-only `FULL_ENGINE_REVIEW.md`, source workflow changes and donor history.
+- The six imported files are `fixture_path_policy.hpp`, `foobar_leased_shadow_candidate.hpp`, `foobar_shadow_capture_candidate.hpp`, `rhythm_host_receipt.hpp`, `test_fixture_path_policy.cpp` and `test_section_capture.cpp`. They add actual decoder subsong cardinality/ID checks before and after capture, route the isolated probe through the direct SDK decoder, and preserve receipt doubles at round-trip precision. No production analyzer, selection algorithm, Legacy path, binary, audio, private data or workflow from CHAT is imported.
+- Independent source review covered these six changes and their callers in the lease/capture/receipt path, the pinned SDK `input.h`, `playlist_loader.cpp` and `input_helpers.cpp`, plus the existing receipt auditor and exact native workflow. The former playlist loader's simple callback creates a metadb hint list and submits browse hints; the helper's default info hook calls `metadb_io::hint_reader`. Both conflict with the no-write probe contract. The imported code directly opens the original `input_decoder` from the already admitted canonical fixture path and reads the actual decoder subsong count and ID both before initialization and after capture. This confirms the no-write risk in the previous adapter; it does not prove that this was the sole cause of the earlier generic host failure.
+- Exact donor CI run [#47940886022](https://github.com/lxsdd/foo_smart_tempo-public/actions/runs/47940886022): GCC job 147053783390 and Clang job 147053783628 each passed the original 41/41 portable suites and 9,755 assertions under ASan/UBSan. Run artifacts: zero. The separate inherited `source` job 147053784266 failed at the frozen Legacy Win32 diagnostic/no-write gate; that failure is not v3 evidence.
+- Receiver baseline run [#47942439052](https://github.com/lxsdd/foo_smart_tempo-public/actions/runs/47942439052), native job 147059144307, passed checkout, exact source/subtree fence, overlay, Python 3.13 selection, frozen qualification tests, corpus generation and native build gates; Win32 stopped in host capture with sanitized stage `fixture_capture_failed`, so x64 and receipt audits were skipped. No artifacts. The underlying exception is intentionally not exposed by the sanitizer and remains unproven.
+- The precision regression has a measurable before/after outcome: the actual-capture serializer previously used 12 significant digits, which the exact source-ledger check rejects for a nontrivial measured BPM; 17 digits preserve the emitted double and pass the positive path. The donor's portable run above exercised this positive/negative regression. This is a receipt-integrity result, not an accuracy or performance gain.
+- CPU/wall/RSS and native before/after decoder measurements are **NOT_MEASURED**: the imported candidate has not yet completed either original-host architecture. The exact PR46 native job must pass Win32 and x64 and produce audited ephemeral receipts before any native qualification claim; paired Legacy superiority and independent musical/product acceptance remain separate.
+- The agent reviewed the changed host adapter and its pinned SDK interfaces independently. A separate second reviewer is not available in this block; the broader independent review remains **OPEN/PENDING** under the live Controller definition of done. Existing review evidence is reused but is not treated as independent PR46 native acceptance.
 
 ## Native runner action policy
 
@@ -184,7 +153,7 @@ evidence.
 
 ## Current source pin and review boundary
 
-PR #46 pins the reviewed CHAT commit `54727bed1dfdfe9bcd018159f15be71b29756c1f`
+PR #46 pins the reviewed CHAT commit `1690b8a8b880daec3dcf2bf3b07ad3879dea0d4e`
 (full tree `269f4dc813eae3f7a6f07fe4a8744d8b5636da02`) and imports only the
 78 source/test files with exact upstream blob identities. CHAT prose is
 excluded; the qualification-specific sanitized README is retained. The

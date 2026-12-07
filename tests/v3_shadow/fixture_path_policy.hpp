@@ -36,6 +36,16 @@ inline std::wstring sdk_local_path(std::string_view path){
  std::wstring wide;wide.reserve(path.size());for(unsigned char c:path){if(c<32||c>126)throw std::invalid_argument("SDK path encoding");wide.push_back(wchar_t(c));}
  auto slash=wide.rfind(L'\\');if(slash==std::wstring::npos)throw std::invalid_argument("SDK local path");(void)directory_chain(std::wstring_view(wide).substr(0,slash));validate_component(std::wstring_view(wide).substr(slash+1));return wide;
 }
+// Read the actual decoder enumeration; never infer a single physical
+// subsong from the filename or from a caller-supplied zero index.
+struct DecoderSubsong {std::size_t count;unsigned id;};
+template<class Decoder> DecoderSubsong admit_decoder_subsong(Decoder& decoder){
+ const auto count=decoder.get_subsong_count();
+ if(count!=1)throw std::invalid_argument("single physical decoder subsong required");
+ const auto id=decoder.get_subsong(0);
+ if(id!=0)throw std::invalid_argument("physical decoder subsong zero required");
+ return {count,id};
+}
 struct Identity {std::uint64_t volume,index,bytes;std::uint32_t links;bool directory,reparse,disk;};
 inline void validate_identity(const Identity& i,bool directory,std::uint64_t bytes=0){if(!i.disk||i.reparse||i.directory!=directory||!i.index||(!directory&&(i.links!=1||i.bytes!=bytes)))throw std::invalid_argument("physical identity/extent");}
 inline bool same_identity(const Identity& a,const Identity& b){return a.volume==b.volume&&a.index==b.index&&a.bytes==b.bytes&&a.links==b.links&&a.directory==b.directory&&a.reparse==b.reparse&&a.disk==b.disk;}
