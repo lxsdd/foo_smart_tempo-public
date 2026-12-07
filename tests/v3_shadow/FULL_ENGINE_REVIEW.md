@@ -1154,3 +1154,53 @@ Historical R6c/R8e import evidence is preserved in README; the archive
 bytes were not independently reopened in this closure. Source identity
 and license clearance are distinct. No new archive, private material,
 artifact upload or cost introduced. All work remains on CHAT PR45.
+
+
+## H1 — bounded reopening of carrier admission provenance (C30)
+
+H remains the immutable independently imported reference. The scoped
+review is reopened only for a newly reproduced defect, not general
+micro-optimization or a change to musical selection.
+
+The H fixture_admission API validated a caller-owned FixtureSpec but
+borrowed it through callbacks and stream reads. A callback could replace
+either expected digest after admission, or modify the returned extent
+at the final callback. Guarded receipt also called the checkpoint before
+validating/pinning the carrier spec. The synthetic SDK wrappers borrowed
+their input contracts through callbacks preceding guarded admission or
+decoder open. The actual generated native fixture is normally const;
+this is a synchronous API provenance defect, not an observed native
+exploit or proof of a lease failure.
+
+Reconstructed exact H fixture_admission.hpp blob
+7501b4d28e61f8cbe7cf1f575800a7177bf46807 and pcm_digest.hpp blob
+2a16507dbc5925053986edbc4c4395d97a4432f8 locally and verified both
+Git blob IDs. New test_fixture_admission_snapshot.cpp
+cb31a693971cbfe70c0ae2638bab56dd2040da9d uses the already independently
+hashed 4101-frame stereo fixture, both digest substitutions at each
+of five pre-verification callbacks, extent/identity edits at all six
+callbacks, malformed geometry and cancellation. Exact H original
+GCC and Clang ASan/UBSan each 8 PASS / 16 FAIL (exit 1).
+Candidate fixture_admission.hpp d4e7cfb17c19eb59ecfbf76cf65edce802c37ec0
+each 24/24 PASS (exit 0), C++17 -O1 -g, strict warnings as errors,
+nonrecovering ASan/UBSan. Local scope is only that original-source
+closure, not the complete runner, guard integration or Windows SDK.
+
+Validate and snapshot each bounded input before invoking external
+callback/stream/SDK code, including guarded_receipt and both synthetic
+SDK adapters. Preserve original hash computations, before/after carrier
+verification, exact PCM identity and output format. No PCM copy, new
+algorithm, threshold, writer, or claim of thread safety. Existing caller
+stream/lease ownership requirements remain. Guarded fixture tests
+add wrong-digest substitution at entry, malformed geometry, no
+decoder admission on failed identity, successful byte parity after
+entry/late contract edits. Register the locally verified new suite
+as the 38th portable suite. All integrated tests and native-only SDK
+changes still require actual exact-source CI; no native PASS inferred.
+
+The previously reviewed H commit stays fixed for the already pinned
+independent qualification. Do not interrupt the authorized native
+workflow recovery merely to repin this pending fix. Once H1 passes
+both full development jobs, independently review/import the bounded
+delta for final qualification before accepting a new reference.
+No work in AGENT, main, Legacy, controller, task or workflow.

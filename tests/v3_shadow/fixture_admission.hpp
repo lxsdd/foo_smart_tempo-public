@@ -22,8 +22,8 @@ inline void validate_spec(const FixtureSpec& s){
  // Bounded synthetic admission only; not a production track-length limit.
  if(s.rate<8000||s.rate>192000||s.channels<1||s.channels>8||!s.frames||s.frames>std::uint64_t(s.rate)*600||s.frames>(std::numeric_limits<std::uint32_t>::max()-36u)/(2u*s.channels)||!hash_ok(s.wav_sha256)||!hash_ok(s.pcm_sha256))throw std::invalid_argument("fixture contract");
 }
-inline Admission admit(std::istream& in,const FixtureSpec& s,const std::function<void()>& checkpoint={}){
- validate_spec(s);auto check=[&]{if(checkpoint)checkpoint();};check();
+inline Admission admit(std::istream& in,const FixtureSpec& requested,const std::function<void()>& checkpoint={}){
+ validate_spec(requested);const FixtureSpec s=requested;auto check=[&]{if(checkpoint)checkpoint();};check();
  Sha256 file,pcm; unsigned char h[44];
  auto read=[&](unsigned char* p,std::size_t n){check();if(!in.read(reinterpret_cast<char*>(p),static_cast<std::streamsize>(n)))throw std::invalid_argument("fixture truncated or read error");file.update(p,n);};
  read(h,sizeof h);const auto bytes=s.frames*2u*s.channels;

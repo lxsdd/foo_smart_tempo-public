@@ -17,4 +17,19 @@ int main(){unsigned n=0;auto ck=[&](bool v,const char* s){if(!v)throw std::runti
  reject([&]{guarded_receipt(carrier,spec,4,[&](const auto& c,const auto& check){auto x=capture(c,check);auto mutated=wav;mutated[44]^=1;carrier.str(mutated);return x;});},"same size carrier mutation after decoder rejected");carrier.str(wav);
  reject([&]{guarded_receipt(carrier,spec,4,[&](const auto& c,const auto& check){auto x=capture(c,check);carrier.str(wav+"x");return x;});},"appended carrier after decoder rejected");carrier.str(wav);
  bool done=false;reject([&]{guarded_receipt(carrier,spec,4,[&](const auto& c,const auto& check){auto x=capture(c,check);done=true;return x;},[&]{if(done)throw std::runtime_error("abort");});},"abort after capture before publication");
+ // Freeze the whole guarded transaction before the first callback.
+ const unsigned before=opened;
+ for(bool pcm_hash:{false,true}){auto requested=spec;if(pcm_hash)requested.pcm_sha256=std::string(64,'0');else requested.wav_sha256=std::string(64,'0');
+  reject([&]{(void)guarded_receipt(carrier,requested,4,capture,[&]{requested=spec;});},"guard callback cannot replace original mismatching digest");
+ }
+ ck(opened==before,"no capture after attempted admission rebind");
+ auto malformed=spec;malformed.channels=0;unsigned callbacks=0;
+ reject([&]{(void)guarded_receipt(carrier,malformed,4,capture,[&]{++callbacks;malformed=spec;});},"malformed admission cannot be repaired by callback");
+ ck(callbacks==0&&opened==before,"malformed admission rejected before external code");
+ auto requested=spec;
+ auto pinned=guarded_receipt(carrier,requested,4,capture,[&]{requested.wav_sha256=std::string(64,'f');requested.pcm_sha256=std::string(64,'f');});
+ ck(pinned==output&&opened==before+1,"original valid contract survives callback edits");
+ requested=spec;
+ auto late=guarded_receipt(carrier,requested,4,[&](const auto& c,const auto& check){auto x=capture(c,check);requested.frames++;return x;});
+ ck(late==output&&opened==before+2,"second carrier check retains original admitted extent");
  std::cout<<"TOTAL "<<n<<"/"<<n<<'\n';}
