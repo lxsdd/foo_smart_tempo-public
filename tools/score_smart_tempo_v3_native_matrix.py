@@ -130,6 +130,29 @@ def reject_mutations(manifest, v3w, v3x, lw, lx, projection, kwargs):
     bad = copy.deepcopy(v3w)
     bad["fixtures"][ci]["result"]["decision_evidence"]["views"][vi]["windows"].pop()
     reject_raw("missing_nonterminal_window", bad, "window plan count")
+    # Forge a mathematically self-consistent score on an actual selected
+    # development window. Recompute from events, not from the flattened projection.
+    selected_witness = None
+    for ci, case in enumerate(v3w["fixtures"]):
+        if case["case_id"] not in dev:
+            continue
+        for vi, view in enumerate(case["result"]["decision_evidence"]["views"]):
+            for wi, window in enumerate(view["windows"]):
+                if window["selected_index"] is not None:
+                    selected_witness = (ci, vi, wi)
+                    break
+            if selected_witness is not None:
+                break
+        if selected_witness is not None:
+            break
+    if selected_witness is None:
+        raise ReceiptError("missing actual development selected-score witness")
+    ci, vi, wi = selected_witness
+    bad = copy.deepcopy(v3w)
+    scores = bad["fixtures"][ci]["result"]["decision_evidence"]["views"][vi]["windows"][wi]["selected_evidence"]
+    scores["occupancy"] *= .81
+    scores["score"] *= .9
+    reject_raw("self_consistent_forged_tracking_score", bad, "local tracking evidence differs")
     return rejected
 
 def development_diagnostics(manifest, win32, x64):

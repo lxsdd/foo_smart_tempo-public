@@ -17,8 +17,9 @@ def make_fixture(index=0):
     wav_hash = hashlib.sha256(f"wav-{index}".encode()).hexdigest()
     case_id = f"v3f_{index + 1:04d}"
     source = [100 + index, 1]
+    global_matches = list(range(0, 384000, 8000))
     boards = [[{"index": 0, "id": [100 + index, view + 1], "bpm": 120.0,
-                "matched": [0, 8000, 16000]}] for view in range(8)]
+                "matched": list(global_matches)}] for view in range(8)]
     # Seven independently constructed original 6s/3s window geometries.
     # Structural test records, not measured audio. Include the event boards
     # that the actual C++ receipt provides for every global/local candidate.
@@ -29,18 +30,18 @@ def make_fixture(index=0):
             support = [start, start + 96000]
             owned = [0 if wi == 0 else start + 24000,
                      384000 if wi == 6 else start + 72000]
-            matched = [start, start + 8000, start + 16000]
+            matched = list(range(start, start + 96000, 8000))
             board = [{"index": 0, "id": [1000 + index*64 + view*7 + wi, 2],
                       "bpm": 120.0, "matched": matched}]
             rows.append({"support": support, "owned": owned, "selected_index": 0,
                          "events": [[frame, 1.0] for frame in matched], "board": board,
-                         "selected_evidence": {"occupancy": .8, "event_fraction": .8,
-                                               "phase_coherence": 1.0, "fourier": .8, "score": .8}})
+                         "selected_evidence": {"occupancy": 1.0, "event_fraction": 1.0,
+                                               "phase_coherence": 1.0, "fourier": 1.0, "score": 1.0}})
         return rows
     views = [{"view": i, "selected_index": 0, "board": boards[i]} for i in range(8)]
     evidence = {"schema": "rhythm-decision-evidence-v1",
                 "views": [{"view": i, "status": "stable_research",
-                           "events": [[0, 1.0], [8000, 1.0], [16000, 1.0]],
+                           "events": [[frame, 1.0] for frame in global_matches],
                            "windows": local_windows(i),
                            "tracking_diagnostics": {"schema": "rhythm-tracking-gate-v1",
                                "gate": "stable_global_source", "selected_coverage": 1.0,
@@ -48,7 +49,7 @@ def make_fixture(index=0):
                                          "p90_relative_interval_deviation": 0.0, "covered_interval_fraction": .8,
                                          "supported_frames": 320000, "interval_count": 40},
                                "considered_global": {"index": 0, "id": boards[i][0]["id"],
-                                                     "bpm": 120.0, "score": .8},
+                                                     "bpm": 120.0, "score": 1.0},
                                "alternative_sources": [], "relations": []}} for i in range(8)]}
     windows = []
     for original in evidence["views"][0]["windows"]:
@@ -69,7 +70,7 @@ def make_fixture(index=0):
               "data_blocks": 1, "eof_observed": True, "receipt": receipt,
               "decision_evidence": evidence,
               "sources": [{"id": boards[v][0]["id"], "bpm": 120.0, "view": v,
-                           "matched": [0, 8000, 16000]} for v in range(8)]}
+                           "matched": list(global_matches)} for v in range(8)]}
     case = {"index": index, "case_id": case_id,
             "source_path": f"fixture-{index:03d}.wav", "wav_sha256": wav_hash,
             "pcm_sha256": pcm_hash,
@@ -132,6 +133,7 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         result["sources"][0]["id"] = [900, 1]
         result["source"] = [900, 1]
         result["receipt"]["terminal_source"] = [900, 1]
+        result["decision_evidence"]["views"][0]["tracking_diagnostics"]["considered_global"]["id"] = [900, 1]
         self.assertTrue(audit_module.audit(manifest, x64)["cases"][0]["selected"])
         with self.assertRaisesRegex(audit_module.ReceiptError, "cross-architecture source"):
             self._audit_pair(manifest, win32, x64)
@@ -162,8 +164,12 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         self.assertEqual(report["cases"][0]["beat_count"], 3)
         r["receipt"]["views"][0]["selected_index"] = None
         r["decision_evidence"]["views"][0]["status"] = "partial"
-        r["decision_evidence"]["views"][0]["tracking_diagnostics"].update(
-            gate="global_source_unqualified", considered_global=None)
+        # Individually consistent weak global candidate, same local evidence.
+        r["receipt"]["views"][0]["board"][0]["matched"] = [0, 8000, 16000]
+        r["sources"][0]["matched"] = [0, 8000, 16000]
+        d = r["decision_evidence"]["views"][0]["tracking_diagnostics"]
+        d["gate"] = "global_source_unqualified"
+        d["considered_global"]["score"] = 3 / 48
         audit_module.audit(manifest, x64)
         with self.assertRaisesRegex(audit_module.ReceiptError, "view source/index mismatch"):
             self._audit_pair(manifest, win32, x64)
@@ -398,6 +404,28 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         bad = copy.deepcopy(run)
         bad["fixtures"][0]["result"]["decision_evidence"]["views"][7]["windows"][1]["selected_evidence"]["score"] = .9
         with self.assertRaisesRegex(audit_module.ReceiptError, "tracking score inconsistent"):
+            audit_module.audit(manifest, bad)
+
+    def test_independent_measure_rejects_algebraically_consistent_forgery(self):
+        manifest, run = manifest_and_run()
+        self.assertEqual(len(audit_module.audit(manifest, run)["cases"]), 12)
+        bad = copy.deepcopy(run)
+        local = bad["fixtures"][0]["result"]["decision_evidence"]["views"][7]["windows"][1]
+        local["selected_evidence"].update(occupancy=.81, score=.9)
+        with self.assertRaisesRegex(audit_module.ReceiptError, "local tracking evidence differs"):
+            audit_module.audit(manifest, bad)
+        bad = copy.deepcopy(run)
+        d = bad["fixtures"][0]["result"]["decision_evidence"]["views"][7]["tracking_diagnostics"]
+        d["considered_global"]["score"] = .9
+        with self.assertRaisesRegex(audit_module.ReceiptError, "global tracking score differs"):
+            audit_module.audit(manifest, bad)
+        bad = copy.deepcopy(run)
+        d = bad["fixtures"][0]["result"]["decision_evidence"]["views"][7]["tracking_diagnostics"]
+        d["considered_global"] = None
+        d["gate"] = "global_source_unqualified"
+        bad["fixtures"][0]["result"]["decision_evidence"]["views"][7]["status"] = "partial"
+        bad["fixtures"][0]["result"]["receipt"]["views"][7]["selected_index"] = None
+        with self.assertRaisesRegex(audit_module.ReceiptError, "missing considered global source"):
             audit_module.audit(manifest, bad)
 
     def test_run_pin_and_architecture_are_required(self):

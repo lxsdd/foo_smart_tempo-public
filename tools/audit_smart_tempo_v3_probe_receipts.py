@@ -166,7 +166,40 @@ def _validate_view_windows(windows, plan, frames, label):
             covered += owned[1] - owned[0]
     return covered
 
-def _validate_tracking_diagnostics(view, evidence, covered, frames, label):
+def _replay_tracking_measure(candidate, events, span, rate):
+    """Independent arithmetic on the original serialized observations.
+    
+    Mirrors rhythm_tracking.hpp measure(), not audio feature extraction.
+    The tolerance used by the caller covers floating-point math libraries,
+    not decision thresholds or BPM tolerance.
+    """
+    begin, end = span
+    period = 60.0 * rate / candidate["bpm"]
+    supported = [(frame, weight) for frame, weight in events if begin <= frame < end]
+    matched = candidate["matched"]
+    n, m = len(supported), len(matched)
+    total = sum(weight for _, weight in supported)
+    zero = dict.fromkeys(("occupancy", "event_fraction", "phase_coherence", "fourier", "score"), 0.0)
+    if m < 3 or not n or total <= 0:
+        return zero
+    def phase(frame):
+        return 2 * math.pi * math.fmod(float(frame - begin), period) / period
+    weighted = sum(complex(math.cos(phase(frame)), math.sin(phase(frame))) * weight
+                   for frame, weight in supported)
+    unit = sum(complex(math.cos(phase(frame)), math.sin(phase(frame))) for frame in matched)
+    occupancy = min(1.0, m / max(1.0, (end - begin) / period))
+    fraction = m / n
+    coherence = min(1.0, abs(unit) / m)
+    return {"occupancy": occupancy, "event_fraction": fraction, "phase_coherence": coherence,
+            "fourier": min(1.0, abs(weighted) / total),
+            "score": math.sqrt(occupancy * fraction) * coherence}
+
+
+def _tracking_close(a, b):
+    return math.isclose(a, b, rel_tol=1e-10, abs_tol=1e-10)
+
+
+def _validate_tracking_diagnostics(view, evidence, covered, frames, rate, label):
     d = evidence.get("tracking_diagnostics")
     if not isinstance(d, dict) or set(d) != {
             "schema", "gate", "selected_coverage", "stats", "considered_global",
@@ -196,8 +229,23 @@ def _validate_tracking_diagnostics(view, evidence, covered, frames, label):
         expected_score = math.sqrt(scores["occupancy"] * scores["event_fraction"]) * scores["phase_coherence"]
         if not math.isclose(scores["score"], expected_score, rel_tol=1e-12, abs_tol=1e-12):
             raise ReceiptError(f"{label}: local tracking score inconsistent")
-        selected_bpms.append(window["board"][ix]["bpm"])
-        alternatives.update(tuple(row["id"]) for row in window["board"] if row["index"] != ix)
+        candidate = window["board"][ix]
+        actual = _replay_tracking_measure(candidate, window["events"], window["support"], rate)
+        if any(not _tracking_close(scores[key], actual[key]) for key in actual):
+            raise ReceiptError(f"{label}: local tracking evidence differs from observed events")
+        if actual["score"] < .58 and not _tracking_close(actual["score"], .58):
+            raise ReceiptError(f"{label}: selected local source below original admission gate")
+        selected_bpms.append(candidate["bpm"])
+        # Preserve the actual list membership contract; replay the score
+        # qualification of reported alternatives with numerical tolerance.
+        for row in window["board"]:
+            if row["index"] == ix:
+                continue
+            other = _replay_tracking_measure(row, window["events"], window["support"], rate)["score"]
+            distance = abs(math.log(row["bpm"] / candidate["bpm"]))
+            if (other >= .58 - 1e-10 and other >= actual["score"] - .08 - 1e-10
+                    and distance > .08 - 1e-10):
+                alternatives.add(tuple(row["id"]))
     stats = d["stats"]
     if stats is not None:
         if not isinstance(stats, dict) or set(stats) != {
@@ -259,6 +307,20 @@ def _validate_tracking_diagnostics(view, evidence, covered, frames, label):
         raise ReceiptError(f"{label}: first decisive tracking gate mismatch")
     if considered is not None and gate not in {"stable_global_source", "global_source_unqualified"}:
         raise ReceiptError(f"{label}: global consideration before decisive gate")
+    if gate in {"stable_global_source", "global_source_unqualified"}:
+        center = (min(selected_bpms) + max(selected_bpms)) / 2
+        eligible = [(row, _replay_tracking_measure(row, evidence["events"], [0, frames], rate)["score"])
+                    for row in view["board"] if abs(math.log(row["bpm"] / center)) <= .04]
+        best = max((value for _, value in eligible), default=0.0)
+        if considered is None:
+            if best > 1e-10:
+                raise ReceiptError(f"{label}: missing considered global source")
+        else:
+            actual = next((value for row, value in eligible if row["index"] == considered["index"]), None)
+            if actual is None or not _tracking_close(considered["score"], actual):
+                raise ReceiptError(f"{label}: global tracking score differs from observed events")
+            if not _tracking_close(actual, best):
+                raise ReceiptError(f"{label}: considered global source not best measured candidate")
     if rel and gate not in {"noninteger_relations"}:
         raise ReceiptError(f"{label}: relations before decisive gate")
     if status == "stable_research" and view["selected_index"] != considered["index"]:
@@ -456,7 +518,8 @@ def validate_case(case, input_row, manifest, label):
         _validate_observed_matches(view["board"], observed, at)
         covered = _validate_view_windows(evidence_view.get("windows"), plan,
                                          manifest["frames"], at + ".windows")
-        _validate_tracking_diagnostics(view, evidence_view, covered, manifest["frames"], at)
+        _validate_tracking_diagnostics(view, evidence_view, covered, manifest["frames"],
+                                       manifest["sample_rate"], at)
         coverage_by_view.append(covered)
     coverage = _number(raw.get("coverage"), label + ".coverage")
     if coverage != coverage_by_view[terminal_view] / manifest["frames"]:
