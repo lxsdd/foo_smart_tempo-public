@@ -153,6 +153,26 @@ def reject_mutations(manifest, v3w, v3x, lw, lx, projection, kwargs):
     scores["occupancy"] *= .81
     scores["score"] *= .9
     reject_raw("self_consistent_forged_tracking_score", bad, "local tracking evidence differs")
+    # A development ambiguity must have a complete ledger, not merely
+    # a nonempty subset. Remove one of multiple measured alternatives
+    # while leaving the first decisive gate and status unchanged.
+    witness = next(((ci, vi) for ci, case in enumerate(v3w["fixtures"])
+                    if case["case_id"] in dev
+                    for vi, view in enumerate(case["result"]["decision_evidence"]["views"])
+                    if len(view["tracking_diagnostics"]["alternative_sources"]) > 1), None)
+    if witness is None:
+        raise ReceiptError("missing actual development competitive-alternative witness")
+    ci, vi = witness
+    bad = copy.deepcopy(v3w)
+    ledger = bad["fixtures"][ci]["result"]["decision_evidence"]["views"][vi][
+        "tracking_diagnostics"]["alternative_sources"]
+    ledger.pop(0)
+    reject_raw("omitted_measured_alternative", bad, "missing measured alternative tracking source")
+    bad = copy.deepcopy(v3w)
+    ledger = bad["fixtures"][ci]["result"]["decision_evidence"]["views"][vi][
+        "tracking_diagnostics"]["alternative_sources"]
+    ledger.append(ledger[0])
+    reject_raw("duplicated_measured_alternative", bad, "duplicate alternative tracking source")
     return rejected
 
 def development_diagnostics(manifest, win32, x64):

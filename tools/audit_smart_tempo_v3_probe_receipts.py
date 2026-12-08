@@ -211,6 +211,7 @@ def _validate_tracking_diagnostics(view, evidence, covered, frames, rate, label)
     windows = evidence["windows"]
     selected_bpms = []
     alternatives = set()
+    required_alternatives = set()
     for window in windows:
         ix = window["selected_index"]
         scores = window.get("selected_evidence")
@@ -243,9 +244,15 @@ def _validate_tracking_diagnostics(view, evidence, covered, frames, rate, label)
                 continue
             other = _replay_tracking_measure(row, window["events"], window["support"], rate)["score"]
             distance = abs(math.log(row["bpm"] / candidate["bpm"]))
+            # Separate definite eligibility from roundoff at the original
+            # three predicates. A candidate outside the numerical boundary
+            # band must not disappear from the reported ambiguity ledger.
             if (other >= .58 - 1e-10 and other >= actual["score"] - .08 - 1e-10
                     and distance > .08 - 1e-10):
                 alternatives.add(tuple(row["id"]))
+            if (other >= .58 + 1e-10 and other >= actual["score"] - .08 + 1e-10
+                    and distance > .08 + 1e-10):
+                required_alternatives.add(tuple(row["id"]))
     stats = d["stats"]
     if stats is not None:
         if not isinstance(stats, dict) or set(stats) != {
@@ -257,8 +264,15 @@ def _validate_tracking_diagnostics(view, evidence, covered, frames, rate, label)
         if not 0 <= stats["covered_interval_fraction"] <= 1 or stats["supported_frames"] > frames:
             raise ReceiptError(f"{label}: tracking stats outside decoded support")
     alt = d["alternative_sources"]
-    if not isinstance(alt, list) or any(_identity(x, label) not in alternatives for x in alt):
+    if not isinstance(alt, list):
+        raise ReceiptError(f"{label}: alternative tracking source ledger malformed")
+    reported = [_identity(x, label) for x in alt]
+    if any(x not in alternatives for x in reported):
         raise ReceiptError(f"{label}: alternative tracking source outside local boards")
+    if len(reported) != len(set(reported)):
+        raise ReceiptError(f"{label}: duplicate alternative tracking source")
+    if not required_alternatives.issubset(reported):
+        raise ReceiptError(f"{label}: missing measured alternative tracking source")
     rel = d["relations"]
     global_ids = {tuple(x["id"]) for x in view["board"]}
     if not isinstance(rel, list):

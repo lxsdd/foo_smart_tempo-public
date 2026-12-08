@@ -428,6 +428,43 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(audit_module.ReceiptError, "missing considered global source"):
             audit_module.audit(manifest, bad)
 
+    def test_competitive_alternative_ledger_must_be_complete_and_unique(self):
+        manifest, run = manifest_and_run()
+        result = run["fixtures"][0]["result"]
+        view = result["decision_evidence"]["views"][7]
+        window = view["windows"][1]
+        # Distinct observed 120 and 180 BPM grids share some events.
+        # The second measured candidate is unambiguously competitive;
+        # this structural record does not claim optimal-path selection.
+        start, end = window["support"]
+        matched = [start + round(i * 16000 / 3) for i in range(18)]
+        candidate = {"index": 1, "id": [99999, 2], "bpm": 180.0, "matched": matched}
+        window["board"].append(candidate)
+        window["events"] = [[f, 1.0] for f in sorted(set(
+            window["board"][0]["matched"] + matched))]
+        window["selected_evidence"] = audit_module._replay_tracking_measure(
+            window["board"][0], window["events"], window["support"], 16000)
+        d = view["tracking_diagnostics"]
+        d.update(gate="competitive_local_sources", considered_global=None,
+                 alternative_sources=[candidate["id"]])
+        view["status"] = "ambiguous"
+        result["receipt"]["views"][7]["selected_index"] = None
+        audit_module.audit(manifest, run)
+        duplicate = copy.deepcopy(run)
+        duplicate["fixtures"][0]["result"]["decision_evidence"]["views"][7][
+            "tracking_diagnostics"]["alternative_sources"].append(candidate["id"])
+        with self.assertRaisesRegex(audit_module.ReceiptError, "duplicate alternative tracking source"):
+            audit_module.audit(manifest, duplicate)
+        # A self-consistent forged stable decision used to pass the
+        # subset-only check, despite the actual competitive local candidate.
+        d.update(gate="stable_global_source", alternative_sources=[],
+                 considered_global={"index": 0, "id": result["receipt"]["views"][7]["board"][0]["id"],
+                                    "bpm": 120.0, "score": 1.0})
+        view["status"] = "stable_research"
+        result["receipt"]["views"][7]["selected_index"] = 0
+        with self.assertRaisesRegex(audit_module.ReceiptError, "missing measured alternative tracking source"):
+            audit_module.audit(manifest, run)
+
     def test_run_pin_and_architecture_are_required(self):
         manifest, run = manifest_and_run()
         run["engine_sha"] = "f" * 40
