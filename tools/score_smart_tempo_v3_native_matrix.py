@@ -173,6 +173,24 @@ def reject_mutations(manifest, v3w, v3x, lw, lx, projection, kwargs):
         "tracking_diagnostics"]["alternative_sources"]
     ledger.append(ledger[0])
     reject_raw("duplicated_measured_alternative", bad, "duplicate alternative tracking source")
+    # Actual development measurements, not reference labels. Drop a
+    # terminal beat while leaving all remaining beat frames genuine.
+    witness = next(((ci, si) for ci, case in enumerate(v3w["fixtures"])
+                    if case["case_id"] in dev
+                    for si, segment in enumerate(case["result"]["receipt"]["segments"])
+                    if len(segment) > 2), None)
+    if witness is None:
+        raise ReceiptError("missing actual development interval replay witness")
+    ci, si = witness
+    bad = copy.deepcopy(v3w)
+    bad["fixtures"][ci]["result"]["receipt"]["segments"][si].pop()
+    reject_raw("truncated_observed_beat_segment", bad, "terminal segments differ from selected beat replay")
+    bad = copy.deepcopy(v3w)
+    stats = next(view["tracking_diagnostics"]["stats"] for view in
+                 bad["fixtures"][ci]["result"]["decision_evidence"]["views"]
+                 if view["tracking_diagnostics"]["stats"] is not None)
+    stats["interval_count"] += 1
+    reject_raw("forged_observed_interval_count", bad, "interval stats differ from selected beat replay")
     return rejected
 
 def development_diagnostics(manifest, win32, x64):

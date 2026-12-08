@@ -46,8 +46,8 @@ def make_fixture(index=0):
                            "tracking_diagnostics": {"schema": "rhythm-tracking-gate-v1",
                                "gate": "stable_global_source", "selected_coverage": 1.0,
                                "stats": {"mean_rate_bpm": 120.0, "median_interval_bpm": 120.0,
-                                         "p90_relative_interval_deviation": 0.0, "covered_interval_fraction": .8,
-                                         "supported_frames": 320000, "interval_count": 40},
+                                         "p90_relative_interval_deviation": 0.0, "covered_interval_fraction": 376000 / 384000,
+                                         "supported_frames": 376000, "interval_count": 47},
                                "considered_global": {"index": 0, "id": boards[i][0]["id"],
                                                      "bpm": 120.0, "score": 1.0},
                                "alternative_sources": [], "relations": []}} for i in range(8)]}
@@ -63,7 +63,7 @@ def make_fixture(index=0):
                "data_blocks": 1, "eof": True, "complete": True, "terminal_view": 0,
                "terminal_index": 0, "terminal_source": source, "terminal_bpm": 120.0,
                "status": "stable_research", "views": views, "coverage": 1.0,
-               "windows": windows, "segments": [[0, 8000, 16000]]}
+               "windows": windows, "segments": [list(global_matches)]}
     result = {"rate": 16000, "decoded": 384000, "complete": True, "status": "stable_research",
               "source": source, "bpm": 120.0, "reason": "measured", "warnings": [], "sources": [],
               "write_enabled": False, "confidence": None, "pcm_sha256": pcm_hash,
@@ -138,15 +138,11 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(audit_module.ReceiptError, "cross-architecture source"):
             self._audit_pair(manifest, win32, x64)
 
-    def test_architecture_pair_rejects_same_count_different_observed_beats(self):
+    def test_architecture_pair_rejects_truncated_observed_beats(self):
         manifest, win32, x64 = self._architecture_pair()
-        # A shorter valid segment is shared first; then a different valid
-        # segment of identical length must not pass count-only parity.
-        win32["fixtures"][0]["result"]["receipt"]["segments"] = [[0, 8000]]
-        x64["fixtures"][0]["result"]["receipt"]["segments"] = [[8000, 16000]]
         audit_module.audit(manifest, win32)
-        audit_module.audit(manifest, x64)
-        with self.assertRaisesRegex(audit_module.ReceiptError, "cross-architecture segments"):
+        x64["fixtures"][0]["result"]["receipt"]["segments"][0].pop()
+        with self.assertRaisesRegex(audit_module.ReceiptError, "terminal segments differ from selected beat replay"):
             self._audit_pair(manifest, win32, x64)
 
     def test_architecture_pair_preserves_hold_and_independent_chunk_partition(self):
@@ -161,7 +157,7 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         self.assertEqual(report["held_cases"], 1)
         self.assertIsNone(report["cases"][0]["terminal_source"])
         self.assertIsNone(report["cases"][0]["terminal_bpm_delta"])
-        self.assertEqual(report["cases"][0]["beat_count"], 3)
+        self.assertEqual(report["cases"][0]["beat_count"], 48)
         r["receipt"]["views"][0]["selected_index"] = None
         r["decision_evidence"]["views"][0]["status"] = "partial"
         # Individually consistent weak global candidate, same local evidence.
@@ -190,7 +186,7 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         self.assertIsNone(held["decoded_source"])
         self.assertIsNone(held["selected_source"])
         self.assertIsNone(held["bpm"])
-        self.assertEqual(held["beat_times"], [0.0, 0.5, 1.0])
+        self.assertEqual(held["beat_times"], [i * .5 for i in range(48)])
         self.assertIsNone(held["segments"])
         self.assertIsNone(held["tsi"])
         self.assertEqual(selected["decoded_source"], {"source_id": "v0:101:1", "index": 0})
@@ -222,7 +218,7 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         report = audit_module.audit(manifest, run)
         self.assertEqual(report["fixture_count"], 12)
         self.assertEqual(report["cases"][0]["terminal_source"], [100, 1])
-        self.assertEqual(report["cases"][0]["beat_count"], 3)
+        self.assertEqual(report["cases"][0]["beat_count"], 48)
         self.assertEqual(report["cases"][0]["source_path"], "fixture-000.wav")
 
     def test_sdk_mono_mask_and_block_identity(self):
@@ -464,6 +460,37 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         result["receipt"]["views"][7]["selected_index"] = 0
         with self.assertRaisesRegex(audit_module.ReceiptError, "missing measured alternative tracking source"):
             audit_module.audit(manifest, run)
+
+    def test_replay_interval_stats_rejects_plausible_forgery_and_missing_stats(self):
+        manifest, run = manifest_and_run()
+        audit_module.audit(manifest, run)
+        for key, value in (("supported_frames", 368000), ("interval_count", 46),
+                           ("mean_rate_bpm", 119.9), ("median_interval_bpm", 119.9),
+                           ("p90_relative_interval_deviation", .01),
+                           ("covered_interval_fraction", .95)):
+            bad = copy.deepcopy(run)
+            bad["fixtures"][0]["result"]["decision_evidence"]["views"][7][
+                "tracking_diagnostics"]["stats"][key] = value
+            with self.assertRaisesRegex(audit_module.ReceiptError, "interval stats differ"):
+                audit_module.audit(manifest, bad)
+        bad = copy.deepcopy(run)
+        bad["fixtures"][0]["result"]["decision_evidence"]["views"][7][
+            "tracking_diagnostics"]["stats"] = None
+        with self.assertRaisesRegex(audit_module.ReceiptError, "interval stats presence"):
+            audit_module.audit(manifest, bad)
+
+    def test_segment_replay_splits_missing_windows_without_interpolation(self):
+        _, run = manifest_and_run()
+        windows = run["fixtures"][0]["result"]["decision_evidence"]["views"][0]["windows"]
+        windows[3]["selected_index"] = None
+        segments = audit_module._replay_selected_segments(windows, 16000)
+        self.assertEqual(len(segments), 2)
+        lo, hi = windows[3]["owned"]
+        self.assertTrue(all(not lo <= b < hi for seg in segments for b in seg))
+        stats = audit_module._replay_interval_stats(segments, 384000, 16000)
+        self.assertEqual(stats["interval_count"], sum(len(seg)-1 for seg in segments))
+        self.assertEqual(stats["median_interval_bpm"], 120.0)
+        self.assertLess(stats["covered_interval_fraction"], 1.0)
 
     def test_run_pin_and_architecture_are_required(self):
         manifest, run = manifest_and_run()

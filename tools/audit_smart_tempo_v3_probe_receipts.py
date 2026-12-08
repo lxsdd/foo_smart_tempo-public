@@ -199,6 +199,82 @@ def _tracking_close(a, b):
     return math.isclose(a, b, rel_tol=1e-10, abs_tol=1e-10)
 
 
+def _replay_selected_segments(windows, rate):
+    """Reconstruct owned beat segments from original local boards.
+    Replay rhythm_tracking.hpp continuity and interval rules, not audio
+    extraction or optimal-path selection. Never interpolate beat frames.
+    """
+    segments, current = [], []
+    def flush():
+        if len(current) >= 2:
+            segments.append(current[:])
+        current.clear()
+
+    def coherent(previous, window):
+        ai, bi = previous["selected_index"], window["selected_index"]
+        if ai is None or bi is None or previous["owned"][1] != window["owned"][0]:
+            return False
+        a, b = previous["board"][ai], window["board"][bi]
+        lo = max(previous["support"][0], window["support"][0])
+        hi = min(previous["support"][1], window["support"][1])
+        if lo >= hi or abs(math.log(a["bpm"] / b["bpm"])) > .04:
+            return False
+        aa = [f for f in a["matched"] if lo <= f < hi]
+        bb = [f for f in b["matched"] if lo <= f < hi]
+        tolerance = int(min(.025 * rate, .10 * 60. * rate / max(a["bpm"], b["bpm"])))
+        i = j = shared = 0
+        while i < len(aa) and j < len(bb):
+            if abs(aa[i] - bb[j]) <= tolerance:
+                shared += 1
+                i += 1
+                j += 1
+            elif aa[i] < bb[j]:
+                i += 1
+            else:
+                j += 1
+        return min(len(aa), len(bb)) >= 2 and shared >= .7 * max(len(aa), len(bb))
+
+    for i, window in enumerate(windows):
+        ix = window["selected_index"]
+        if ix is None:
+            flush()
+            continue
+        if i and not coherent(windows[i-1], window):
+            flush()
+        candidate = window["board"][ix]
+        expected = 60. * rate / candidate["bpm"]
+        for beat in candidate["matched"]:
+            if not window["owned"][0] <= beat < window["owned"][1]:
+                continue
+            if current:
+                interval = beat - current[-1]
+                if interval <= 0:
+                    raise ReceiptError("nonmonotonic selected beat replay")
+                if interval < .65 * expected or interval > 1.35 * expected:
+                    flush()
+            current.append(beat)
+    flush()
+    return segments
+
+
+def _replay_interval_stats(segments, frames, rate):
+    if not segments:
+        return None
+    intervals = sorted(float(b - a) for seg in segments for a, b in zip(seg, seg[1:]))
+    duration = sum(seg[-1] - seg[0] for seg in segments)
+    def quantile(values, q):
+        p = q * (len(values)-1)
+        i = int(p)
+        return values[i] + (values[min(i+1, len(values)-1)] - values[i]) * (p-i)
+    med = quantile(intervals, .5)
+    deviations = sorted(abs(d / med - 1.) for d in intervals)
+    return {"mean_rate_bpm": 60. * rate * len(intervals) / duration,
+            "median_interval_bpm": 60. * rate / med,
+            "p90_relative_interval_deviation": quantile(deviations, .9),
+            "covered_interval_fraction": duration / frames,
+            "supported_frames": duration, "interval_count": len(intervals)}
+
+
 def _validate_tracking_diagnostics(view, evidence, covered, frames, rate, label):
     d = evidence.get("tracking_diagnostics")
     if not isinstance(d, dict) or set(d) != {
@@ -263,6 +339,15 @@ def _validate_tracking_diagnostics(view, evidence, covered, frames, rate, label)
             _number(value, label + "." + key, integer=key in {"supported_frames", "interval_count"})
         if not 0 <= stats["covered_interval_fraction"] <= 1 or stats["supported_frames"] > frames:
             raise ReceiptError(f"{label}: tracking stats outside decoded support")
+    reconstructed = _replay_selected_segments(windows, rate)
+    expected_stats = _replay_interval_stats(reconstructed, frames, rate)
+    if (stats is None) != (expected_stats is None):
+        raise ReceiptError(f"{label}: interval stats presence differs from selected beat replay")
+    if stats is not None:
+        for key, value in expected_stats.items():
+            same = stats[key] == value if key in {"supported_frames", "interval_count"} else _tracking_close(stats[key], value)
+            if not same:
+                raise ReceiptError(f"{label}: interval stats differ from selected beat replay: {key}")
     alt = d["alternative_sources"]
     if not isinstance(alt, list):
         raise ReceiptError(f"{label}: alternative tracking source ledger malformed")
@@ -339,7 +424,7 @@ def _validate_tracking_diagnostics(view, evidence, covered, frames, rate, label)
         raise ReceiptError(f"{label}: relations before decisive gate")
     if status == "stable_research" and view["selected_index"] != considered["index"]:
         raise ReceiptError(f"{label}: stable global source differs from selected index")
-    return d
+    return reconstructed
 
 def validate_case(case, input_row, manifest, label):
     required = {"index", "case_id", "source_path", "wav_sha256", "pcm_sha256", "runtime", "result"}
@@ -532,8 +617,10 @@ def validate_case(case, input_row, manifest, label):
         _validate_observed_matches(view["board"], observed, at)
         covered = _validate_view_windows(evidence_view.get("windows"), plan,
                                          manifest["frames"], at + ".windows")
-        _validate_tracking_diagnostics(view, evidence_view, covered, manifest["frames"],
-                                       manifest["sample_rate"], at)
+        reconstructed = _validate_tracking_diagnostics(view, evidence_view, covered, manifest["frames"],
+                                                        manifest["sample_rate"], at)
+        if view["view"] == terminal_view and segments != reconstructed:
+            raise ReceiptError(f"{label}: terminal segments differ from selected beat replay")
         coverage_by_view.append(covered)
     coverage = _number(raw.get("coverage"), label + ".coverage")
     if coverage != coverage_by_view[terminal_view] / manifest["frames"]:
