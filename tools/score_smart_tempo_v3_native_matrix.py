@@ -208,7 +208,7 @@ def reject_mutations(manifest, v3w, v3x, lw, lx, projection, kwargs):
     witness = next(((ci, vi, wi) for ci, case in enumerate(v3x["fixtures"])
                     if case["case_id"] in dev
                     for vi, view in enumerate(case["result"]["decision_evidence"]["views"])
-                    if vi != case["result"]["receipt"]["terminal_view"]
+                    if vi != case["result"]["receipt"]["terminal_view"] and vi != 4
                     for wi, window in enumerate(view["windows"])
                     if window["selected_index"] is not None
                     and not view["tracking_diagnostics"]["alternative_sources"]), None)
@@ -285,7 +285,62 @@ def reject_mutations(manifest, v3w, v3x, lw, lx, projection, kwargs):
         alternative_sources=[], relations=[])
     result["receipt"]["views"][vi]["selected_index"] = None
     reject_raw("discarded_measured_optimal_local_path", bad, "selected local rhythm path is suboptimal")
+    # Mutate actual raw-full-view evidence independently of scalar terminal status.
+    witness = next((ci for ci, case in enumerate(v3w["fixtures"])
+                    if case["case_id"] in dev and
+                    case["result"]["section_context_evidence"]["tempo_regions"]), None)
+    if witness is None:
+        raise ReceiptError("missing actual development tempo region witness")
+    for name, field, value in (("foreign_tempo_region_source", "source", [4294967295, 4294967295]),
+                               ("forged_tempo_region_rate", "observed_rate_bpm", 1.),
+                               ("forged_tempo_region_extent", "observed_span", [0, 1])):
+        bad = copy.deepcopy(v3w)
+        bad["fixtures"][witness]["result"]["section_context_evidence"]["tempo_regions"][0][field] = value
+        reject_raw(name, bad, "tempo region source, extent or measured rate mismatch")
+    bad = copy.deepcopy(v3w)
+    bad["fixtures"][witness]["result"]["section_context_evidence"]["tempo_regions"].pop()
+    reject_raw("omitted_measured_tempo_region", bad, "tempo region count mismatch")
     return rejected
+
+
+def score_observed_regions(manifest, refs, win32, x64):
+    # This additional metric deliberately does not alter the frozen scalar
+    # scorecard. A Hold can have observed local tempo regions. Match using
+    # the existing frozen tolerances, no extrapolated song boundaries.
+    from audit_smart_tempo_v3_scorecard import EXACT_BPM_TOLERANCE, SEGMENT_BOUNDARY_TOLERANCE_SECONDS
+    expected = validate_references(refs, validate_inputs(manifest))
+    report = []
+    for run in (win32, x64):
+        for case in run["fixtures"]:
+            want = expected[case["case_id"]]
+            if want["class"] != "piecewise":
+                continue
+            result = case["result"]
+            rate = result["rate"]
+            regions = result["section_context_evidence"]["tempo_regions"]
+            # Disjoint observed spans: count overlap time at the correct
+            # measured BPM, including uncovered intervals as zero.
+            durations = []
+            joint = 0
+            for start, end, bpm in want["segments"]:
+                correct = 0.
+                matched = False
+                for region in regions:
+                    a, b = (x/rate for x in region["observed_span"])
+                    if abs(region["candidate_bpm"]-bpm) <= EXACT_BPM_TOLERANCE:
+                        correct += max(0., min(end,b)-max(start,a))
+                        matched |= (abs(a-start)<=SEGMENT_BOUNDARY_TOLERANCE_SECONDS and
+                                    abs(b-end)<=SEGMENT_BOUNDARY_TOLERANCE_SECONDS)
+                durations.append({"expected_seconds": end-start, "correct_observed_seconds": correct})
+                joint += int(matched)
+            report.append({"architecture": run["architecture"], "scalar_held": result["source"] is None,
+                           "expected_segments": len(want["segments"]), "observed_regions": len(regions),
+                           "joint_boundary_bpm_matches": joint,
+                           "correct_observed_seconds": sum(x["correct_observed_seconds"] for x in durations),
+                           "expected_seconds": sum(x["expected_seconds"] for x in durations)})
+    return {"schema": "v3_observed_region_score_v1", "cases": report,
+            "legacy_region_measurement": "UNAVAILABLE", "product_acceptance": "NOT_ATTESTED"}
+
 
 def development_diagnostics(manifest, win32, x64):
     """Bounded decision evidence for development fixtures only; no reference input.
@@ -399,6 +454,7 @@ def main():
     report = score(manifest, refs, matrix, audited_legacy_frames=ledger)
     summary = summarize(report, observations, refs, manifest, rejected=rejected, **kwargs)
     summary["v3_tracking_parity"] = raw[4]["architecture_audit"]["tracking_parity"]
+    summary["v3_observed_region_score"] = score_observed_regions(manifest, refs, raw[0], raw[1])
     with a.output.open("x", encoding="utf-8") as out:
         json.dump({"summary": summary, "scorecard": report, "development_diagnostics": development}, out, sort_keys=True, indent=2, allow_nan=False)
         out.write("\n")

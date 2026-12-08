@@ -12,7 +12,7 @@ import math
 import re
 from pathlib import Path
 
-PINNED_ENGINE_SHA = "637d9af3a80c7a575430e9c139a8cb712521b868"
+PINNED_ENGINE_SHA = "baa17c288002c8b81e5813e462ec63d7ea25eb1a"
 ARCHITECTURES = {"x86", "x64"}
 STATUSES = {"stable_research", "variable_research", "ambiguous", "partial", "insufficient"}
 
@@ -255,6 +255,132 @@ def _replay_selected_segments(windows, rate):
             current.append(beat)
     flush()
     return segments
+
+
+
+def _replay_region_intervals(windows, segments, rate):
+    """Recover interval witnesses only from the admitted raw full-view track."""
+    owners = {}
+    for w in windows:
+        if w["selected_index"] is None:
+            continue
+        p = w["board"][w["selected_index"]]
+        for frame in p["matched"]:
+            if w["owned"][0] <= frame < w["owned"][1]:
+                if frame in owners:
+                    raise ReceiptError("duplicate owned tempo interval endpoint")
+                owners[frame] = p
+    intervals = []
+    for seg in segments:
+        for first, last in zip(seg, seg[1:]):
+            a, b = owners[first], owners[last]
+            if abs(math.log(a["bpm"] / b["bpm"])) > .04:
+                continue
+            if any(abs((last-first)/(60.*rate/p["bpm"])-1.) > .10 for p in (a, b)):
+                continue
+            intervals.append({"first_source": a["id"], "last_source": b["id"],
+                              "first_candidate_bpm": a["bpm"], "last_candidate_bpm": b["bpm"],
+                              "frames": [first, last]})
+    return intervals
+
+
+def _replay_tempo_regions(intervals, rate):
+    """Independent post-capture replay, not an engine input or scalar choice."""
+    ranges = []
+    start = 0
+    lo = hi = None
+    for i, x in enumerate(intervals):
+        a, b = sorted((x["first_candidate_bpm"], x["last_candidate_bpm"]))
+        if i and (x["frames"][0] != intervals[i-1]["frames"][1] or
+                  math.log(max(hi, b)/min(lo, a)) > .04):
+            ranges.append((start, i, lo, hi))
+            start, lo, hi = i, None, None
+        lo = a if lo is None else min(lo, a)
+        hi = b if hi is None else max(hi, b)
+    if intervals:
+        ranges.append((start, len(intervals), lo, hi))
+    out = []
+    for start, end, lo, hi in ranges:
+        if end-start < 2:
+            continue
+        first, last = intervals[start]["frames"][0], intervals[end-1]["frames"][1]
+        observed = 60.*rate*(end-start)/(last-first)
+        candidates = ((abs(math.log(intervals[i][f"{side}_candidate_bpm"]/observed)), i, side)
+                      for i in range(start, end) for side in ("first", "last"))
+        _, ix, endpoint = min(candidates)
+        source = intervals[ix]
+        out.append({"observed_span": [first, last], "interval_range": [start, end],
+                    "source_interval": ix, "source_endpoint": endpoint,
+                    "source": source[f"{endpoint}_source"],
+                    "candidate_bpm": source[f"{endpoint}_candidate_bpm"],
+                    "observed_rate_bpm": observed, "candidate_range": [lo, hi]})
+    return out
+
+
+def _validate_tempo_regions(result, segments, rate, label):
+    section = result.get("section_context_evidence")
+    view = result["decision_evidence"]["views"][4]
+    if not isinstance(section, dict) or set(section) != {
+            "schema", "view", "track_status", "intervals", "sections", "tempo_regions"} or (
+            section["schema"] != "rhythm-section-context-v2" or type(section["view"]) is not int or
+            section["view"] != 4 or section["track_status"] != view["status"] or
+            not isinstance(section["sections"], list)):
+        raise ReceiptError(f"{label}: required v2 tempo region receipt")
+    expected = _replay_region_intervals(view["windows"], segments, rate)
+    actual = section["intervals"]
+    if not isinstance(actual, list) or len(actual) != len(expected):
+        raise ReceiptError(f"{label}: tempo region interval count mismatch")
+    for a, b in zip(actual, expected):
+        if not isinstance(a, dict) or set(a) != set(b):
+            raise ReceiptError(f"{label}: malformed tempo region interval")
+        for key in ("first_source", "last_source"):
+            _identity(a[key], label + ".interval." + key)
+        if not isinstance(a["frames"], list) or any(type(x) is not int for x in a["frames"]):
+            raise ReceiptError(f"{label}: invalid tempo region frame")
+        for key in ("first_candidate_bpm", "last_candidate_bpm"):
+            _number(a[key], label + ".interval." + key)
+        if a != b:
+            raise ReceiptError(f"{label}: tempo region interval source mismatch")
+    regions = _replay_tempo_regions(expected, rate)
+    actual = section["tempo_regions"]
+    if not isinstance(actual, list) or len(actual) != len(regions):
+        raise ReceiptError(f"{label}: tempo region count mismatch")
+    for a, b in zip(actual, regions):
+        if not isinstance(a, dict) or set(a) != set(b):
+            raise ReceiptError(f"{label}: malformed tempo region")
+        for key in ("observed_span", "interval_range"):
+            if not isinstance(a[key], list) or any(type(x) is not int for x in a[key]):
+                raise ReceiptError(f"{label}: invalid tempo region span or range")
+        _identity(a["source"], label + ".region.source")
+        _number(a["source_interval"], label + ".region.source_interval", integer=True)
+        for key in ("candidate_bpm", "observed_rate_bpm"):
+            _number(a[key], label + ".region." + key)
+        if not isinstance(a["candidate_range"], list) or len(a["candidate_range"]) != 2:
+            raise ReceiptError(f"{label}: malformed tempo region candidate range")
+        for value in a["candidate_range"]:
+            _number(value, label + ".region.candidate_range")
+        if any(a[k] != b[k] for k in b if k != "observed_rate_bpm") or not math.isclose(
+                a["observed_rate_bpm"], b["observed_rate_bpm"], rel_tol=1e-12, abs_tol=1e-12):
+            raise ReceiptError(f"{label}: tempo region source, extent or measured rate mismatch")
+    return regions
+
+
+def _audit_region_pair(left, right, label):
+    a, b = (x["section_context_evidence"] for x in (left, right))
+    for key, numeric in (("intervals", {"first_candidate_bpm", "last_candidate_bpm"}),
+                         ("tempo_regions", {"candidate_bpm", "observed_rate_bpm", "candidate_range"})):
+        if len(a[key]) != len(b[key]):
+            raise ReceiptError(f"{label}: cross-architecture {key} count mismatch")
+        for x, y in zip(a[key], b[key]):
+            for field in x:
+                if field in numeric:
+                    xx, yy = x[field], y[field]
+                    values = zip(xx, yy) if isinstance(xx, list) else [(xx, yy)]
+                    same = all(abs(i-j) <= .20 for i, j in values)
+                else:
+                    same = x[field] == y[field]
+                if not same:
+                    raise ReceiptError(f"{label}: cross-architecture tempo region {field} mismatch")
 
 
 def _replay_interval_stats(segments, frames, rate):
@@ -718,6 +844,8 @@ def validate_case(case, input_row, manifest, label):
                                                         manifest["sample_rate"], at)
         if view["view"] == terminal_view and segments != reconstructed:
             raise ReceiptError(f"{label}: terminal segments differ from selected beat replay")
+        if view["view"] == 4:
+            _validate_tempo_regions(result, reconstructed, manifest["sample_rate"], label)
         coverage_by_view.append(covered)
     coverage = _number(raw.get("coverage"), label + ".coverage")
     if coverage != coverage_by_view[terminal_view] / manifest["frames"]:
@@ -887,6 +1015,7 @@ def audit_architecture_pair(manifest, win32, x64, *, run_id, run_attempt):
             if wi is not None and wa["board"][wi]["matched"] != wb["board"][wi]["matched"]:
                 raise ReceiptError(f"fixture[{index}]: cross-architecture window matched frames mismatch")
         view_count, window_count = _audit_tracking_pair(left, right, f"fixture[{index}]")
+        _audit_region_pair(left, right, f"fixture[{index}]")
         tracking_views += view_count
         tracking_windows += window_count
         paired.append({"case_id": row["case_id"], "terminal_view": a["terminal_view"],

@@ -71,6 +71,20 @@ def make_fixture(index=0):
               "decision_evidence": evidence,
               "sources": [{"id": boards[v][0]["id"], "bpm": 120.0, "view": v,
                            "matched": list(global_matches)} for v in range(8)]}
+    # Explicit structural fixture, independent of the region replay under test.
+    raw_windows = evidence["views"][4]["windows"]
+    owners = {f: w["board"][0]["id"] for w in raw_windows for f in w["board"][0]["matched"]
+              if w["owned"][0] <= f < w["owned"][1]}
+    intervals = [{"first_source": owners[a], "last_source": owners[b],
+                  "first_candidate_bpm": 120., "last_candidate_bpm": 120., "frames": [a,b]}
+                 for a,b in zip(global_matches, global_matches[1:])]
+    result["section_context_evidence"] = {
+        "schema": "rhythm-section-context-v2", "view": 4, "track_status": "stable_research",
+        "intervals": intervals, "sections": [],
+        "tempo_regions": [{"observed_span": [0,376000], "interval_range": [0,47],
+                           "source_interval": 0, "source_endpoint": "first",
+                           "source": owners[0], "candidate_bpm": 120.,
+                           "observed_rate_bpm": 120., "candidate_range": [120.,120.]}]}
     case = {"index": index, "case_id": case_id,
             "source_path": f"fixture-{index:03d}.wav", "wav_sha256": wav_hash,
             "pcm_sha256": pcm_hash,
@@ -238,6 +252,40 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(audit_module.ReceiptError, "qualification SHA"):
             audit_module.project_scorecard_pair(manifest, win32, x64, run_id="42",
                                                 run_attempt="1", qualification_sha="not-a-sha")
+
+    def test_region_receipt_survives_scalar_hold_and_rejects_mutations(self):
+        manifest, run = manifest_and_run()
+        r = run["fixtures"][0]["result"]
+        r.update(status="ambiguous", source=None, bpm=None, reason="coexisting_noninteger_pulses")
+        r["receipt"].update(status="ambiguous", terminal_source=None, terminal_index=None, terminal_bpm=None)
+        self.assertFalse(audit_module.audit(manifest, run)["cases"][0]["selected"])
+        for field, value in (("source", [999, 2]), ("source_interval", 1),
+                             ("observed_span", [0,384000]), ("candidate_bpm", 121.),
+                             ("observed_rate_bpm", 121.), ("source_endpoint", "last")):
+            bad = copy.deepcopy(run)
+            bad["fixtures"][0]["result"]["section_context_evidence"]["tempo_regions"][0][field] = value
+            with self.assertRaisesRegex(audit_module.ReceiptError, "tempo region"):
+                audit_module.audit(manifest, bad)
+        bad = copy.deepcopy(run)
+        bad["fixtures"][0]["result"]["section_context_evidence"]["intervals"].pop()
+        with self.assertRaisesRegex(audit_module.ReceiptError, "interval count"):
+            audit_module.audit(manifest, bad)
+        bad = copy.deepcopy(run)
+        bad["fixtures"][0]["result"]["section_context_evidence"]["tempo_regions"].clear()
+        with self.assertRaisesRegex(audit_module.ReceiptError, "region count"):
+            audit_module.audit(manifest, bad)
+
+    def test_region_replay_separate_observed_spans_and_no_gap_invention(self):
+        def interval(a,b,bpm,source):
+            return {"first_source": source, "last_source": source,
+                    "first_candidate_bpm": bpm, "last_candidate_bpm": bpm, "frames":[a,b]}
+        rows = [interval(0,500,120.,[1,2]), interval(500,1000,120.,[1,2]),
+                interval(2000,2333,180.,[2,2]), interval(2333,2666,180.,[2,2]),
+                interval(4000,4500,120.,[3,2])]
+        regions = audit_module._replay_tempo_regions(rows, 1000)
+        self.assertEqual([x["observed_span"] for x in regions], [[0,1000],[2000,2666]])
+        self.assertEqual([x["source_interval"] for x in regions], [0,2])
+        self.assertEqual([x["candidate_bpm"] for x in regions], [120.,180.])
 
     def test_runtime_requires_positive_live_host_rss_and_wall(self):
         manifest, run = manifest_and_run()

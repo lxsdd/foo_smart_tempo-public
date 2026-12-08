@@ -94,6 +94,40 @@ class QualificationFoundationTests(unittest.TestCase):
             self.assertNotIn(forbidden, flat)
         self.assertNotEqual(json.dumps(self.inputs, sort_keys=True), json.dumps(self.refs, sort_keys=True))
 
+    def test_region_score_is_separate_from_scalar_hold_and_penalizes_uncovered_time(self):
+        # Structural score test, not host measurement. Use the actual frozen
+        # reference manifest and deliberately incomplete observed spans.
+        import sys
+        sys.path.insert(0, str(ROOT / "tools"))
+        try:
+            from score_smart_tempo_v3_native_matrix import score_observed_regions
+            rows = []
+            for item in self.inputs["fixtures"]:
+                regions = []
+                if item["case_id"] == "v3f_0008":
+                    regions = [{"observed_span": [16000, 176000], "candidate_bpm": 84.},
+                               {"observed_span": [208000, 368000], "candidate_bpm": 112.}]
+                rows.append({"case_id": item["case_id"], "result": {"source": None, "rate": 16000,
+                             "section_context_evidence": {"tempo_regions": regions}}})
+            left, right = ({"architecture": a, "fixtures": rows} for a in ("x86", "x64"))
+            report = score_observed_regions(self.inputs, self.refs, left, right)
+            self.assertEqual(len(report["cases"]), 2)
+            for row in report["cases"]:
+                self.assertTrue(row["scalar_held"])
+                self.assertEqual(row["expected_segments"], 2)
+                self.assertEqual(row["observed_regions"], 2)
+                self.assertEqual(row["correct_observed_seconds"], 20.)
+                self.assertEqual(row["expected_seconds"], 24.)
+                self.assertEqual(row["joint_boundary_bpm_matches"], 0)
+            rows[7]["result"]["section_context_evidence"]["tempo_regions"] = [
+                {"observed_span": [0,192000], "candidate_bpm":84.},
+                {"observed_span": [192000,384000], "candidate_bpm":112.}]
+            report = score_observed_regions(self.inputs, self.refs, left, right)
+            self.assertEqual(report["cases"][0]["joint_boundary_bpm_matches"], 2)
+            self.assertEqual(report["cases"][0]["correct_observed_seconds"], 24.)
+        finally:
+            sys.path.pop(0)
+
     def test_pcm_fingerprint_matches_the_decoder_float32_contract(self):
         raw_pcm = bytes((0x01, 0x00, 0xff, 0xff, 0x00, 0x80, 0xff, 0x7f))
         self.assertEqual(

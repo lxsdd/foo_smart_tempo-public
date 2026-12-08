@@ -1,5 +1,6 @@
 #pragma once
 #include "rhythm_section_evidence.hpp"
+#include "rhythm_tempo_regions.hpp"
 #include <ostream>
 #include <iomanip>
 namespace smart_tempo::rhythm_r5e {
@@ -83,7 +84,7 @@ inline void section_context_json(std::ostream& o,const std::vector<SectionEviden
  const auto intervals=section_intervals(v,rate,checkpoint);Frame previous=0;bool first=true;
  // One interval board, with half-open index ranges per context. Do not
  // duplicate the same source witnesses across overlapping analysis rows.
- o<<std::setprecision(17)<<"{\"schema\":\"rhythm-section-context-v1\",\"view\":4,\"track_status\":\""<<status_name(v.track.status)<<"\",\"intervals\":[";
+ o<<std::setprecision(17)<<"{\"schema\":\"rhythm-section-context-v2\",\"view\":4,\"track_status\":\""<<status_name(v.track.status)<<"\",\"intervals\":[";
  bool sep=false;for(const auto& x:intervals){poll.tick();if(sep)o<<',';sep=true;o<<"{\"first_source\":["<<x.first_source.analysis<<','<<x.first_source.serial<<"],\"last_source\":["<<x.last_source.analysis<<','<<x.last_source.serial<<"],\"first_candidate_bpm\":"<<x.first_bpm<<",\"last_candidate_bpm\":"<<x.last_bpm<<",\"frames\":["<<x.first<<','<<x.last<<"]}";}
  o<<"],\"sections\":[";
  auto span=[&](Span s){o<<'['<<s.begin<<','<<s.end<<']';};
@@ -98,6 +99,18 @@ inline void section_context_json(std::ostream& o,const std::vector<SectionEviden
   first=false;previous=t;
   o<<"{\"left\":";span(e.left);o<<",\"right\":";span(e.right);o<<",\"nleft\":"<<e.nleft<<",\"nright\":"<<e.nright<<",\"level_log_ratio\":"<<e.level_log_ratio<<",\"flux_log_ratio\":"<<e.flux_log_ratio<<",\"spectral_distance\":";if(e.spectrum_available)o<<e.spectral_distance;else o<<"null";
   o<<",\"rate_relation\":\""<<section_rate_name(a&&b?section_context_detail::section_rate_relation_impl(*a,*b):SectionRateRelation::unresolved)<<"\",\"left_rate\":";context(a,left);o<<",\"right_rate\":";context(b,right);o<<'}';
+ }
+ // A separate bounded measured region summary; no global tempo override.
+ // The interval board above is the sole source of all referenced endpoints.
+ const auto regions=smart_tempo::rhythm_regions::tempo_regions(intervals,rate,checkpoint);
+ o<<"],\"tempo_regions\":[";
+ sep=false;for(const auto& region:regions){poll.tick();if(sep)o<<',';sep=true;
+  const auto& witness=intervals.at(region.source_interval);
+  const auto id=region.source_last_endpoint?witness.last_source:witness.first_source;
+  o<<"{\"observed_span\":["<<region.first<<','<<region.last<<"],\"interval_range\":["<<region.first_interval<<','<<region.first_interval+region.interval_count
+   <<"],\"source_interval\":"<<region.source_interval<<",\"source_endpoint\":\""<<(region.source_last_endpoint?"last":"first")
+   <<"\",\"source\":["<<id.analysis<<','<<id.serial<<"],\"candidate_bpm\":"<<region.candidate_bpm<<",\"observed_rate_bpm\":"<<region.observed_rate_bpm
+   <<",\"candidate_range\":["<<region.min_bpm<<','<<region.max_bpm<<"]}";
  }
  poll.check();o<<"]}";
 }

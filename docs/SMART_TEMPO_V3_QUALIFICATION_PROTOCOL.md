@@ -618,3 +618,32 @@ test blob 5d9e49760f10a9335e729303a147bc4dc644c939. Integration and
 native v4 qualification remain NOT_RUN at preparation. Independent
 review OPEN. No selector, threshold, frozen waveform, engine pin,
 writer, or mandatory gate change. Phase B NOT_ATTESTED.
+
+
+### Independent v3 path: measured tempo regions, 8 December 2026
+
+The specific v3 owner contract explicitly permits isolated v3 engine
+development without retroactive Legacy B/C acceptance. No Legacy source
+or gate changes. Engine donor baa17c288002c8b81e5813e462ec63d7ea25eb1a, full portable run 48110791751:
+GCC job 147634934034 and Clang job 147634934711 both 42/42 suites and
+9817 assertions, ASan/UBSan, exact source SHA, zero artifacts. Inherited
+Legacy Win32 failure separate. Previous receiver ea0a8c2a19c1f7e1d6681367df7576bb35ec885b native v3
+48108540542 success, zero artifacts; inherited 48108553981 fails at
+original Win32 hard gate, no phase-B acceptance.
+
+Transfer exactly five non-documentation changed blobs from donor, retaining
+receiver documentation. New receiver v3 subtree 4c000c3fc7152e3a4d685a4bba84ff8475354bed; compare all
+non-documentation files. Keep SDK/lease overlays, actual host gates,
+frozen input/reference bytes and scalar scorecard semantics unchanged.
+Require v2 section subreceipt at the new pin. Replay raw full view 4
+owned selected beat segments, reconstruct original interval IDs/BPM/frames,
+partition contiguous bounded-rate regions, validate exact candidate
+identity/extent and compare both architectures. Reject omissions and
+forged source/rate/extent using actual development receipts. Region score
+separate from frozen global scorecard: a scalar Hold can retain measured
+regions. Report correct observed time at existing 0.20 BPM tolerance and
+joint boundary/BPM matches at existing 0.25 s boundary tolerance; no
+extrapolation, no forced count, no fabricated Legacy region measurement.
+Read labels only after raw admission, no prospective per-region logs.
+Receiver original Python and native execution PENDING. Independent second
+context review OPEN; performance and musical superiority NOT_MEASURED.
