@@ -17,7 +17,7 @@ inline std::string capture_leased_fixture(FixtureLease& lease,const rhythm_r8c::
  check();stage("lease_verify_initial");lease.verify_current(stage);stage("lease_verify_initial_complete");
  pfc::string8 canonical;
  bool resolved=false;std::size_t count=0;unsigned subsong=0;
- auto receipt=rhythm_r8a::guarded_receipt(lease.stream(),fixture.carrier,fixture.channel_mask,[&](const rhythm_r6b::CaptureContract& c,const std::function<void()>& guard){
+ stage("guarded_receipt_entry");auto receipt=rhythm_r8a::guarded_receipt(lease.stream(),fixture.carrier,fixture.channel_mask,[&](const rhythm_r6b::CaptureContract& c,const std::function<void()>& guard){
   stage("receipt_guard_before_canonicalize");guard();stage("lease_verify_before_canonicalize");lease.verify_current(stage);stage("lease_verify_before_canonicalize_complete");
   pfc::stringcvt::string_utf8_from_wide path(lease.path().c_str());
   stage("sdk_path_canonicalize");filesystem::g_get_canonical_path(path.get_ptr(),canonical);

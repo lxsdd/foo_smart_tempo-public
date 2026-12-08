@@ -70,7 +70,7 @@ void CALLBACK run(HWND,UINT,UINT_PTR timer,DWORD){
  const Request failure_request=*g_request;
  const char* failure_code="fixture_capture_failed";
  auto set_stage=[&](const char* value){
-  static constexpr const char* allowed[]={"fixture_spec","fixture_lease_open","fixture_validate","lease_verify_initial","lease_verify_initial_complete","receipt_guard_before_canonicalize","lease_verify_before_canonicalize_complete","lease_verify_before_decoder_complete","receipt_guard_before_decoder","receipt_final_source_verification","receipt_final_source_verified",
+  static constexpr const char* allowed[]={"fixture_spec","fixture_lease_open","fixture_validate","lease_verify_initial","lease_verify_initial_complete","receipt_guard_before_canonicalize","lease_verify_before_canonicalize_complete","lease_verify_before_decoder_complete","receipt_guard_before_decoder","guarded_receipt_entry","receipt_final_source_verification","receipt_final_source_verified",
    "lease_verify_before_canonicalize","lease_directory_identity","lease_directory_final_path","leased_file_identity",
    "leased_file_final_path","reopen_leased_path","reopened_file_final_path","reopened_file_identity",
    "reopened_file_identity_read","reopened_volume_compare","reopened_file_index_compare","reopened_file_size_compare","reopened_link_count_compare","reopened_directory_flag_compare","reopened_reparse_flag_compare","reopened_device_flag_compare","reopened_file_type_compare","reopened_device_attribute_compare","reopened_full_identity_guard", "sdk_path_canonicalize","sdk_path_admission","lease_verify_before_decoder",
