@@ -195,6 +195,27 @@ class V3NativeWorkflowContract(unittest.TestCase):
             LEASED_CANDIDATE_DIAGNOSTICS,
         )
 
+    def test_sdk_path_is_constructed_only_from_the_admitted_lease(self):
+        path_helper = (ROOT / "tests/v3_qualification/sdk_leased_path.hpp").read_text(encoding="utf-8")
+        host_overlay = (ROOT / "tests/v3_qualification/foobar_shadow_capture_candidate.hpp").read_text(encoding="utf-8")
+        self.assertIn('canonical=sdk_path_for_lease(lease.path())', LEASED_CANDIDATE_DIAGNOSTICS)
+        self.assertNotIn("g_get_canonical_path(", LEASED_CANDIDATE_DIAGNOSTICS)
+        self.assertIn("sdk_local_path(sdk)", path_helper)
+        self.assertIn("equal_path(local,leased)", path_helper)
+        self.assertIn('std::string sdk="file://";', path_helper)
+        self.assertIn("local_fs.get_ptr()!=selected_fs.get_ptr()", host_overlay)
+        self.assertIn("foobar2000_io::extract_native_path(canonical_path,native)", host_overlay)
+        self.assertIn("local_fs->open(file_service,canonical_path,filesystem::open_mode_read,abort)", host_overlay)
+        self.assertIn("file_service->get_size(abort)!=expected_carrier_bytes", host_overlay)
+        self.assertIn("input_entry::g_open_for_decoding(decoder,file_service,canonical_path,abort,false)", host_overlay)
+        self.assertIn("lease.verify_sdk(sdk_path,actual_count,actual_subsong);", LEASED_CANDIDATE_DIAGNOSTICS)
+        self.assertIn("lease.verify_sdk(canonical,count,subsong);", LEASED_CANDIDATE_DIAGNOSTICS)
+        self.assertIn("tests/v3_qualification/test_sdk_leased_path.cpp", WORKFLOW)
+        self.assertIn("Native SDK leased path controls failed", WORKFLOW)
+        for code in ("sdk_path_local_construct", "sdk_path_local_provider", "decoder_file_open", "decoder_file_identity"):
+            self.assertIn(f'"{code}"', PROBE_SOURCE)
+            self.assertIn(f"'{code}'", PROBE_RUNNER)
+
     def test_every_emitted_stage_is_admitted_by_both_boundaries(self):
         names = ("smart_tempo_v3_shadow_probe.cpp", "foobar_leased_shadow_candidate.hpp",
                  "foobar_shadow_capture_candidate.hpp", "windows_fixture_lease.hpp",

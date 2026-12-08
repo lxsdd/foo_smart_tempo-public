@@ -212,6 +212,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Native file identity/write/delete negative tests failed' }
           if (@(Get-ChildItem -LiteralPath $leaseRoot -Force).Count -ne 0) { throw 'Native lease test did not remove its synthetic files' }
           Remove-Item -LiteralPath $leaseRoot -Force
+          $pathTestExe = Join-Path $env:RUNNER_TEMP 'v3-sdk-leased-path-test.exe'
+          $pathTestSource = (Resolve-Path 'tests/v3_qualification/test_sdk_leased_path.cpp').Path
+          $pathTestCmd = '"' + $devcmd + '" -no_logo -arch=x64 -host_arch=x64 && cl /nologo /std:c++17 /EHsc /W4 /WX /O2 /DSMART_TEMPO_CI_ORACLE_PROBE /DSMART_TEMPO_V3_SYNTHETIC_SHADOW "' + $pathTestSource + '" /Fe:"' + $pathTestExe + '" /link /SUBSYSTEM:CONSOLE'
+          & cmd.exe /d /s /c $pathTestCmd
+          if ($LASTEXITCODE -ne 0) { throw 'Native SDK leased path control compilation failed' }
+          $pathTestRoot = Join-Path $env:RUNNER_TEMP 'v3-sdk-path-fresh'
+          if (Test-Path $pathTestRoot) { throw 'SDK path test directory is not fresh' }
+          New-Item -ItemType Directory -Path $pathTestRoot | Out-Null
+          & $pathTestExe $pathTestRoot
+          if ($LASTEXITCODE -ne 0) { throw 'Native SDK leased path controls failed' }
+          if (@(Get-ChildItem -LiteralPath $pathTestRoot -Force).Count -ne 0) { throw 'SDK path test did not remove its synthetic files' }
+          Remove-Item -LiteralPath $pathTestRoot -Force
 
       - name: Run real Win32 foobar2000 decoder with no-write fixture leases
         shell: pwsh
