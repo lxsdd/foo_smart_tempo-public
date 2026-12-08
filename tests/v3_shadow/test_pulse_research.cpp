@@ -22,5 +22,11 @@ int main(){unsigned n=0;
  check(rejected,"nonfinite original observation rejected");
  ShadowResult r;FeatureRun raw{span,{}};
  auto none=assess(r,raw);check(!none.preference&&!none.layers&&!none.unresolved_layers,"unrelated incomplete capture unchanged");
+ check(!separate_regions(1,1)&&separate_regions(1,2)&&separate_regions(3,1)&&!separate_regions(0,7),"distinct observed region witnesses required");
+ auto exclusive=exclusive_matches(fast,slow);
+ check(exclusive.size()==48&&exclusive.front()==fast.matched[1],"exclusive measured frame identity");
+ View v{};check(!local_corroboration(slow,v,rate),"absent local windows abstain");
+ auto q=qualify(none,r);
+ check(!q.preference&&!q.layers,"strict arm preserves original abstention");
  std::cout<<"TOTAL "<<n<<" PASS\n";
 }

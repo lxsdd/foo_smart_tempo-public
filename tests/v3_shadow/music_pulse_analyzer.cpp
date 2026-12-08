@@ -45,6 +45,15 @@ int main(){try{
   const auto& p=*pulse.layers;
   std::cout<<"LAYERS 4 "<<p.a.analysis<<' '<<p.a.serial<<' '<<p.bpm_a<<" 4 "<<p.b.analysis<<' '<<p.b.serial<<' '<<p.bpm_b<<'\n';
  }else std::cout<<"LAYERS "<<(pulse.unresolved_layers?"UNRESOLVED":"NONE")<<'\n';
+ const auto strict=smart_tempo::rhythm_pulse_research::qualify(pulse,r);
+ if(strict.preference){
+  const auto& p=*strict.preference;
+  std::cout<<"STRICT_PULSE 4 "<<p.source.analysis<<' '<<p.source.serial<<' '<<p.bpm<<'\n';
+ }else std::cout<<"STRICT_PULSE NONE\n";
+ if(strict.layers){
+  const auto& p=*strict.layers;
+  std::cout<<"STRICT_LAYERS 4 "<<p.a.analysis<<' '<<p.a.serial<<' '<<p.bpm_a<<" 4 "<<p.b.analysis<<' '<<p.b.serial<<' '<<p.bpm_b<<'\n';
+ }else std::cout<<"STRICT_LAYERS "<<(strict.unresolved_layers?"UNRESOLVED":"NONE")<<'\n';
  std::cout<<"COMPLETE "<<frames<<'\n';
  return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

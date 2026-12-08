@@ -95,7 +95,8 @@ inline Assessment assess(const ShadowResult& r,const FeatureRun& raw,const Check
  if(span.begin!=raw.decoded.begin||span.end!=raw.decoded.end)throw std::invalid_argument("pulse research extent");
  auto source=[&](Identity id)->const Pulse&{
   auto it=std::find_if(v.global.pulses.begin(),v.global.pulses.end(),[&](const Pulse& p){poll.tick();return p.id==id;});
-  if(it==v.global.pulses.end())throw std::invalid_argument("layer source identity");return *it;
+  if(it==v.global.pulses.end())throw std::invalid_argument("layer source identity");
+  return *it;
  };
  // Retain genuine coexistence rather than converting two independently
  // sustained pulses into a single scalar by loudness. A covering faster
@@ -131,6 +132,81 @@ inline Assessment assess(const ShadowResult& r,const FeatureRun& raw,const Check
   if(e.occupancy>=.65&&e.phase_coherence>=.8&&e.event_fraction>=.20&&sustained_bins(q,span,r.rate,checkpoint)){
    out.preference=winner;poll.check();return out;
   }
+ }
+ poll.check();return out;
+}
+// Second, stricter research arm. A global candidate must have its own
+// measured local counterpart in every original tracking window. This is
+// independent temporal corroboration, not another weighted view vote.
+inline bool local_corroboration(const Pulse& p,const View& v,unsigned rate,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
+ if(v.local.empty())return false;
+ for(const auto& w:v.local){
+  poll.tick();const auto& span=w.support;
+  auto lo=std::lower_bound(p.matched.begin(),p.matched.end(),span.begin);
+  auto hi=std::lower_bound(lo,p.matched.end(),span.end);
+  if(std::size_t(hi-lo)<3)return false;
+  const auto tol=Frame(std::min(.025*rate,.10*60.*rate/p.bpm));
+  bool found=false;
+  for(const auto& q:w.analysis.pulses){
+   poll.tick();if(!tempo_log_near(p.bpm,q.bpm,.008))continue;
+   const auto e=measure(q,w.analysis.onsets.at(0),span,rate,checkpoint);
+   if(e.occupancy<.65||e.phase_coherence<.8||e.event_fraction<.20)continue;
+   const auto shared=match_frames(lo,hi,q.matched.begin(),q.matched.end(),tol,checkpoint);
+   if(shared>=.70*std::max(std::size_t(hi-lo),q.matched.size())){found=true;break;}
+  }
+  if(!found)return false;
+ }
+ poll.check();return true;
+}
+inline std::vector<Frame> exclusive_matches(const Pulse& a,const Pulse& b,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);std::vector<Frame> out;
+ for(auto t:a.matched){poll.tick();if(!std::binary_search(b.matched.begin(),b.matched.end(),t))out.push_back(t);}
+ poll.check();return out;
+}
+inline unsigned witnessed_regions(const Pulse& p,const std::vector<Frame>& exclusive,const ShadowResult& r,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
+ if(exclusive.size()<6)return 0;
+ unsigned mask=0;const auto span=r.views.at(4).global.observations.at(0).decoded;
+ const auto tol=Frame(std::min(.025*r.rate,.10*60.*r.rate/p.bpm));
+ for(unsigned i=5;i<8;++i){
+  const auto& v=r.views.at(i);
+  for(const auto& q:v.global.pulses){
+   poll.tick();if(!aligned(p,q,r.rate,checkpoint))continue;
+   const auto e=measure(q,v.global.onsets.at(0),span,r.rate,checkpoint);
+   if(e.occupancy<.65||e.phase_coherence<.8||e.event_fraction<.20||
+      !sustained_bins(q,span,r.rate,checkpoint)||
+      matching(exclusive,q.matched,tol,checkpoint)<.70*exclusive.size()||
+      !local_corroboration(q,v,r.rate,checkpoint))continue;
+   mask|=1u<<(i-5);break;
+  }
+ }
+ poll.check();return mask;
+}
+inline bool separate_regions(unsigned a,unsigned b){
+ for(unsigned i=0;i<3;++i)for(unsigned j=0;j<3;++j)if(i!=j&&(a&(1u<<i))&&(b&(1u<<j)))return true;
+ return false;
+}
+inline Assessment qualify(const Assessment& original,const ShadowResult& r,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();Assessment out;out.unresolved_layers=original.unresolved_layers;
+ if(!original.preference&&!original.layers)return out;
+ if(!r.complete||!r.rate||r.views.size()!=8||r.decision.source)throw std::invalid_argument("strict research capture");
+ const auto& v=r.views.at(4);
+ auto source=[&](Identity id)->const Pulse&{
+  auto it=std::find_if(v.global.pulses.begin(),v.global.pulses.end(),[&](const Pulse& p){poll.tick();return p.id==id;});
+  if(it==v.global.pulses.end())throw std::invalid_argument("strict research source");
+  return *it;
+ };
+ if(original.layers){
+  const auto& a=source(original.layers->a);const auto& b=source(original.layers->b);
+  if(a.bpm!=original.layers->bpm_a||b.bpm!=original.layers->bpm_b)throw std::invalid_argument("strict layer BPM");
+  const auto ra=witnessed_regions(a,exclusive_matches(a,b,checkpoint),r,checkpoint);
+  const auto rb=witnessed_regions(b,exclusive_matches(b,a,checkpoint),r,checkpoint);
+  if(separate_regions(ra,rb))out.layers=original.layers;
+ }else if(original.preference&&!original.unresolved_layers){
+  const auto& p=source(original.preference->source);
+  if(p.bpm!=original.preference->bpm)throw std::invalid_argument("strict pulse BPM");
+  if(local_corroboration(p,v,r.rate,checkpoint)&&witnessed_regions(p,p.matched,r,checkpoint))out.preference=original.preference;
  }
  poll.check();return out;
 }

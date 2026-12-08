@@ -66,12 +66,37 @@ def evaluate(case,receipt):
                     layer_outcome=pair,unresolved_layers=unresolved)
     return previous
 
+def parse_strict(text):
+    rows=text.splitlines()
+    if len(rows)<7 or not rows[-3].startswith("STRICT_PULSE ") or not rows[-2].startswith("STRICT_LAYERS "):
+        raise ValueError("missing strict pulse evidence")
+    strict_layers=rows.pop(-2)[7:]
+    strict_pulse=rows.pop(-2)[7:]
+    original=parse("\n".join(rows))
+    strict=parse("\n".join(rows[:-3]+[strict_pulse,strict_layers,rows[-1]]))
+    if (strict[:2]!=original[:2] or strict[4]!=original[4] or
+        (strict[2] is not None and strict[2]!=original[2]) or
+        (strict[3] is not None and strict[3]!=original[3])):
+        raise ValueError("strict arm must only filter original recommendations")
+    return original,strict
+
+def evaluate_strict(case,receipt):
+    original,strict=receipt
+    row=evaluate(case,original)
+    filtered=evaluate(case,strict)
+    row["strict_pulse_research"]=filtered["pulse_research"]
+    row["strict_pulse_source"]=filtered["pulse_source"]
+    row["strict_layer_sources"]=filtered["layer_sources"]
+    row["strict_layer_bpms"]=filtered["layer_bpms"]
+    row["strict_layer_outcome"]=filtered["layer_outcome"]
+    return row
+
 def run_case(binary,case):
     pcm=matrix.render(case)
     p=subprocess.run([str(binary)],input=pcm,capture_output=True,timeout=90)
     if p.returncode or p.stderr:
         raise RuntimeError(f"{case[0]} analyzer failed: {p.stderr[-500:]!r}")
-    row=evaluate(case,parse(p.stdout.decode("ascii")))
+    row=evaluate_strict(case,parse_strict(p.stdout.decode("ascii")))
     row["pcm_sha256"]=hashlib.sha256(pcm).hexdigest()
     return row
 
@@ -106,6 +131,14 @@ def main():
         c["unresolved_layers"]+=int(row["unresolved_layers"])
         if row["layer_outcome"] is not None:
             c[row["layer_outcome"]]+=1
+        strict=row["strict_pulse_research"]["result"]
+        c["strict_"+strict]+=1
+        c["strict_new_correct"]+=int(a!="correct" and strict=="correct")
+        c["strict_new_wrong"]+=int(not a.startswith("wrong_") and strict.startswith("wrong_"))
+        c["strict_new_non_scalar_accept"]+=int(a=="non_scalar_hold" and strict=="non_scalar_accept")
+        c["strict_preferences"]+=int(row["strict_pulse_source"] is not None)
+        if row["strict_layer_outcome"] is not None:
+            c["strict_"+row["strict_layer_outcome"]]+=1
         print(json.dumps(row,sort_keys=True,allow_nan=False))
     print(json.dumps({"schema":"v3_music_pulse_layer_research_v1","cases":len(rows),
                       "by_family":{k:dict(v) for k,v in counts.items()},
