@@ -535,3 +535,34 @@ test blob 16f9fcc21442d3d2ebd3195931871a6caafc15fa.
 Full integration and native qualification remain NOT_RUN at preparation.
 Fixed positive gate unchanged. No independent review, performance gain or
 Phase B acceptance is inferred.
+
+
+### Paired original ancestry — close remaining equal-BPM gaps
+
+At exact source 4944fab95ce7d3b6672c6d3aeaeef420317d5801, source run
+48100392569 / job 147597856926 logged all six paired native single-carrier
+decisions with matching writer kinds/indices, no Supplemental selection,
+zero artifacts, followed by the unchanged mandatory Win32 positive failure.
+Separate native v3 run 48100376285 succeeded at the same SHA with zero
+artifacts. The newer accent-phase experiment remains independently in flight.
+
+Review found the v2 projection only compared writer ordinal for FullBoard
+and Supplemental; Primary omitted its collapsed index and a selected
+Supplemental could retain ordinal zero while swapping its diagnostic
+parent. Even FullBoard could retain its ordinal while changing the
+underlying cluster/raw source. The v3 projection retains raw and collapsed
+rows from the already fully audited native trace and compares canonical
+stage-local ancestry for Primary, initial FullBoard, actual Policy pointer
+and writer, including the original Supplemental diagnostic ordinal. Trace
+ID renaming is allowed; equal-BPM ancestry replacement is not. Preserve
+each architecture's actual diagnostic comparison gain separately; no
+positive gain alone attests Phase B.
+
+Six isolated Python helper regressions passed, including original-source
+ancestry consistency and adversarial equal-BPM substitutions. Exact local
+helper blob b111d439628a5be7a27e6900ca9a4042f189847b; test blob
+502aaf47b22d69f927ea168150ef1f9e3403a74f. Joint integration regression
+and actual native v3 projection NOT_RUN at preparation. Independent review
+OPEN; performance NOT_MEASURED. No change to PCM, selector, engine pin,
+thresholds, mandatory original tests, Legacy or writer. No Phase B
+acceptance inferred.

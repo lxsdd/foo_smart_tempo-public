@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 
 from audit_smart_tempo_b_policy_branch import reconcile
+from audit_supplemental_discovery_origin import canonical_origins
 from generate_supplemental_phase_reset import PHASE_CASES
 
 CASES = tuple("SYNTHETIC_supplemental_discovery_" + case + "_" + route
@@ -44,7 +45,7 @@ def close(a, b):
 
 
 def admit(receipt, arch, source_sha):
-    require(receipt["schema"] == "supplemental_reachability_observation_v2"
+    require(receipt["schema"] == "supplemental_reachability_observation_v3"
             and receipt["architecture"] == arch
             and receipt["source_sha"] == source_sha
             and receipt["original_hard_gate"] == "UNCHANGED_NOT_RUN_IN_DISCOVERY"
@@ -117,7 +118,8 @@ def admit(receipt, arch, source_sha):
                  and kind == 2)
     if preempted:
         require(not supplemental, "early FullBoard return contradicts Supplemental selection")
-    return {"branch": branch, "path": path, "policy_reason": terminal["reason_code"],
+    origins = canonical_origins(rows, primary, pointer, writer)
+    return {**origins, "branch": branch, "path": path, "policy_reason": terminal["reason_code"],
             "writer_reason": writer["reason_code"], "writer_kind": kind,
             "writer_ordinal": ordinal, "writer_bpm": number(writer["metrics"]["bpm"]),
             "initial_index": index, "initial_bpm": number(pm["initial_fullboard_bpm"]),
@@ -152,7 +154,16 @@ def audit(win32, x64, source_sha, campaign="single"):
         require(all(close(pa[k], pb[k]) if k in ("writer_bpm", "initial_bpm")
                     else pa[k] == pb[k] for k in pa),
                 "cross-architecture decision/index mismatch: " + case)
-        paired.append({"case": case, **pa})
+        # Preserve actual comparison gains independently per architecture. No
+        # projected gain, however positive, can certify the fixed native gate.
+        def comparisons(receipt):
+            return [{"diagnostic_ordinal": i, "reason": row["reason_code"],
+                     "bpm": number(row["metrics"]["bpm"]),
+                     "comparison_gain": number(row["metrics"]["comparison_gain"])}
+                    for i, row in enumerate(r for r in receipt["lineage"]
+                                           if r["stage"] == "supplemental_diagnostic")]
+        paired.append({"case": case, **pa, "Win32_comparisons": comparisons(a),
+                       "x64_comparisons": comparisons(b)})
     return {"source_sha": source_sha, "campaign": campaign, "paired_cases": paired,
             "phase_b": "NOT_ATTESTED", "fixed_positive_gate": "UNCHANGED_NOT_RUN_IN_DISCOVERY"}
 

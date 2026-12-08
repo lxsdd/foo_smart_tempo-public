@@ -18,8 +18,10 @@ def row(stage, reason, cid=None, parents=(), **metrics):
 
 def receipt(case, arch, offset=0):
     a, b = "c" + str(1 + offset), "c" + str(2 + offset)
+    raw = ["c" + str(i + offset) for i in (5, 6, 10)]
+    cluster = ["c" + str(i + offset) for i in (7, 8, 9)]
     zero = {"bpm": 0.0, "score": 0.0, "support": 0.0}
-    return {"schema": "supplemental_reachability_observation_v2",
+    return {"schema": "supplemental_reachability_observation_v3",
             "architecture": arch, "case": case, "source_sha": SHA,
             "wav_sha256": str(CASES.index(case)//2+1)*64,
             "cue_sha256": ("b" if case.endswith("_unmatched") else "c")*64,
@@ -28,9 +30,13 @@ def receipt(case, arch, offset=0):
                          "WRITE_GUARD_BLOCKED": 1, "WINDOWS_COMPLETE": 1,
                          "SUPPLEMENTAL_SELECTED_SOURCES": 0, "WRITER_SOURCE_INDEXED": 1},
             "lineage": [
-                row("policy_eligibility", "full_board_member", a, bpm=90.02),
-                row("policy_eligibility", "full_board_member", b, bpm=90.02),
-                row("primary_select", "primary_auto", parents=[a], bpm=180.01),
+                *[row("candidate_create", "raw_measured", cid, bpm=bpm)
+                  for cid, bpm in zip(raw, (180, 90.02, 90.02), strict=True)],
+                *[row("candidate_transform", "cluster_from_raw", cid, [src], bpm=bpm)
+                  for cid, src, bpm in zip(cluster, raw, (180, 90.02, 90.02), strict=True)],
+                row("policy_eligibility", "full_board_member", a, [cluster[1]], bpm=90.02),
+                row("policy_eligibility", "full_board_member", b, [cluster[2]], bpm=90.02),
+                row("primary_select", "primary_auto", parents=[cluster[0]], bpm=180.01, cluster_bpm=180),
                 row("policy_stage_path", "qualification_ready", **zero),
                 row("policy_stage_path", "current_release_terminal", **zero),
                 row("policy_branch", "current_release_05", **zero),
@@ -81,8 +87,8 @@ class PairTests(unittest.TestCase):
 
     def test_branch_index_and_provenance(self):
         for mutate in (
-            lambda r: r["lineage"][5].update(reason_code="hold_resolution_01"),
-            lambda r: r["lineage"][6]["metrics"].update(initial_fullboard_source_index=2),
+            lambda r: next(x for x in r["lineage"] if x["stage"] == "policy_branch").update(reason_code="hold_resolution_01"),
+            lambda r: next(x for x in r["lineage"] if x["stage"] == "policy_pointer")["metrics"].update(initial_fullboard_source_index=2),
             lambda r: r.update(source_sha="b"*40),
             lambda r: r["observed"].update(WRITE_GUARD_BLOCKED=0),
             lambda r: r["lineage"][-1].update(parent_candidate_ids=["c102"]),
@@ -97,19 +103,45 @@ class PairTests(unittest.TestCase):
             for receipt_ in matrix:
                 d, s = "c"+str(3+offset), "c"+str(4+offset)
                 rows = receipt_["lineage"]
-                rows[5]["reason_code"] = "current_release_08"
-                rows[7]["reason_code"] = "measured_partial_bar_exact_half_recovery_gate"
+                next(r for r in rows if r["stage"] == "policy_branch")["reason_code"] = "current_release_08"
+                next(r for r in rows if r["stage"] == "policy_terminal")["reason_code"] = "measured_partial_bar_exact_half_recovery_gate"
+                next(r for r in rows if r["stage"] == "policy_pointer")["reason_code"] = "pointer_native_supplemental_consistent"
                 for r in rows[-4:]:
                     r["parent_candidate_ids"] = [s]
                 rows[-2]["metrics"]["source_kind"] = 3
-                rows[0:0] = [row("supplemental_diagnostic", "partial_bar_aggregate_source", d, bpm=90.02),
+                rows[0:0] = [row("supplemental_diagnostic", "partial_bar_aggregate_source", d, bpm=90.02, comparison_gain=.1),
+                             row("supplemental_diagnostic", "partial_bar_aggregate_source", "c"+str(11+offset), bpm=90.02, comparison_gain=.2),
                              row("supplemental_candidate", "partial_bar_aggregate_source", s, [d], bpm=90.02)]
                 receipt_["observed"]["SUPPLEMENTAL_SELECTED_SOURCES"] = 1
         report = audit(self.w, self.x, SHA)
         self.assertTrue(all(c["writer_kind"] == 3 and not c["fullboard_half_recovery_preempted"]
                             for c in report["paired_cases"]))
-        self.x[0]["lineage"][1]["parent_candidate_ids"] = ["c101"]
+        self.assertEqual(report["paired_cases"][0]["Win32_comparisons"][0]["comparison_gain"], .1)
+        selected = next(r for r in self.x[0]["lineage"] if r["stage"] == "supplemental_candidate")
+        selected["parent_candidate_ids"] = ["c111"]
+        with self.assertRaisesRegex(ValueError, "decision/index mismatch"):
+            audit(self.w, self.x, SHA)
+        selected["parent_candidate_ids"] = ["c101"]
         with self.assertRaisesRegex(ValueError, "no original diagnostic"):
+            audit(self.w, self.x, SHA)
+
+    def test_primary_swap_with_equal_bpm_and_same_native_writer_kind(self):
+        for matrix, offset in ((self.w, 0), (self.x, 100)):
+            for receipt_ in matrix:
+                rows = receipt_["lineage"]
+                primary = next(r for r in rows if r["stage"] == "primary_select")
+                primary["metrics"] = {"bpm": 90.02, "cluster_bpm": 90.02}
+                primary["parent_candidate_ids"] = ["c"+str(8+offset)]
+                writer = rows[-2]
+                writer["reason_code"] = "mir_primary"
+                writer["metrics"]["source_kind"] = 1
+                writer["parent_candidate_ids"] = rows[-1]["parent_candidate_ids"] = ["c"+str(8+offset)]
+        audit(self.w, self.x, SHA)
+        rows = self.x[0]["lineage"]
+        for r in rows:
+            if r["stage"] in ("primary_select", "writer_resolution", "measured_witness"):
+                r["parent_candidate_ids"] = ["c109"]
+        with self.assertRaisesRegex(ValueError, "decision/index mismatch"):
             audit(self.w, self.x, SHA)
 
 
