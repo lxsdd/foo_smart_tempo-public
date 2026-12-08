@@ -681,10 +681,11 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
         }
         $lineage=@($nativeRows | Where-Object {
           $_.stage -cin @('supplemental_candidate','supplemental_diagnostic',
+            'policy_eligibility','primary_select','policy_stage_path','policy_branch',
             'policy_pointer','policy_terminal','writer_resolution','measured_witness')
-        } | Select-Object stage,candidate_id,parent_candidate_ids,reason_code,metrics)
+        } | Select-Object stage,outcome,candidate_id,parent_candidate_ids,reason_code,metrics)
         $payload=[ordered]@{
-          schema='supplemental_reachability_observation_v1'
+          schema='supplemental_reachability_observation_v2'
           architecture=$Architecture
           case=$label
           source_sha=((& git rev-parse HEAD) | Out-String).Trim().ToLowerInvariant()
@@ -694,7 +695,9 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
           lineage=$lineage
           original_hard_gate='UNCHANGED_NOT_RUN_IN_DISCOVERY'
         }
-        Write-Host ('SUPPLEMENTAL_DISCOVERY_OBSERVATION='+($payload | ConvertTo-Json -Depth 10 -Compress))
+        $observationJson=$payload | ConvertTo-Json -Depth 10 -Compress
+        [IO.File]::AppendAllText($script:discoveryObservationPath,$observationJson+"`n",[Text.UTF8Encoding]::new($false))
+        Write-Host ('SUPPLEMENTAL_DISCOVERY_OBSERVATION='+$observationJson)
         Write-Host ("MEDIA_WRITE_SAFETY_{0}_{1}=PASS" -f $Architecture,$label)
         return
       }
@@ -949,6 +952,9 @@ try {
   Invoke-WebRequest -Uri $spec[0] -OutFile $installer
   if ((Get-FileHash $installer -Algorithm SHA256).Hash -ine $spec[1]) { throw 'Official host hash mismatch' }
   if ($SupplementalDiscoveryOnly) {
+    $campaign=if ($SupplementalSingleCarrier) { 'single' } else { 'dual' }
+    $script:discoveryObservationPath=Join-Path $env:RUNNER_TEMP ("smart-tempo-supplemental-$campaign-$Architecture.jsonl")
+    if (Test-Path -LiteralPath $script:discoveryObservationPath) { throw 'Stale discovery observation ledger' }
     $discovery=Join-Path $root 'reachability'
     $generatorArgs=@('--output',$discovery)
     $expectedSchema='supplemental_reachability_development_v1'

@@ -481,3 +481,31 @@ paired host cases, 96 paired views, 672 windows, 19 mutations rejected,
 exact BPM 5/8 versus 4/8 per architecture; zero artifacts. No claim of
 musical superiority or Phase B acceptance. Prepared terminal-contract
 corrections are included in this follow-up and require exact-SHA CI.
+
+
+### Single-carrier outcome and paired causal ledger
+
+Source run 48094963064 / job 147578457781 at
+`fb83d12273eb3898c6c8e3886de7f4d2865537c0`: all 12 single-carrier development observations completed,
+zero artifacts, followed by the unchanged positive Win32 hard-gate failure.
+All six case/route pairs agree on terminal decisions. No selected Supplemental
+object or indexed Supplemental final witness. The unmatched single_c measured
+180.01 incumbent and 90.02 partial-bar BPM, with all reported exact-half
+predicates true, but gain -0.442886 and actual FullBoard source c29, not
+Supplemental diagnostic c36. The original ordered Policy helper returns
+through current_release_05 (measured Half-Pulse Recovery) before the later
+writer_override_gate_veto / Supplemental exact-half branch. This is native
+preemption, not proof of counterfactual eligibility. Matched single_b and
+single_c reported positive comparison gains but still selected FullBoard
+objects. No Phase B acceptance.
+
+This follow-up retains the same six development cases and mandatory gates,
+adds actual ordered FullBoard, primary, Policy stage/first-return tokens to
+the discovery projection, writes only ephemeral per-architecture JSONL, and
+joins both native ledgers by exact source and fixture hashes. It validates
+source-local identities, initial FullBoard index, actual writer ordinal,
+witness and original first-return path; same BPM at another source index
+must fail. The comparison never infers global eligibility or changes the
+selector. Test and native run status PENDING at publication. Independent
+review OPEN, performance NOT_MEASURED. The original frozen comparator,
+engine pin, production algorithms and accuracy cohorts are unchanged.
