@@ -119,6 +119,15 @@ jobs:
           "V3_MANIFEST_SHA256=$((Get-FileHash -LiteralPath (Join-Path $tmp 'input_manifest.json') -Algorithm SHA256).Hash.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "V3_REFERENCES_SHA256=$((Get-FileHash -LiteralPath $refs -Algorithm SHA256).Hash.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
+      - name: Verify and render first balanced public musical native shard
+        shell: pwsh
+        run: |
+          & $env:V3_PYTHON_EXE -m unittest discover -s tests -p 'test_v3_music_native.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Music shard contracts failed' }
+          $music = Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-music-shard'
+          & $env:V3_PYTHON_EXE tools/music_matrix_native.py --root $music --frozen (Join-Path $env:V3_CORPUS 'input_manifest.json') --header 'tests/v3_shadow/qualification_fixture_specs.hpp' --shard 0
+          if ($LASTEXITCODE -ne 0) { throw 'Music shard input preparation failed' }
+
       - name: Checkout pinned public foobar2000 SDK
         uses: actions/checkout@v4
         with:
