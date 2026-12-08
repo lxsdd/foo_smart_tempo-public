@@ -110,6 +110,8 @@ def validate_case(case, input_row, manifest, label):
     confidence = result.get("confidence")
     if confidence is not None and not 0 <= _number(confidence, f"{label}.confidence") <= 1:
         raise ReceiptError(f"{label}: confidence outside reported range")
+    if result["complete"] is not True or result["eof_observed"] is not True or result["write_enabled"] is not False:
+        raise ReceiptError(f"{label}: host decode, PCM digest, or no-write invariant failed")
     if (result["rate"], result["decoded"], result["complete"], result["eof_observed"],
             result["pcm_sha256"], result["write_enabled"]) != (
             manifest["sample_rate"], manifest["frames"], True, True, input_row["pcm_sha256"], False):
@@ -122,15 +124,19 @@ def validate_case(case, input_row, manifest, label):
     raw = result["receipt"]
     if not isinstance(raw, dict) or raw.get("schema") != "rhythm-capture-receipt-v1":
         raise ReceiptError(f"{label}: native capture receipt schema required")
+    if raw.get("eof") is not True or raw.get("complete") is not True:
+        raise ReceiptError(f"{label}: nested capture receipt does not match exact decoded PCM")
     if (raw.get("pcm_sha256"), raw.get("frames"), raw.get("rate"), raw.get("channels"), raw.get("eof"), raw.get("complete")) != (
             input_row["pcm_sha256"], manifest["frames"], manifest["sample_rate"], manifest["channels"], True, True):
         raise ReceiptError(f"{label}: nested capture receipt does not match exact decoded PCM")
     if raw.get("status") != result["status"]:
         raise ReceiptError(f"{label}: outer and nested terminal statuses differ")
     channel_mask = _number(raw.get("channel_mask"), f"{label}.channel_mask", integer=True)
-    if channel_mask == 0:
-        raise ReceiptError(f"{label}: channel mask missing")
-    _number(raw.get("data_blocks"), f"{label}.receipt.data_blocks", integer=True)
+    if channel_mask != 4:
+        raise ReceiptError(f"{label}: expected exact SDK mono channel mask 4")
+    nested_blocks = _number(raw.get("data_blocks"), f"{label}.receipt.data_blocks", integer=True)
+    if nested_blocks != result["data_blocks"] or not 1 <= nested_blocks <= manifest["frames"]:
+        raise ReceiptError(f"{label}: nested/outer decoder block count mismatch")
 
     views = raw.get("views")
     if not isinstance(views, list) or len(views) != 8 or [v.get("view") for v in views] != list(range(8)):
@@ -140,7 +146,11 @@ def validate_case(case, input_row, manifest, label):
         raise ReceiptError(f"{label}: terminal view index invalid")
     terminal = views[terminal_view]
     for view in views:
-        _validate_board(view.get("board"), f"{label}.view[{view['view']}].board")
+        board = _validate_board(view.get("board"), f"{label}.view[{view['view']}].board")
+        local_index = view.get("selected_index")
+        if "selected_index" not in view or (local_index is not None and (
+                type(local_index) is not int or not 0 <= local_index < len(board))):
+            raise ReceiptError(f"{label}: invalid per-view selection index")
     source_rows = result.get("sources")
     if not isinstance(source_rows, list):
         raise ReceiptError(f"{label}: complete candidate source ledger required")
@@ -170,14 +180,19 @@ def validate_case(case, input_row, manifest, label):
     selected = result["source"]
     terminal_source = raw.get("terminal_source")
     terminal_index = raw.get("terminal_index")
+    if not {"terminal_source", "terminal_index", "terminal_bpm"}.issubset(raw):
+        raise ReceiptError(f"{label}: explicit terminal fields required")
     if selected is None:
-        if result["bpm"] is not None or terminal_source is not None or terminal_index is not None or terminal.get("selected_index") is not None:
+        # A fusion veto may retain measured per-view selections, not terminal output.
+        if result["bpm"] is not None or terminal_source is not None or terminal_index is not None or raw["terminal_bpm"] is not None:
             raise ReceiptError(f"{label}: held decision contains a terminal source or BPM")
     else:
         selected_id = _identity(selected, f"{label}.source")
         if terminal_source != list(selected_id):
             raise ReceiptError(f"{label}: terminal selected source identity differs from host decision")
         bpm = _number(result["bpm"], f"{label}.bpm")
+        if _number(raw["terminal_bpm"], f"{label}.receipt.terminal_bpm") != bpm:
+            raise ReceiptError(f"{label}: nested terminal BPM differs from host decision")
         index = terminal_index
         if isinstance(index, bool) or not isinstance(index, int) or index < 0:
             raise ReceiptError(f"{label}: terminal source index required")

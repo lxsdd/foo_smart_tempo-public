@@ -1,5 +1,6 @@
 """Static contract for the exact-branch push v3 native workflow."""
 from pathlib import Path
+import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -194,18 +195,49 @@ class V3NativeWorkflowContract(unittest.TestCase):
             LEASED_CANDIDATE_DIAGNOSTICS,
         )
 
+    def test_every_emitted_stage_is_admitted_by_both_boundaries(self):
+        names = ("smart_tempo_v3_shadow_probe.cpp", "foobar_leased_shadow_candidate.hpp",
+                 "foobar_shadow_capture_candidate.hpp", "windows_fixture_lease.hpp",
+                 "fixture_admission.hpp", "fixture_guarded_capture.hpp")
+        sources = "\n".join((ROOT / "tests/v3_qualification" / name).read_text(encoding="utf-8")
+                            for name in names)
+        emitted = set(re.findall(r'\b(?:stage|set_stage|diagnostic|verify_decoder)\("([a-z_]+)"\)', sources))
+        cpp_block = re.search(r'static constexpr const char\* allowed\[\]=\{(.*?)\};', PROBE_SOURCE, re.S)
+        ps_block = re.search(r'\$failureCode -(?:c)?notin @\(([^)]+)\)', PROBE_RUNNER)
+        self.assertIsNotNone(cpp_block)
+        self.assertIsNotNone(ps_block)
+        cpp = re.findall(r'"([a-z_]+)"', cpp_block.group(1))
+        ps = re.findall(r"'([a-z_]+)'", ps_block.group(1))
+        self.assertTrue(emitted)
+        self.assertEqual(len(cpp), len(set(cpp)))
+        self.assertEqual(len(ps), len(set(ps)))
+        self.assertFalse(emitted - set(cpp), sorted(emitted - set(cpp)))
+        self.assertFalse(emitted - set(ps), sorted(emitted - set(ps)))
+        self.assertEqual(set(ps) - set(cpp), {"analysis_budget_exhausted", "fixture_capture_failed"})
+        self.assertFalse(set(cpp) - set(ps))
+
     def test_native_probe_failure_receipt_is_sanitized_temp_only_and_fail_closed(self):
         for token in (
-            'receipt_path(r,qual::fixture_count)+L".failed"',
+            'const auto failed=final+L".failed";',
+            'publish_at(failed,code)',
+            'lease.verify_current();',
+            'path_state(failed+L".partial")!=ProbePath::missing',
+            'std::optional<smart_tempo::rhythm_r8b::FixtureLease> lease;',
             '"fixture_capture_failed"',
             '"receipt_publication_failed"',
             '"analysis_budget_exhausted"',
             'std::strcmp(e.what(),"probe deadline")==0',
-            'publish_failure(failure_request,failure_code)',
+            'if(failure_request&&lease)publish_failure(*failure_request,*lease,failure_code)',
         ):
             self.assertIn(token, PROBE_SOURCE)
         self.assertIn("$failed=$receipt+'.failed'", PROBE_RUNNER)
-        self.assertIn("if (Test-Path -LiteralPath $failed -PathType Leaf)", PROBE_RUNNER)
+        self.assertIn("if (Test-Path -LiteralPath $failed)", PROBE_RUNNER)
+        self.assertIn("$failedPartial=$failed+'.partial'", PROBE_RUNNER)
+        self.assertIn("$failureFile.Length -gt 64", PROBE_RUNNER)
+        self.assertIn("$failureCode -cnotin", PROBE_RUNNER)
+        self.assertIn("Get-ChildItem -LiteralPath $fixtureRoot -Force", PROBE_RUNNER)
+        self.assertNotIn("Remove-Item -LiteralPath $failed -Force", PROBE_RUNNER)
+        self.assertIn("decode_frames=[long]$result['decoded']", PROBE_RUNNER)
         self.assertIn("Native v3 host probe failed at fixture index $index, sanitized stage: $failureCode", PROBE_RUNNER)
         self.assertIn("'analysis_budget_exhausted','fixture_capture_failed','receipt_publication_failed'", PROBE_RUNNER)
         self.assertNotIn("Get-Content -LiteralPath $failed -Raw | ConvertFrom-Json", PROBE_RUNNER)

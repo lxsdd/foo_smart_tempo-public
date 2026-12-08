@@ -30,8 +30,7 @@ bool env_present(const wchar_t* key){::SetLastError(ERROR_SUCCESS);wchar_t b[2]{
 // Only the dedicated private runner-created directory is an output target.
 // No replacement of an existing result. Runner checks ACL, process identity,
 // unexpected files, timeouts and final digest, and owns cleanup.
-void publish(const Request& r,const std::string& data){
- const auto final=receipt_path(r,qual::fixture_count);
+void publish_at(const std::wstring& final,const std::string& data){
  const auto temporary=final+L".partial";
  if(data.size()>smart_tempo::rhythm_r6c::receipt_byte_limit)throw std::runtime_error("probe receipt size");
  HANDLE h=::CreateFileW(temporary.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
@@ -46,16 +45,6 @@ void publish(const Request& r,const std::string& data){
  if(ok&&::MoveFileExW(temporary.c_str(),final.c_str(),MOVEFILE_WRITE_THROUGH))return;
  (void)::DeleteFileW(temporary.c_str());throw std::runtime_error("probe output commit");
 }
-void publish_failure(const Request& r,const char* code)noexcept{
- try{
-  const auto path=receipt_path(r,qual::fixture_count)+L".failed";
-  HANDLE h=::CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
-  if(h==INVALID_HANDLE_VALUE)return;
-  DWORD written=0;const DWORD size=static_cast<DWORD>(std::strlen(code));
-  const bool ok=::WriteFile(h,code,size,&written,nullptr)&&written==size&&::FlushFileBuffers(h);
-  (void)::CloseHandle(h);if(!ok)(void)::DeleteFileW(path.c_str());
- }catch(...){}
-}
 ProbePath path_state(const std::wstring& path){
  const auto attrs=::GetFileAttributesW(path.c_str());
  if(attrs==INVALID_FILE_ATTRIBUTES){
@@ -64,16 +53,29 @@ ProbePath path_state(const std::wstring& path){
  }
  return attrs&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DEVICE)?ProbePath::invalid:ProbePath::regular;
 }
+// Failure evidence shares the atomic no-replace publisher and the admitted lease.
+void publish_failure(const Request& r,smart_tempo::rhythm_r8b::FixtureLease& lease,const char* code)noexcept{
+ try{
+  lease.verify_current();
+  const auto final=receipt_path(r,qual::fixture_count);
+  const auto failed=final+L".failed";
+  if(path_state(ready_path(r,qual::fixture_count))!=ProbePath::regular||
+     path_state(final)!=ProbePath::missing||path_state(final+L".partial")!=ProbePath::missing||
+     path_state(failed)!=ProbePath::missing||path_state(failed+L".partial")!=ProbePath::missing)return;
+  publish_at(failed,code);
+ }catch(...){}
+}
 void stop_timer()noexcept{if(g_timer){const auto timer=g_timer;g_timer=0;::KillTimer(nullptr,timer);}}
 void CALLBACK run(HWND,UINT,UINT_PTR timer,DWORD){
  if(!g_request||!g_timer||timer!=g_timer)return;
- const Request failure_request=*g_request;
+ std::optional<Request> failure_request;
+ std::optional<smart_tempo::rhythm_r8b::FixtureLease> lease;
  const char* failure_code="fixture_capture_failed";
  auto set_stage=[&](const char* value){
   static constexpr const char* allowed[]={"fixture_spec","fixture_lease_open","fixture_validate","lease_verify_initial","lease_verify_initial_complete","receipt_guard_before_canonicalize","lease_verify_before_canonicalize_complete","lease_verify_before_decoder_complete","receipt_guard_before_decoder","guarded_receipt_entry","admission_spec_validation","admission_initial_checkpoint","admission_header_read","admission_header_validation","admission_payload_read","admission_trailing_data_check","admission_digest_check","receipt_spec_validation","receipt_initial_checkpoint","receipt_channel_mask","receipt_contract_validation","receipt_rewind_before_admission","receipt_admission_before","receipt_admission_before_complete","receipt_capture_callback","receipt_capture_completed","receipt_snapshot","receipt_rewind_after_capture","receipt_admission_after","receipt_admission_after_complete","receipt_identity_check","receipt_fixture_stability_check","receipt_serialize","receipt_serialize_complete", "receipt_final_source_verification","receipt_final_source_verified",
    "lease_verify_before_canonicalize","lease_directory_identity","lease_directory_final_path","leased_file_identity",
    "leased_file_final_path","reopen_leased_path","reopened_file_final_path","reopened_file_identity",
-   "reopened_file_identity_read","reopened_volume_compare","reopened_file_index_compare","reopened_file_size_compare","reopened_link_count_compare","reopened_directory_flag_compare","reopened_reparse_flag_compare","reopened_device_flag_compare","reopened_file_type_compare","reopened_device_attribute_compare","reopened_full_identity_guard", "sdk_path_canonicalize","sdk_path_admission","lease_verify_before_decoder",
+   "reopened_file_identity_read","reopened_volume_compare","reopened_file_index_compare","reopened_file_size_compare","reopened_link_count_compare","reopened_directory_flag_compare","reopened_reparse_flag_compare","reopened_device_flag_compare","reopened_file_type_compare","reopened_device_attribute_compare","reopened_full_identity_guard", "sdk_path_canonicalize","sdk_path_admission","sdk_path_parse","sdk_path_compare","sdk_path_admission_complete","lease_verify_before_decoder",
    "decoder_open","decoder_subsong_before","decoder_source_identity","decoder_initialize","pcm_capture",
    "decoder_subsong_after","receipt_source_revalidation","receipt_publication_failed"};
   for(const auto* item:allowed)if(std::strcmp(value,item)==0){failure_code=item;return;}
@@ -82,24 +84,27 @@ void CALLBACK run(HWND,UINT,UINT_PTR timer,DWORD){
  try {
   const auto final=receipt_path(*g_request,qual::fixture_count);
   const auto marker=ready_path(*g_request,qual::fixture_count);
+  if(path_state(final+L".failed")!=ProbePath::missing||path_state(final+L".failed.partial")!=ProbePath::missing)throw std::invalid_argument("probe diagnostic output not fresh");
   if(!probe_start(path_state(marker),path_state(final),path_state(final+L".partial")))return;
   stop_timer();
-  const auto r=*g_request;g_request.reset();
+  failure_request=*g_request;
+  const auto& r=*failure_request;g_request.reset();
   const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(90);
   auto checkpoint=[&]{if(std::chrono::steady_clock::now()>=deadline)throw std::runtime_error("probe deadline");};
   set_stage("fixture_spec");const ProbeFixture fixture=qual::fixture_spec(r.index);
-  checkpoint();set_stage("fixture_lease_open");smart_tempo::rhythm_r8b::FixtureLease lease(r.root,r.index,qual::fixture_count,fixture_bytes(fixture));
+  checkpoint();set_stage("fixture_lease_open");lease.emplace(r.root,r.index,qual::fixture_count,fixture_bytes(fixture));
   // The actual carrier and directory handles remain held across publication.
   g_once.execute([&]{
    set_stage("fixture_validate");
-   return smart_tempo::rhythm_r8b::capture_leased_fixture(lease,fixture,fb2k::noAbort,checkpoint,set_stage);
-  },[&](const std::string& complete){set_stage("receipt_publication_failed");lease.verify_current();checkpoint();publish(r,complete);});
+   return smart_tempo::rhythm_r8b::capture_leased_fixture(*lease,fixture,fb2k::noAbort,checkpoint,set_stage);
+  },[&](const std::string& complete){set_stage("receipt_publication_failed");lease->verify_current();checkpoint();publish_at(final,complete);});
   FB2K_console_formatter()<<"SMART_TEMPO_V3_PROBE_RECEIPT_WRITTEN";
  }catch(const std::exception& e){
   stop_timer();g_request.reset();
   const char* safe_code=std::strcmp(e.what(),"probe deadline")==0?"analysis_budget_exhausted":failure_code;
-  publish_failure(failure_request,safe_code);FB2K_console_formatter()<<"SMART_TEMPO_V3_PROBE_FAILED";
- }catch(...){stop_timer();g_request.reset();publish_failure(failure_request,failure_code);FB2K_console_formatter()<<"SMART_TEMPO_V3_PROBE_FAILED";}
+  if(failure_request&&lease)publish_failure(*failure_request,*lease,safe_code);
+  FB2K_console_formatter()<<"SMART_TEMPO_V3_PROBE_FAILED";
+ }catch(...){stop_timer();g_request.reset();if(failure_request&&lease)publish_failure(*failure_request,*lease,failure_code);FB2K_console_formatter()<<"SMART_TEMPO_V3_PROBE_FAILED";}
 }
 class v3_shadow_probe:public initquit {
 public:

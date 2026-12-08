@@ -80,7 +80,8 @@ foreach ($row in $manifest.fixtures) {
   $ready=$receipt+'.ready'
   $partial=$receipt+'.partial'
   $failed=$receipt+'.failed'
-  if ((Test-Path $receipt) -or (Test-Path $ready) -or (Test-Path $partial) -or (Test-Path $failed)) { throw 'Stale receipt object before case' }
+  $failedPartial=$failed+'.partial'
+  if ((Test-Path $receipt) -or (Test-Path $ready) -or (Test-Path $partial) -or (Test-Path $failed) -or (Test-Path $failedPartial)) { throw 'Stale receipt object before case' }
   $oldProbe=$env:SMART_TEMPO_V3_PROBE
   $oldToken=$env:SMART_TEMPO_V3_TOKEN
   $oldIndex=$env:SMART_TEMPO_V3_INDEX
@@ -123,10 +124,11 @@ foreach ($row in $manifest.fixtures) {
     while ([DateTime]::UtcNow -lt $deadline) {
       $proc.Refresh()
       if ($proc.HasExited) { throw 'foobar exited before native receipt publication' }
-      if (Test-Path -LiteralPath $failed -PathType Leaf) {
-        $failureCode=(Get-Content -LiteralPath $failed -Raw).Trim()
-        Remove-Item -LiteralPath $failed -Force
-        if ($failureCode -notin @('analysis_budget_exhausted','fixture_capture_failed','receipt_publication_failed','fixture_spec','fixture_lease_open','fixture_validate','lease_verify_initial','lease_verify_initial_complete','receipt_guard_before_canonicalize','lease_verify_before_canonicalize_complete','lease_verify_before_decoder_complete','receipt_guard_before_decoder','guarded_receipt_entry','admission_spec_validation','admission_initial_checkpoint','admission_header_read','admission_header_validation','admission_payload_read','admission_trailing_data_check','admission_digest_check','receipt_spec_validation','receipt_initial_checkpoint','receipt_channel_mask','receipt_contract_validation','receipt_rewind_before_admission','receipt_admission_before','receipt_admission_before_complete','receipt_capture_callback','receipt_capture_completed','receipt_snapshot','receipt_rewind_after_capture','receipt_admission_after','receipt_admission_after_complete','receipt_identity_check','receipt_fixture_stability_check','receipt_serialize','receipt_serialize_complete','receipt_final_source_verification','receipt_final_source_verified','lease_verify_before_canonicalize','lease_directory_identity','lease_directory_final_path','leased_file_identity','leased_file_final_path','reopen_leased_path','reopened_file_final_path','reopened_file_identity','reopened_file_identity_read','reopened_volume_compare','reopened_file_index_compare','reopened_file_size_compare','reopened_link_count_compare','reopened_directory_flag_compare','reopened_reparse_flag_compare','reopened_device_flag_compare','reopened_file_type_compare','reopened_device_attribute_compare','reopened_full_identity_guard','sdk_path_canonicalize','sdk_path_admission','sdk_path_parse','sdk_path_compare','sdk_path_admission_complete','lease_verify_before_decoder','decoder_open','decoder_subsong_before','decoder_source_identity','decoder_initialize','pcm_capture','decoder_subsong_after','receipt_source_revalidation')) { throw 'Invalid sanitized v3 host failure marker' }
+      if (Test-Path -LiteralPath $failed) {
+        $failureFile=Get-Item -LiteralPath $failed -Force
+        if ($failureFile.PSIsContainer -or ($failureFile.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $failureFile.Length -le 0 -or $failureFile.Length -gt 64) { throw 'Invalid sanitized v3 host failure marker object' }
+        $failureCode=Get-Content -LiteralPath $failed -Raw
+        if ($failureCode -cnotin @('analysis_budget_exhausted','fixture_capture_failed','receipt_publication_failed','fixture_spec','fixture_lease_open','fixture_validate','lease_verify_initial','lease_verify_initial_complete','receipt_guard_before_canonicalize','lease_verify_before_canonicalize_complete','lease_verify_before_decoder_complete','receipt_guard_before_decoder','guarded_receipt_entry','admission_spec_validation','admission_initial_checkpoint','admission_header_read','admission_header_validation','admission_payload_read','admission_trailing_data_check','admission_digest_check','receipt_spec_validation','receipt_initial_checkpoint','receipt_channel_mask','receipt_contract_validation','receipt_rewind_before_admission','receipt_admission_before','receipt_admission_before_complete','receipt_capture_callback','receipt_capture_completed','receipt_snapshot','receipt_rewind_after_capture','receipt_admission_after','receipt_admission_after_complete','receipt_identity_check','receipt_fixture_stability_check','receipt_serialize','receipt_serialize_complete','receipt_final_source_verification','receipt_final_source_verified','lease_verify_before_canonicalize','lease_directory_identity','lease_directory_final_path','leased_file_identity','leased_file_final_path','reopen_leased_path','reopened_file_final_path','reopened_file_identity','reopened_file_identity_read','reopened_volume_compare','reopened_file_index_compare','reopened_file_size_compare','reopened_link_count_compare','reopened_directory_flag_compare','reopened_reparse_flag_compare','reopened_device_flag_compare','reopened_file_type_compare','reopened_device_attribute_compare','reopened_full_identity_guard','sdk_path_canonicalize','sdk_path_admission','sdk_path_parse','sdk_path_compare','sdk_path_admission_complete','lease_verify_before_decoder','decoder_open','decoder_subsong_before','decoder_source_identity','decoder_initialize','pcm_capture','decoder_subsong_after','receipt_source_revalidation')) { throw 'Invalid sanitized v3 host failure marker' }
         throw "Native v3 host probe failed at fixture index $index, sanitized stage: $failureCode"
       }
       if (Test-Path -LiteralPath $receipt -PathType Leaf) { break }
@@ -147,15 +149,17 @@ foreach ($row in $manifest.fixtures) {
   }
   $after=Stamp $target
   if ($before.hash -cne $after.hash -or $before.length -ne $after.length -or $before.write_ticks -ne $after.write_ticks) { throw "No-write fixture identity changed at index $index" }
-  if (Test-Path -LiteralPath $partial) { throw "Atomic receipt left a partial file at index $index" }
-  $names=@(Get-ChildItem -LiteralPath $fixtureRoot -File | Select-Object -ExpandProperty Name | Sort-Object)
+  if ((Test-Path -LiteralPath $partial) -or (Test-Path -LiteralPath $failedPartial) -or (Test-Path -LiteralPath $failed)) { throw "Atomic receipt left a partial or failure object at index $index" }
+  $entries=@(Get-ChildItem -LiteralPath $fixtureRoot -Force)
+  if (@($entries | Where-Object { $_.PSIsContainer -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) }).Count -ne 0) { throw "Unexpected directory/reparse output at index $index" }
+  $names=@($entries | Select-Object -ExpandProperty Name | Sort-Object)
   $expectedNames=@($name,('receipt-{0:D3}.json' -f $index)) | Sort-Object
   if (Compare-Object $names $expectedNames) { throw "Unexpected file/metadata/CUE output in isolated fixture directory at index $index" }
   $result=Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json -AsHashtable
   $fixtures.Add(@{
     index=$index; case_id=[string]$row.case_id; source_path=$name
     wav_sha256=[string]$row.wav_sha256; pcm_sha256=[string]$row.pcm_sha256
-    runtime=@{ cpu_ms=[double]$proc.TotalProcessorTime.TotalMilliseconds; wall_ms=[double]$timer.Elapsed.TotalMilliseconds; rss_bytes=[long]$proc.PeakWorkingSet64; decode_frames=[int]$manifest.frames }
+    runtime=@{ cpu_ms=[double]$proc.TotalProcessorTime.TotalMilliseconds; wall_ms=[double]$timer.Elapsed.TotalMilliseconds; rss_bytes=[long]$proc.PeakWorkingSet64; decode_frames=[long]$result['decoded'] }
     result=$result
   })
   Write-Host ("V3_NATIVE_CASE_{0}_{1}=RECEIPT" -f $Architecture,$index)

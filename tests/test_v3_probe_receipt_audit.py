@@ -29,7 +29,7 @@ def make_fixture(index=0):
                                         "selected_index": 0, "events": [], "board": boards[i]}]}
                           for i in range(8)]}
     receipt = {"schema": "rhythm-capture-receipt-v1", "pcm_sha256": pcm_hash,
-               "frames": 384000, "rate": 16000, "channels": 1, "channel_mask": 1,
+               "frames": 384000, "rate": 16000, "channels": 1, "channel_mask": 4,
                "data_blocks": 1, "eof": True, "complete": True, "terminal_view": 0,
                "terminal_index": 0, "terminal_source": source, "terminal_bpm": 120.0,
                "status": "stable_research", "views": views, "coverage": 1.0,
@@ -70,6 +70,54 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         self.assertEqual(report["cases"][0]["terminal_source"], [100, 1])
         self.assertEqual(report["cases"][0]["beat_count"], 3)
         self.assertEqual(report["cases"][0]["source_path"], "fixture-000.wav")
+
+    def test_sdk_mono_mask_and_block_identity(self):
+        for mask in (0, 1, 2, 3, 5, 8, True):
+            with self.subTest(mask=mask):
+                manifest, run = manifest_and_run()
+                run["fixtures"][0]["result"]["receipt"]["channel_mask"] = mask
+                with self.assertRaises(audit_module.ReceiptError):
+                    audit_module.audit(manifest, run)
+        manifest, run = manifest_and_run()
+        run["fixtures"][0]["result"]["receipt"]["data_blocks"] = 2
+        with self.assertRaisesRegex(audit_module.ReceiptError, "block count"):
+            audit_module.audit(manifest, run)
+
+    def test_fusion_hold_retains_local_witness_without_terminal_source(self):
+        manifest, run = manifest_and_run()
+        result = run["fixtures"][0]["result"]
+        raw = result["receipt"]
+        result.update(status="ambiguous", source=None, bpm=None, reason="coexisting_noninteger_pulses")
+        raw.update(status="ambiguous", terminal_source=None, terminal_index=None, terminal_bpm=None)
+        self.assertEqual(raw["views"][0]["selected_index"], 0)
+        self.assertFalse(audit_module.audit(manifest, run)["cases"][0]["selected"])
+        for field, value in (("terminal_source", [100, 1]), ("terminal_index", 0), ("terminal_bpm", 120.0)):
+            with self.subTest(field=field):
+                bad = copy.deepcopy(run)
+                bad["fixtures"][0]["result"]["receipt"][field] = value
+                with self.assertRaisesRegex(audit_module.ReceiptError, "held decision"):
+                    audit_module.audit(manifest, bad)
+        bad = copy.deepcopy(run)
+        bad["fixtures"][0]["result"]["receipt"]["views"][0]["selected_index"] = 999
+        with self.assertRaisesRegex(audit_module.ReceiptError, "per-view selection index"):
+            audit_module.audit(manifest, bad)
+
+    def test_nested_terminal_bpm_is_required_and_exact(self):
+        manifest, run = manifest_and_run()
+        run["fixtures"][0]["result"]["receipt"]["terminal_bpm"] = 120.00000000001
+        with self.assertRaisesRegex(audit_module.ReceiptError, "nested terminal BPM"):
+            audit_module.audit(manifest, run)
+        del run["fixtures"][0]["result"]["receipt"]["terminal_bpm"]
+        with self.assertRaisesRegex(audit_module.ReceiptError, "explicit terminal fields"):
+            audit_module.audit(manifest, run)
+
+    def test_no_write_and_completion_require_actual_booleans(self):
+        for field, value in (("write_enabled", 0), ("complete", 1), ("eof_observed", 1)):
+            with self.subTest(field=field):
+                manifest, run = manifest_and_run()
+                run["fixtures"][0]["result"][field] = value
+                with self.assertRaisesRegex(audit_module.ReceiptError, "no-write invariant"):
+                    audit_module.audit(manifest, run)
 
     def test_native_source_path_must_be_only_the_verified_fixture_basename(self):
         manifest, run = manifest_and_run()

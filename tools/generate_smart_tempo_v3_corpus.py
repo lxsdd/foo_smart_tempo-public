@@ -204,7 +204,8 @@ def input_header(inputs: dict) -> str:
              "inline rhythm_r8c::ProbeFixture fixture_spec(std::size_t index) {",
              "  static const rhythm_r8c::ProbeFixture fixtures[] = {"]
     for row in rows:
-        lines.append("    {{16000, 1, 384000, \"%s\", \"%s\"}, 1ull}," %
+        # SDK channel_config_mono is channel_front_center (1 << 2).
+        lines.append("    {{16000, 1, 384000, \"%s\", \"%s\"}, 4ull}," %
                      (row["wav_sha256"], row["pcm_sha256"]))
     lines.extend(["  };", "  if (index >= fixture_count) throw std::out_of_range(\"fixture index\");",
                   "  return fixtures[index];", "}", "}", ""])

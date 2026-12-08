@@ -136,6 +136,8 @@ class QualificationFoundationTests(unittest.TestCase):
         self.assertEqual(report["scores"][0]["tempo_family"]["eligible"], 9)
         header = gen.input_header(self.inputs)
         self.assertIn("fixture_count = 12", header)
+        self.assertEqual(header.count("}, 4ull},"), 12)
+        self.assertNotIn("}, 1ull},", header)
         for forbidden in ("bpm", "beat_grids", "ambiguous_octave", "polyrhythm"):
             self.assertNotIn(forbidden, header.lower())
         bad = copy.deepcopy(matrix)
