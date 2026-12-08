@@ -227,6 +227,44 @@ class QualificationFoundationTests(unittest.TestCase):
         with self.assertRaisesRegex(score.ScorecardError, "fixture identity/hash"):
             score.audit(reordered, self.refs, complete_matrix(self.inputs, self.refs))
 
+    def test_reference_contract_rejects_malformed_labels_before_scoring(self):
+        matrix = complete_matrix(self.inputs, self.refs)
+        # Positive: exact frozen generator output and unchanged four-axis scores.
+        report = score.audit(self.inputs, self.refs, matrix)
+        self.assertEqual(len(report["scores"]), 4)
+        self.assertEqual(report["scores"][0]["exact_bpm"]["correct"], 8)
+        bad = copy.deepcopy(self.refs)
+        bad["seed"] += 1
+        with self.assertRaisesRegex(score.ScorecardError, "seed mismatch"):
+            score.audit(self.inputs, bad, matrix)
+        mutations = [
+            ("v3f_0007", "secondary_bpm", 301.0, "out of range"),
+            ("v3f_0007", "secondary_bpm", True, "finite number"),
+            ("v3f_0007", "secondary_bpm", 120.0, "duplicate polyrhythm"),
+            ("v3f_0010", "acceptable_bpm", [60.0, 60.0], "duplicate ambiguity"),
+            ("v3f_0010", "acceptable_bpm", [60.0, 900.0], "out of range"),
+            ("v3f_0008", "segments", [[0, 11, 84], [12, 24, 112]], "segment coverage"),
+            ("v3f_0008", "segments", [[0, 13, 84], [12, 24, 112]], "segment coverage"),
+            ("v3f_0008", "segments", [[0, 12, 84], [12, 23, 112]], "incomplete reference"),
+            ("v3f_0006", "beats_per_bar", 4, "reference meter"),
+            ("v3f_0009", "change_seconds", 24, "structural reference"),
+            ("v3f_0001", "beat_grids", [], "grid count"),
+            ("v3f_0001", "beat_grids", [[]], "invalid beat grid"),
+            ("v3f_0007", "beat_grids", [[0.0, 1.0], [0.0, 1.0]], "duplicate reference"),
+            ("v3f_0011", "beat_grids", [[0.0]], "class fields"),
+        ]
+        for cid, field, value, reason in mutations:
+            with self.subTest(case=cid, field=field, value=value):
+                bad = copy.deepcopy(self.refs)
+                row = next(r for r in bad["cases"] if r["case_id"] == cid)
+                row[field] = value
+                with self.assertRaisesRegex(score.ScorecardError, reason):
+                    score.audit(self.inputs, bad, matrix)
+        bad = copy.deepcopy(self.refs)
+        del next(r for r in bad["cases"] if r["case_id"] == "v3f_0007")["secondary_bpm"]
+        with self.assertRaisesRegex(score.ScorecardError, "class fields"):
+            score.audit(self.inputs, bad, matrix)
+
     def test_independently_audited_legacy_sampling_extent_is_not_full_carrier_decode(self):
         matrix = complete_matrix(self.inputs, self.refs)
         ledger = {}

@@ -91,47 +91,90 @@ def validate_inputs(inputs):
 
 
 def validate_references(refs, input_ids):
-    if refs.get("schema") != "smart_tempo_v3_post_run_references_v1":
-        raise ScorecardError("unexpected reference schema")
+    if (not isinstance(refs, dict) or set(refs) != {"schema", "seed", "cases"} or
+            refs.get("schema") != "smart_tempo_v3_post_run_references_v1" or
+            type(refs.get("seed")) is not int):
+        raise ScorecardError("unexpected reference schema or seed")
     rows = refs.get("cases")
     if (not isinstance(rows, list) or len(rows) != len(input_ids) or
-            {r.get("case_id") for r in rows} != set(input_ids)):
+            any(not isinstance(r, dict) or not isinstance(r.get("case_id"), str) for r in rows) or
+            {r["case_id"] for r in rows} != set(input_ids)):
         raise ScorecardError("reference/input case mismatch")
     by_id = {r["case_id"]: r for r in rows}
+    class_fields = {
+        "fixed": {"bpm"},
+        "fixed_meter_5": {"bpm", "beats_per_bar"},
+        "polyrhythm_3_2": {"bpm", "secondary_bpm"},
+        "structural": {"bpm", "change_seconds"},
+        "piecewise": {"segments"},
+        "ambiguous_octave": {"acceptable_bpm"},
+        "no_tempo": set(),
+    }
+
+    def tempo(value, label):
+        value = _finite(value, label)
+        if not 20.0 <= value <= 300.0:
+            raise ScorecardError(f"{label}: reference out of range")
+        return value
+
     for cid, row in by_id.items():
         kind = row.get("class")
-        if kind in ("fixed", "fixed_meter_5", "polyrhythm_3_2", "structural"):
-            bpm = _finite(row.get("bpm"), f"{cid}.bpm")
-            if not 20.0 <= bpm <= 300.0:
-                raise ScorecardError(f"{cid}: reference out of range")
+        if not isinstance(kind, str) or kind not in class_fields:
+            raise ScorecardError(f"{cid}: unknown reference class")
+        expected = {"case_id", "class"} | class_fields[kind]
+        if kind != "no_tempo":
+            expected.add("beat_grids")
+        if set(row) != expected:
+            raise ScorecardError(f"{cid}: reference class fields mismatch")
+        if "bpm" in row:
+            bpm = tempo(row["bpm"], f"{cid}.bpm")
+        if kind == "fixed_meter_5":
+            if type(row["beats_per_bar"]) is not int or row["beats_per_bar"] != 5:
+                raise ScorecardError(f"{cid}: invalid five-beat reference meter")
+        elif kind == "polyrhythm_3_2":
+            secondary = tempo(row["secondary_bpm"], f"{cid}.secondary_bpm")
+            if secondary == bpm:
+                raise ScorecardError(f"{cid}: duplicate polyrhythm reference tempo")
+        elif kind == "structural":
+            if not 0 < _finite(row["change_seconds"], f"{cid}.change_seconds") < 24:
+                raise ScorecardError(f"{cid}: invalid structural reference boundary")
         elif kind == "piecewise":
-            segments = row.get("segments")
+            segments = row["segments"]
             if not isinstance(segments, list) or len(segments) < 2:
                 raise ScorecardError(f"{cid}: piecewise reference missing segments")
+            previous_end = 0.0
             for seg in segments:
                 if not isinstance(seg, list) or len(seg) != 3:
                     raise ScorecardError(f"{cid}: invalid reference segment")
-                a, b, tempo = map(lambda x: _finite(x, f"{cid}.segment"), seg)
-                if a < 0 or b <= a or not 20 <= tempo <= 300:
-                    raise ScorecardError(f"{cid}: invalid reference segment values")
+                a = _finite(seg[0], f"{cid}.segment start")
+                b = _finite(seg[1], f"{cid}.segment end")
+                tempo(seg[2], f"{cid}.segment bpm")
+                if a != previous_end or b <= a or b > 24:
+                    raise ScorecardError(f"{cid}: invalid reference segment coverage")
+                previous_end = b
+            if previous_end != 24:
+                raise ScorecardError(f"{cid}: incomplete reference segment coverage")
         elif kind == "ambiguous_octave":
-            acceptable = row.get("acceptable_bpm")
+            acceptable = row["acceptable_bpm"]
             if not isinstance(acceptable, list) or len(acceptable) < 2:
                 raise ScorecardError(f"{cid}: ambiguity set required")
-            for value in acceptable:
-                _finite(value, f"{cid}.acceptable_bpm")
-        elif kind != "no_tempo":
-            raise ScorecardError(f"{cid}: unknown reference class")
+            values = [tempo(value, f"{cid}.acceptable_bpm") for value in acceptable]
+            if len(set(values)) != len(values):
+                raise ScorecardError(f"{cid}: duplicate ambiguity reference tempo")
         grids = row.get("beat_grids", [])
-        if not isinstance(grids, list):
-            raise ScorecardError(f"{cid}: beat grids must be arrays")
+        expected_count = (0 if kind == "no_tempo" else
+                          2 if kind in ("polyrhythm_3_2", "ambiguous_octave") else 1)
+        if not isinstance(grids, list) or len(grids) != expected_count:
+            raise ScorecardError(f"{cid}: invalid reference beat grid count")
         for grid in grids:
-            if not isinstance(grid, list):
+            if not isinstance(grid, list) or not grid:
                 raise ScorecardError(f"{cid}: invalid beat grid")
             values = [_finite(t, f"{cid}.beat") for t in grid]
             if (any(t < 0 or t > 24 for t in values) or
                     values != sorted(set(values))):
                 raise ScorecardError(f"{cid}: invalid beat grid")
+        if len({tuple(grid) for grid in grids}) != len(grids):
+            raise ScorecardError(f"{cid}: duplicate reference beat grids")
     return by_id
 
 
@@ -400,6 +443,8 @@ def _score_run(run, inputs, references, *, audited_legacy_frames=None):
 def audit(inputs, references, receipts, *, audited_legacy_frames=None):
     input_ids = validate_inputs(inputs)
     refs = validate_references(references, input_ids)
+    if type(inputs.get("seed")) is not int or references["seed"] != inputs["seed"]:
+        raise ScorecardError("reference/input seed mismatch")
     if (set(receipts) != {"schema", "runs"} or
             receipts.get("schema") != "smart_tempo_v3_native_receipts_v1"):
         raise ScorecardError("unexpected receipt schema")
