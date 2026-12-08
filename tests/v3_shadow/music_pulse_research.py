@@ -5,6 +5,7 @@ from collections import Counter,defaultdict
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import math
 from pathlib import Path
 import subprocess
 import tempfile
@@ -91,14 +92,68 @@ def evaluate_strict(case,receipt):
     row["strict_layer_outcome"]=filtered["layer_outcome"]
     return row
 
+def parse_sections(text):
+    """Admit full selected-view profile separately from frozen outcome rows."""
+    lines=text.splitlines()
+    section_lines=[s.split() for s in lines if s.startswith("SECTION ")]
+    original,strict=parse_strict("\n".join(s for s in lines if not s.startswith("SECTION ")))
+    board=original[0][2]
+    head=lines[0].split()
+    if head[0]=="HOLD":
+        if section_lines:
+            raise ValueError("held section profile")
+        return (original,strict),None
+    incumbent=tuple(map(int,head[1:4]))
+    expected=[k for k in board if k[0]==incumbent[0]]
+    profiles={}
+    for fields in section_lines:
+        if len(fields)!=14:
+            raise ValueError("section row shape")
+        key=tuple(map(int,fields[1:4]))
+        if key not in expected:
+            raise ValueError("section source identity")
+        begin,end,observed,matched,weighted=map(int,fields[4:9])
+        total,energy,peak=map(float,fields[9:12])
+        first,last=map(int,fields[12:14])
+        bins=profiles.setdefault(key,[])
+        width=matrix.FRAMES//4
+        if (len(bins)>=4 or (begin,end)!=(len(bins)*width,(len(bins)+1)*width)
+            or not 0<=weighted<=min(observed,matched)
+            or not 0<=observed<=width or not 0<=matched<=width
+            or not all(math.isfinite(x) for x in (total,energy,peak))
+            or not 0<=energy<=total or not 0<=peak<=total
+            or (observed==0)!=(total==0) or (observed==0)!=(peak==0)
+            or (weighted==0)!=(energy==0)
+            or (matched==0 and (first!=0 or last!=0))
+            or (matched>0 and not (begin<=first<=last<end and matched<=last-first+1))
+            or (matched==1 and first!=last)):
+            raise ValueError("section geometry or energy")
+        bins.append([begin,end,observed,matched,weighted,total,energy,peak,first,last])
+    if list(profiles)!=expected or any(len(bins)!=4 for bins in profiles.values()):
+        raise ValueError("incomplete or reordered selected-view profile")
+    for bins in profiles.values():
+        for actual,anchor in zip(bins,profiles[incumbent]):
+            if [actual[i] for i in (0,1,2,5,7)]!=[anchor[i] for i in (0,1,2,5,7)]:
+                raise ValueError("inconsistent shared section observations")
+    # Keep all candidates admitted above; only the observed octave alternatives
+    # and incumbent are projected to logs. No reference is used in this filter.
+    bpm=board[incumbent]
+    candidates=[]
+    for key,bins in profiles.items():
+        ratio=board[key]/bpm
+        if key==incumbent or abs(math.log(ratio/2))<=.008 or abs(math.log(ratio*2))<=.008:
+            candidates.append({"source":list(key),"bpm":board[key],"bins":bins})
+    return (original,strict),{"incumbent":list(incumbent),"candidate_count":len(expected),"candidates":candidates}
+
 def run_case(binary,case):
     pcm=matrix.render(case)
     p=subprocess.run([str(binary)],input=pcm,capture_output=True,timeout=90)
     if p.returncode or p.stderr:
         raise RuntimeError(f"{case[0]} analyzer failed: {p.stderr[-500:]!r}")
-    row=evaluate_strict(case,parse_strict(p.stdout.decode("ascii")))
+    receipt,profile=parse_sections(p.stdout.decode("ascii"))
+    row=evaluate_strict(case,receipt)
     row["pcm_sha256"]=hashlib.sha256(pcm).hexdigest()
-    return row
+    return row,profile
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -111,7 +166,8 @@ def main():
         subprocess.run([a.cxx,"-std=c++17","-O2","-Wall","-Wextra","-Wpedantic","-Werror",
                         str(ROOT/"music_pulse_analyzer.cpp"),"-o",str(binary)],check=True,timeout=300)
         with ThreadPoolExecutor(max_workers=a.jobs) as pool:
-            rows=list(pool.map(lambda c:run_case(binary,c),expected))
+            captures=list(pool.map(lambda c:run_case(binary,c),expected))
+    rows=[row for row,_ in captures]
     if [r["case_id"] for r in rows]!=[c[0] for c in expected]:
         raise ValueError("matrix coverage")
     digest=hashlib.sha256("\n".join(r["pcm_sha256"] for r in rows).encode("ascii")).hexdigest()
@@ -122,6 +178,21 @@ def main():
     row_digest=hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False) for r in rows).encode("ascii")).hexdigest()
     if row_digest!="9ef15e85f1faa6c9f15ebcdb5a1ff715f9192bce7180f75fde29a4f04f225a60":
         raise ValueError("consolidation changed measured outcome rows: "+row_digest)
+    diagnostics=[]
+    for row,profile in captures:
+        if profile is not None:
+            diagnostics.append(dict(profile,case_id=row["case_id"],family=row["family"],
+                                    pcm_sha256=row["pcm_sha256"],baseline=row["baseline"]))
+    if len(diagnostics)!=sum(r["baseline"]["bpm"] is not None for r in rows):
+        raise ValueError("section profile coverage")
+    for item in diagnostics:
+        print(json.dumps({"schema":"v3_music_section_profile_row_v1",**item},sort_keys=True,allow_nan=False))
+    print(json.dumps({"schema":"v3_music_section_profile_v1","selected_cases":len(diagnostics),
+                      "with_octave_alternative":sum(len(r["candidates"])>1 for r in diagnostics),
+                      "octave_errors":sum(r["baseline"]["octave_error"] for r in diagnostics),
+                      "profile_sha256":hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False) for r in diagnostics).encode("ascii")).hexdigest(),
+                      "pcm_manifest_sha256":digest,"product_change":"NONE","native":"NOT_RUN",
+                      "acceptance":"NOT_ATTESTED"},sort_keys=True,allow_nan=False))
     terminal=[dict(r["baseline"],pcm_sha256=r["pcm_sha256"]) for r in rows]
     terminal_report=matrix.summarize(terminal,expected)
     metric_counts=defaultdict(Counter)

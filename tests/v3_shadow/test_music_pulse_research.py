@@ -66,6 +66,34 @@ class PulseResearchTests(unittest.TestCase):
         kept=pulse.parse_strict(with_strict("NONE","4 32769 2 72 4 32769 3 48"))
         self.assertEqual(kept[0],kept[1])
 
+    def test_section_profile_requires_complete_exact_original_board(self):
+        rows=receipt(head="SELECT 4 32769 2 72 base_unchanged").splitlines()
+        original=rows[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS NONE"]
+        sections=[]
+        for serial in (2,3,4):
+            for i in range(4):
+                start=i*96000
+                sections.append(f"SECTION 4 32769 {serial} {start} {start+96000} 4 2 2 2.0 1.0 0.5 {start+1} {start+2}")
+        def parse(s):
+            return pulse.parse_sections("\n".join(original+s+[rows[-1]]))
+        _,profile=parse(sections)
+        self.assertEqual(profile["candidate_count"],3)
+        self.assertEqual([x["bpm"] for x in profile["candidates"]],[72,144])
+        for bad in (sections[:-1],sections+[sections[-1]],
+                    [sections[0].replace("32769 2","32769 99")]+sections[1:],
+                    [sections[0].replace("2.0 1.0","2.0 nan")]+sections[1:],
+                    [sections[0].replace("96000 4","96001 4")]+sections[1:],
+                    [sections[0].replace("2.0 1.0","3.0 1.0")]+sections[1:]):
+            with self.assertRaises(ValueError):
+                parse(bad)
+
+    def test_held_profile_cannot_assert_section_evidence(self):
+        rows=receipt().splitlines()
+        original=rows[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS NONE"]
+        self.assertIsNone(pulse.parse_sections("\n".join(original+[rows[-1]]))[1])
+        with self.assertRaises(ValueError):
+            pulse.parse_sections("\n".join(original+["SECTION 4 32769 2 0 96000 4 2 2 2.0 1.0 0.5 1 2",rows[-1]]))
+
     def test_existing_metric_preference_unchanged(self):
         r=pulse.parse(receipt(head="HOLD spectral_cover_grid_conflict",previous="PREFERENCE 4 32769 2 72"))
         x=pulse.evaluate(pulse.matrix.cases()[0],r)

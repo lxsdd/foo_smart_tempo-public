@@ -197,3 +197,22 @@ and original accent witnesses; distinguish actual absent rhythm from
 a tempo change and independently classify simultaneous layers. A new
 selection arm must be compared on unchanged and prospective signals;
 do not infer correctness from the synthetic labels in engine code.
+
+
+## P3 — observed section profile of stable incumbent and alternatives
+
+P2 exact 7538920e / run 48167595018 both required portable jobs SUCCESS,
+including original full sanitizer suites, retained ablation and unchanged
+1000-row outcome digest. Inherited frozen Legacy job remains red.
+New P3 research-only observer uses the existing raw feature run and original
+selected-view board. All candidate objects admitted, fixed shared temporal
+schedule, observed positive RMS count/total/peak, measured matched frames,
+matched RMS and first/last actual matched frame. No invented beat cells,
+no label passed to C++, no changed threshold or terminal decision. Distinguish
+empty observations, missing RMS and unmatched actual events. Python checks
+complete exact board, identity, order, extent, finite energy and conserved
+shared observations; logs incumbent and measured octave alternatives only
+with separate profile digest. Prior original outcome row digest still
+mandatory. Next compare stable correct controls against octave errors and
+observed breaks before proposing any selection arm. Native/performance
+NOT_MEASURED, independent review OPEN; new portable CI pending.

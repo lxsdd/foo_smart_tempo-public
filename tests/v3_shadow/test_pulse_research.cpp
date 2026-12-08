@@ -20,6 +20,26 @@ int main(){unsigned n=0;
  auto broken=events;broken[2].rms=std::numeric_limits<double>::quiet_NaN();bool rejected=false;
  try{(void)support(slow,broken,span,rate);}catch(const std::invalid_argument&){rejected=true;}
  check(rejected,"nonfinite original observation rejected");
+ const auto profile=section_profile(slow,events,span,rate);
+ check(profile.size()==4&&profile[0].matched==12&&profile[0].observed==24&&profile[0].weighted_matched==12,
+       "section profile retains observed and matched counts separately");
+ const auto silence=section_profile(gap,{},span,rate);
+ check(silence[1].observed==0&&silence[1].matched==0&&silence[1].total==0&&silence[1].first==0,
+       "empty section has no fabricated beat or energy");
+ const auto dense=section_profile(fast,events,span,rate);
+ check(dense[1].observed==profile[1].observed&&dense[1].total==profile[1].total&&dense[1].matched>profile[1].matched,
+       "same observed energy across alternative grids");
+ const auto missing=section_profile(slow,{},span,rate);
+ check(missing[0].matched==12&&missing[0].weighted_matched==0&&missing[0].total==0,
+       "missing RMS is not observed energy");
+ auto invalid=slow;invalid.matched.push_back(span.end);rejected=false;
+ try{(void)section_profile(invalid,events,span,rate);}catch(const std::invalid_argument&){rejected=true;}
+ check(rejected,"section rejects foreign extent");
+ rejected=false;try{(void)section_profile(slow,broken,span,rate);}catch(const std::invalid_argument&){rejected=true;}
+ check(rejected,"section rejects nonfinite energy");
+ struct Cancelled{};bool cancelled=false;
+ try{(void)section_profile(slow,events,span,rate,[]{throw Cancelled{};});}catch(const Cancelled&){cancelled=true;}
+ check(cancelled,"section cancellation yields no partial profile");
  ShadowResult r;FeatureRun raw{span,{}};
  auto none=assess(r,raw);check(!none.preference&&!none.layers&&!none.unresolved_layers,"unrelated incomplete capture unchanged");
  check(!separate_regions(1,1)&&separate_regions(1,2)&&separate_regions(3,1)&&!separate_regions(0,7),"distinct observed region witnesses required");

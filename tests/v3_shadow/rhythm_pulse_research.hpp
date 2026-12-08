@@ -22,6 +22,50 @@ inline std::vector<WeightedEvent> weighted_events(const std::vector<Event>& even
  }
  poll.check();return out;
 }
+// Descriptive evidence only. Keep an empty observed bin distinct from an
+// observed bin with unmatched events; no missing beat is synthesized.
+// The caller admits the exact candidate through its original board.
+struct SectionPulse {
+ Span span;
+ std::size_t observed=0,matched=0,weighted_matched=0;
+ double total=0,matched_energy=0,peak=0;
+ Frame first=0,last=0;
+};
+inline std::vector<SectionPulse> section_profile(const Pulse& p,
+ const std::vector<WeightedEvent>& weights,Span span,unsigned rate,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
+ if(!rate||span.begin>=span.end||!std::isfinite(p.bpm)||p.bpm<30||p.bpm>360)
+  throw std::invalid_argument("section profile clock");
+ Frame prev=0;bool first=true;
+ for(auto t:p.matched){
+  poll.tick();if(t<span.begin||t>=span.end||(!first&&t<=prev))throw std::invalid_argument("section profile matches");
+  prev=t;first=false;
+ }
+ prev=0;first=true;
+ for(const auto& e:weights){
+  poll.tick();if(e.frame<span.begin||e.frame>=span.end||(!first&&e.frame<=prev)||!std::isfinite(e.rms)||e.rms<=0)
+   throw std::invalid_argument("section profile energy");
+  prev=e.frame;first=false;
+ }
+ std::vector<SectionPulse> out;
+ auto m=p.matched.begin();auto w=weights.begin();
+ for(Frame start=span.begin;start<span.end;){poll.tick();
+  if(out.size()>=4096)throw std::length_error("section profile budget");
+  const auto end=temporal_bin_end(start,span.end,rate);
+  SectionPulse bin{};bin.span={start,end};
+  const auto stop=std::lower_bound(m,p.matched.end(),end);
+  bin.matched=std::size_t(stop-m);
+  if(m!=stop){bin.first=*m;bin.last=*(stop-1);}
+  for(;w!=weights.end()&&w->frame<end;++w){poll.tick();
+   ++bin.observed;bin.total+=w->rms;bin.peak=std::max(bin.peak,w->rms);
+   if(std::binary_search(m,stop,w->frame)){++bin.weighted_matched;bin.matched_energy+=w->rms;}
+  }
+  if(!std::isfinite(bin.total)||!std::isfinite(bin.matched_energy))
+   throw std::invalid_argument("section profile energy sum");
+  out.push_back(bin);m=stop;start=end;
+ }
+ poll.check();return out;
+}
 // Support must persist in every original disjoint six-second bin (last
 // short remainder joined), rather than concentrate in one loud passage.
 // Missing beat cells are not created or credited.
