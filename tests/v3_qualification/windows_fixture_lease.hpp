@@ -73,7 +73,7 @@ public:
   diagnostic("reopened_file_type_compare");if(original_type_.file_type!=reopened_type.file_type)throw std::runtime_error("path now names different file");
   diagnostic("reopened_device_attribute_compare");if(original_type_.device_attribute!=reopened_type.device_attribute)throw std::runtime_error("path now names different file");
   diagnostic("reopened_device_flag_compare");if(original_.disk!=reopened_identity.disk)throw std::runtime_error("path now names different file");
-  if(!same_identity(original_,reopened_identity))throw std::runtime_error("path now names different file");
+  diagnostic("reopened_full_identity_guard");if(!same_identity(original_,reopened_identity))throw std::runtime_error("path now names different file");
  }
  void verify_current()const{verify_current([](const char*){});}
  void verify_sdk(std::string_view sdk_path,std::size_t count,unsigned subsong)const{verify_current();auto local=sdk_local_path(sdk_path);if(!equal_path(local,path_))throw std::invalid_argument("SDK path mismatch");auto resolved=open_path(local,false);verify_final_path(resolved.get(),path_);verify_binding(path_,sdk_path,count,subsong,original_,identity(resolved.get()));}
