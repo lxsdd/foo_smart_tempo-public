@@ -33,17 +33,28 @@ def make_fixture(index=0):
             board = [{"index": 0, "id": [1000 + index*64 + view*7 + wi, 2],
                       "bpm": 120.0, "matched": matched}]
             rows.append({"support": support, "owned": owned, "selected_index": 0,
-                         "events": [[frame, 1.0] for frame in matched], "board": board})
+                         "events": [[frame, 1.0] for frame in matched], "board": board,
+                         "selected_evidence": {"occupancy": .8, "event_fraction": .8,
+                                               "phase_coherence": 1.0, "fourier": .8, "score": .8}})
         return rows
     views = [{"view": i, "selected_index": 0, "board": boards[i]} for i in range(8)]
     evidence = {"schema": "rhythm-decision-evidence-v1",
                 "views": [{"view": i, "status": "stable_research",
                            "events": [[0, 1.0], [8000, 1.0], [16000, 1.0]],
-                           "windows": local_windows(i)} for i in range(8)]}
+                           "windows": local_windows(i),
+                           "tracking_diagnostics": {"schema": "rhythm-tracking-gate-v1",
+                               "gate": "stable_global_source", "selected_coverage": 1.0,
+                               "stats": {"mean_rate_bpm": 120.0, "median_interval_bpm": 120.0,
+                                         "p90_relative_interval_deviation": 0.0, "covered_interval_fraction": .8,
+                                         "supported_frames": 320000, "interval_count": 40},
+                               "considered_global": {"index": 0, "id": boards[i][0]["id"],
+                                                     "bpm": 120.0, "score": .8},
+                               "alternative_sources": [], "relations": []}} for i in range(8)]}
     windows = []
     for original in evidence["views"][0]["windows"]:
         window = copy.deepcopy(original)
         del window["events"]
+        del window["selected_evidence"]
         window["selected_source"] = window["board"][0]["id"]
         windows.append(window)
     receipt = {"schema": "rhythm-capture-receipt-v1", "pcm_sha256": pcm_hash,
@@ -150,7 +161,9 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         self.assertIsNone(report["cases"][0]["terminal_bpm_delta"])
         self.assertEqual(report["cases"][0]["beat_count"], 3)
         r["receipt"]["views"][0]["selected_index"] = None
-        r["decision_evidence"]["views"][0]["status"] = "ambiguous"
+        r["decision_evidence"]["views"][0]["status"] = "partial"
+        r["decision_evidence"]["views"][0]["tracking_diagnostics"].update(
+            gate="global_source_unqualified", considered_global=None)
         audit_module.audit(manifest, x64)
         with self.assertRaisesRegex(audit_module.ReceiptError, "view source/index mismatch"):
             self._audit_pair(manifest, win32, x64)
@@ -368,6 +381,24 @@ class ProbeReceiptAuditTests(unittest.TestCase):
             mutate(bad["fixtures"][0]["result"])
             with self.assertRaises(audit_module.ReceiptError):
                 audit_module.audit(manifest, bad)
+
+    def test_tracking_first_gate_and_considered_source_are_bound(self):
+        manifest, run = manifest_and_run()
+        self.assertEqual(len(audit_module.audit(manifest, run)["cases"]), 12)
+        for field, value, reason in (
+                ("gate", "competitive_local_sources", "first decisive tracking gate"),
+                ("selected_coverage", .5, "tracking coverage"),
+                ("considered_global", {"index": 0, "id": [99, 99], "bpm": 120.0, "score": .8},
+                 "considered global source mismatch"),
+                ("alternative_sources", [[99, 99]], "alternative tracking source")):
+            bad = copy.deepcopy(run)
+            bad["fixtures"][0]["result"]["decision_evidence"]["views"][7]["tracking_diagnostics"][field] = value
+            with self.assertRaisesRegex(audit_module.ReceiptError, reason):
+                audit_module.audit(manifest, bad)
+        bad = copy.deepcopy(run)
+        bad["fixtures"][0]["result"]["decision_evidence"]["views"][7]["windows"][1]["selected_evidence"]["score"] = .9
+        with self.assertRaisesRegex(audit_module.ReceiptError, "tracking score inconsistent"):
+            audit_module.audit(manifest, bad)
 
     def test_run_pin_and_architecture_are_required(self):
         manifest, run = manifest_and_run()

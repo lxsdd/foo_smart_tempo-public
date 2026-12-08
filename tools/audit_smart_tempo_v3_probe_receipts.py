@@ -12,7 +12,7 @@ import math
 import re
 from pathlib import Path
 
-PINNED_ENGINE_SHA = "1690b8a8b880daec3dcf2bf3b07ad3879dea0d4e"
+PINNED_ENGINE_SHA = "637d9af3a80c7a575430e9c139a8cb712521b868"
 ARCHITECTURES = {"x86", "x64"}
 STATUSES = {"stable_research", "variable_research", "ambiguous", "partial", "insufficient"}
 
@@ -165,6 +165,105 @@ def _validate_view_windows(windows, plan, frames, label):
         if selected is not None:
             covered += owned[1] - owned[0]
     return covered
+
+def _validate_tracking_diagnostics(view, evidence, covered, frames, label):
+    d = evidence.get("tracking_diagnostics")
+    if not isinstance(d, dict) or set(d) != {
+            "schema", "gate", "selected_coverage", "stats", "considered_global",
+            "alternative_sources", "relations"} or d["schema"] != "rhythm-tracking-gate-v1":
+        raise ReceiptError(f"{label}: tracking diagnostics envelope required")
+    coverage = _number(d["selected_coverage"], label + ".selected_coverage")
+    if coverage != covered / frames:
+        raise ReceiptError(f"{label}: tracking coverage differs from selected windows")
+    windows = evidence["windows"]
+    selected_bpms = []
+    alternatives = set()
+    for window in windows:
+        ix = window["selected_index"]
+        scores = window.get("selected_evidence")
+        if "selected_evidence" not in window:
+            raise ReceiptError(f"{label}: local tracking evidence missing")
+        if ix is None:
+            if scores is not None:
+                raise ReceiptError(f"{label}: unselected window has tracking evidence")
+            continue
+        if not isinstance(scores, dict) or set(scores) != {
+                "occupancy", "event_fraction", "phase_coherence", "fourier", "score"}:
+            raise ReceiptError(f"{label}: local tracking evidence malformed")
+        for key, value in scores.items():
+            if _number(value, label + "." + key) > 1:
+                raise ReceiptError(f"{label}: local tracking score outside unit range")
+        expected_score = math.sqrt(scores["occupancy"] * scores["event_fraction"]) * scores["phase_coherence"]
+        if not math.isclose(scores["score"], expected_score, rel_tol=1e-12, abs_tol=1e-12):
+            raise ReceiptError(f"{label}: local tracking score inconsistent")
+        selected_bpms.append(window["board"][ix]["bpm"])
+        alternatives.update(tuple(row["id"]) for row in window["board"] if row["index"] != ix)
+    stats = d["stats"]
+    if stats is not None:
+        if not isinstance(stats, dict) or set(stats) != {
+                "mean_rate_bpm", "median_interval_bpm", "p90_relative_interval_deviation",
+                "covered_interval_fraction", "supported_frames", "interval_count"}:
+            raise ReceiptError(f"{label}: tracking stats malformed")
+        for key, value in stats.items():
+            _number(value, label + "." + key, integer=key in {"supported_frames", "interval_count"})
+        if not 0 <= stats["covered_interval_fraction"] <= 1 or stats["supported_frames"] > frames:
+            raise ReceiptError(f"{label}: tracking stats outside decoded support")
+    alt = d["alternative_sources"]
+    if not isinstance(alt, list) or any(_identity(x, label) not in alternatives for x in alt):
+        raise ReceiptError(f"{label}: alternative tracking source outside local boards")
+    rel = d["relations"]
+    global_ids = {tuple(x["id"]) for x in view["board"]}
+    if not isinstance(rel, list):
+        raise ReceiptError(f"{label}: tracking relations malformed")
+    for row in rel:
+        if not isinstance(row, dict) or set(row) != {"a", "b", "numerator", "denominator", "exclusive_a", "exclusive_b"}:
+            raise ReceiptError(f"{label}: tracking relation malformed")
+        if (_identity(row["a"], label) not in global_ids or _identity(row["b"], label) not in global_ids or row["a"] == row["b"] or
+                any(_number(row[k], label, integer=True) <= 0 for k in ("numerator", "denominator")) or
+                any(_number(row[k], label) > 1 for k in ("exclusive_a", "exclusive_b"))):
+            raise ReceiptError(f"{label}: tracking relation outside original board")
+    considered = d["considered_global"]
+    if considered is not None:
+        if not isinstance(considered, dict) or set(considered) != {"index", "id", "bpm", "score"}:
+            raise ReceiptError(f"{label}: considered global source malformed")
+        ix = considered["index"]
+        if (type(ix) is not int or not 0 <= ix < len(view["board"]) or
+                considered["id"] != view["board"][ix]["id"] or considered["bpm"] != view["board"][ix]["bpm"] or
+                not 0 < _number(considered["score"], label + ".global_score") <= 1):
+            raise ReceiptError(f"{label}: considered global source mismatch")
+    # Replay the original early-exit order using observed diagnostic fields.
+    # This is structural consistency, not independent acoustic reconstruction.
+    if not windows:
+        gate, status = "no_windows", "insufficient"
+    elif stats is None:
+        gate, status = "no_observed_intervals", "insufficient"
+    elif coverage < .5:
+        gate, status = "insufficient_selected_coverage", "insufficient"
+    elif alt:
+        gate, status = "competitive_local_sources", "ambiguous"
+    elif coverage < .95:
+        gate, status = "partial_selected_coverage", "partial"
+    elif stats["covered_interval_fraction"] < .5:
+        gate, status = "partial_interval_coverage", "partial"
+    elif not selected_bpms:
+        raise ReceiptError(f"{label}: tracking stats without local source")
+    elif abs(math.log(min(selected_bpms) / max(selected_bpms))) > .04:
+        gate, status = "local_tempo_variation", "variable_research"
+    elif rel:
+        gate, status = "noninteger_relations", "ambiguous"
+    elif considered is not None and considered["score"] >= .65:
+        gate, status = "stable_global_source", "stable_research"
+    else:
+        gate, status = "global_source_unqualified", "partial"
+    if d["gate"] != gate or evidence["status"] != status:
+        raise ReceiptError(f"{label}: first decisive tracking gate mismatch")
+    if considered is not None and gate not in {"stable_global_source", "global_source_unqualified"}:
+        raise ReceiptError(f"{label}: global consideration before decisive gate")
+    if rel and gate not in {"noninteger_relations"}:
+        raise ReceiptError(f"{label}: relations before decisive gate")
+    if status == "stable_research" and view["selected_index"] != considered["index"]:
+        raise ReceiptError(f"{label}: stable global source differs from selected index")
+    return d
 
 def validate_case(case, input_row, manifest, label):
     required = {"index", "case_id", "source_path", "wav_sha256", "pcm_sha256", "runtime", "result"}
@@ -355,8 +454,10 @@ def validate_case(case, input_row, manifest, label):
             raise ReceiptError(f"{at}: view status/selection mismatch")
         observed = _validate_events(evidence_view.get("events"), at + ".events", manifest["frames"])
         _validate_observed_matches(view["board"], observed, at)
-        coverage_by_view.append(_validate_view_windows(evidence_view.get("windows"), plan,
-                                                       manifest["frames"], at + ".windows"))
+        covered = _validate_view_windows(evidence_view.get("windows"), plan,
+                                         manifest["frames"], at + ".windows")
+        _validate_tracking_diagnostics(view, evidence_view, covered, manifest["frames"], at)
+        coverage_by_view.append(covered)
     coverage = _number(raw.get("coverage"), label + ".coverage")
     if coverage != coverage_by_view[terminal_view] / manifest["frames"]:
         raise ReceiptError(f"{label}: terminal coverage differs from selected owned windows")

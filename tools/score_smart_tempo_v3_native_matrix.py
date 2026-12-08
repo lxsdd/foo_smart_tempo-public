@@ -171,7 +171,9 @@ def development_diagnostics(manifest, win32, x64):
                               "selected": selected(board, view["selected_index"]),
                               "candidate_count": len(board), "board_preview": [brief(p) for p in board[:8]],
                               "window_count": len(windows), "selected_windows": sum(p is not None for p in local),
-                              "local_selected_preview": local[:8]})
+                              "local_selected_preview": local[:8],
+                              "tracking_diagnostics": evidence["tracking_diagnostics"],
+                              "local_selected_evidence": [w["selected_evidence"] for w in windows]})
             rows.append({"case_id": case["case_id"], "architecture": run["architecture"],
                          "terminal_status": result["status"], "reason": result["reason"],
                          "terminal_source": result["source"], "terminal_bpm": result["bpm"],

@@ -232,11 +232,11 @@ class V3NativeWorkflowContract(unittest.TestCase):
             self.assertNotRegex(native_workflow, r"(?m)^\s+python(?:\s|$)")
 
     def test_exact_reviewed_engine_commit_and_imported_subtree_are_pinned(self):
-        commit = "1690b8a8b880daec3dcf2bf3b07ad3879dea0d4e"
+        commit = "637d9af3a80c7a575430e9c139a8cb712521b868"
         self.assertIn(f"V3_ENGINE_SHA: {commit}", WORKFLOW)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', SCORECARD)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', RECEIPT_AUDIT)
-        self.assertIn("if ($tree -cne '2344b428b24b32a74b6625fcdfa4a16f0e5a914d')", WORKFLOW)
+        self.assertIn("if ($tree -cne 'c4817af662c030c8384b3ea07974970d6c2a6b2f')", WORKFLOW)
 
     def test_host_probe_uses_direct_decoder_and_rejects_metadata_hint_helpers(self):
         self.assertIn("input_entry::g_open_for_decoding", HOST_CAPTURE)
