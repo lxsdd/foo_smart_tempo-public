@@ -261,6 +261,30 @@ def reject_mutations(manifest, v3w, v3x, lw, lx, projection, kwargs):
         relations=[{"a": view["board"][0]["id"], "b": view["board"][1]["id"],
                     "numerator": 3, "denominator": 2, "exclusive_a": .5, "exclusive_b": .5}])
     reject_raw("invented_noninteger_relation", bad, "measured noninteger relation ledger count mismatch")
+    # Preserve the measured local boards, but replace a strongly supported
+    # nonterminal development path with all gaps and consistent Hold fields.
+    witness = next(((ci, vi) for ci, case in enumerate(v3w["fixtures"])
+                    if case["case_id"] in dev
+                    for vi, view in enumerate(case["result"]["decision_evidence"]["views"])
+                    if vi != case["result"]["receipt"]["terminal_view"]
+                    and view["tracking_diagnostics"]["gate"] == "stable_global_source"
+                    and any(w["selected_evidence"] is not None
+                            and (w["owned"][1]-w["owned"][0]) / (3.*manifest["sample_rate"])
+                            * (w["selected_evidence"]["score"]-.58) > .10 for w in view["windows"])), None)
+    if witness is None:
+        raise ReceiptError("missing actual development optimal-path mutation witness")
+    ci, vi = witness
+    bad = copy.deepcopy(v3w)
+    result = bad["fixtures"][ci]["result"]
+    ev = result["decision_evidence"]["views"][vi]
+    for window in ev["windows"]:
+        window.update(selected_index=None, selected_evidence=None)
+    ev["status"] = "insufficient"
+    ev["tracking_diagnostics"].update(gate="no_observed_intervals",
+        selected_coverage=0., stats=None, considered_global=None,
+        alternative_sources=[], relations=[])
+    result["receipt"]["views"][vi]["selected_index"] = None
+    reject_raw("discarded_measured_optimal_local_path", bad, "selected local rhythm path is suboptimal")
     return rejected
 
 def development_diagnostics(manifest, win32, x64):

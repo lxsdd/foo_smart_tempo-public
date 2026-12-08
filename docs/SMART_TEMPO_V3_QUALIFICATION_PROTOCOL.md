@@ -283,3 +283,45 @@ private blind music and comparable performance NOT_RUN, licensing issue #2
 OPEN. No threshold, algorithm, confidence, Hold or writer change, no private
 music or artifacts, no owner/runtime or product acceptance. Do not advance to
 phase C on this self-authored checkpoint.
+
+
+### Tracking parity and remaining causal blocker — 8 December 2026
+
+Exact PR46 source `ca09d9dd5b33e08849b38ea096eff6214d2f0251`, native
+run 48084300365 / job 147540476625: PASS, zero uploaded artifacts.
+The log explicitly binds the pinned engine SHA and qualification SHA.
+48 original-host case receipts, 151 Python tests (21+28+21+81), 17 actual
+receipt/matrix mutations rejected, including a same-BPM terminal index swap
+and a nonterminal same-BPM source substitution. All 96 paired tracking views
+and 672 paired local windows agree under the discrete decision checks.
+Accuracy and coverage are unchanged from the preceding qualified checkpoint.
+The subsequent relation-replay run 48085072947 is still pending qualification.
+
+The remaining inherited Legacy readmission failure is a genuine missing
+branch witness, not a compilation problem: run 48079344397 / job 147522889601
+uses the unchanged rational-grid stimulus with SHA256
+a965fe710d62b3472ec2e67fb190835891a3bf0fd367a1473de89c9cda5d20f2.
+Matched Chill route: actual current BPM 119.99, partial-bar candidate 90,
+actual FullBoard 90, comparison gain 0.703193, family gate passes; the terminal
+reason is center_anchored_writer_override_gate. The exact-half recovery was
+not reached, and the current value is below the original 168 BPM minimum.
+The unchanged source in mir_candidate_pipeline.cpp requires
+writer_override_gate_veto before invoking that exact-half recovery. The
+existing selected Supplemental-to-writer gate correctly remains red.
+Same BPM alone cannot identify the Supplemental source when the FullBoard
+already contains it. Future coverage-only stimulus development must establish
+a genuinely reached original gate and distinct indexed Supplemental witness,
+without changing this frozen Legacy branch, the old failed stimulus record,
+any engine threshold or the prospective accuracy cohort.
+
+The present v3 follow-up closes another concrete receipt-validation gap:
+the local track path must maximize the existing measured objective across
+successive owned windows, including gap and tempo-transition costs. The
+independent implementation rejects a strictly inferior path against a
+conservative numerical lower bound on the optimum; it does not invent a
+new preference or certify exact tie order. Existing architecture-pair
+checks preserve actual selected indices. Structural positive/negative
+controls and a self-consistent all-gap mutation of actual nonterminal
+development measurements exercise the check. Engine and scorecard metrics
+remain unchanged. New exact native qualification pending; independent
+Phase-B acceptance remains OPEN. This is not permission to enter Phase C.

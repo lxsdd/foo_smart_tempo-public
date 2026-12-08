@@ -316,6 +316,48 @@ def _replay_noninteger_relations(board, events, frames, rate):
     return relations
 
 
+def _replay_path_objectives(windows, measures, rate):
+    """Bound the optimum of the original tracking path from actual local boards.
+
+    Each layer contains a gap and its eligible measured candidates. Keep the
+    best cumulative objective at each node, including the original costs of
+    tempo changes and gaps. A reported selected node inside the numerical
+    admission boundary is included; other boundary-uncertain nodes are not
+    required. This conservative lower bound avoids treating floating-point
+    roundoff as an engine defect. Exact tie ordering is not independently
+    certified; the native architecture-pair check binds the actual indices.
+    """
+    def transition(a, b):
+        if a is None and b is None:
+            return 0.
+        if a is None or b is None:
+            return .04
+        distance = abs(math.log(a / b))
+        return .10 * min(2., distance) + (0. if distance <= .15 else .08)
+
+    frontier = []
+    actual = 0.
+    previous = None
+    for window, scores in zip(windows, measures):
+        ix = window["selected_index"]
+        weight = (window["owned"][1] - window["owned"][0]) / (3. * rate)
+        nodes = [(None, 0.)]
+        chosen = (None, 0.)
+        for row, evidence in zip(window["board"], scores):
+            score = evidence["score"]
+            node = (row["bpm"], weight * (score - .58))
+            if score >= .58 + 1e-10 or row["index"] == ix:
+                nodes.append(node)
+            if row["index"] == ix:
+                chosen = node
+        bpm, emission = chosen
+        actual += emission - (transition(previous, bpm) if frontier else 0.)
+        previous = bpm
+        frontier = [(b, max(p + e - transition(a, b) for a, p in frontier)
+                     if frontier else e) for b, e in nodes]
+    return (max((value for _, value in frontier), default=0.), actual)
+
+
 def _validate_tracking_diagnostics(view, evidence, covered, frames, rate, label):
     d = evidence.get("tracking_diagnostics")
     if not isinstance(d, dict) or set(d) != {
@@ -329,7 +371,9 @@ def _validate_tracking_diagnostics(view, evidence, covered, frames, rate, label)
     selected_bpms = []
     alternatives = set()
     required_alternatives = set()
-    for window in windows:
+    measures = [[_replay_tracking_measure(row, window["events"], window["support"], rate)
+                 for row in window["board"]] for window in windows]
+    for window, measured in zip(windows, measures):
         ix = window["selected_index"]
         scores = window.get("selected_evidence")
         if "selected_evidence" not in window:
@@ -348,7 +392,7 @@ def _validate_tracking_diagnostics(view, evidence, covered, frames, rate, label)
         if not math.isclose(scores["score"], expected_score, rel_tol=1e-12, abs_tol=1e-12):
             raise ReceiptError(f"{label}: local tracking score inconsistent")
         candidate = window["board"][ix]
-        actual = _replay_tracking_measure(candidate, window["events"], window["support"], rate)
+        actual = measured[ix]
         if any(not _tracking_close(scores[key], actual[key]) for key in actual):
             raise ReceiptError(f"{label}: local tracking evidence differs from observed events")
         if actual["score"] < .58 and not _tracking_close(actual["score"], .58):
@@ -359,7 +403,7 @@ def _validate_tracking_diagnostics(view, evidence, covered, frames, rate, label)
         for row in window["board"]:
             if row["index"] == ix:
                 continue
-            other = _replay_tracking_measure(row, window["events"], window["support"], rate)["score"]
+            other = measured[row["index"]]["score"]
             distance = abs(math.log(row["bpm"] / candidate["bpm"]))
             # Separate definite eligibility from roundoff at the original
             # three predicates. A candidate outside the numerical boundary
@@ -474,6 +518,9 @@ def _validate_tracking_diagnostics(view, evidence, covered, frames, rate, label)
         raise ReceiptError(f"{label}: relations before decisive gate")
     if status == "stable_research" and view["selected_index"] != considered["index"]:
         raise ReceiptError(f"{label}: stable global source differs from selected index")
+    optimum, observed = _replay_path_objectives(windows, measures, rate)
+    if optimum - observed > max(1, len(windows)) * 1e-10:
+        raise ReceiptError(f"{label}: selected local rhythm path is suboptimal under measured objective")
     return reconstructed
 
 def validate_case(case, input_row, manifest, label):

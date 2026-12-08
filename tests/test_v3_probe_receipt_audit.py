@@ -481,6 +481,11 @@ class ProbeReceiptAuditTests(unittest.TestCase):
                  alternative_sources=[candidate["id"]])
         view["status"] = "ambiguous"
         result["receipt"]["views"][7]["selected_index"] = None
+        # A stronger isolated candidate need not be the best continuous
+        # path once the native transition costs on both sides are included.
+        self.assertGreater(audit_module._replay_tracking_measure(
+            candidate, window["events"], window["support"], 16000)["score"],
+            window["selected_evidence"]["score"])
         audit_module.audit(manifest, run)
         duplicate = copy.deepcopy(run)
         duplicate["fixtures"][0]["result"]["decision_evidence"]["views"][7][
@@ -572,6 +577,45 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         events = [[f, 1.] for f in covering["matched"]]
         self.assertEqual(len(audit_module._replay_noninteger_relations(board, events, 384000, 16000)), 1)
         self.assertEqual(audit_module._replay_noninteger_relations(board + [covering], events, 384000, 16000), [])
+
+    def test_selected_path_replay_rejects_consistent_but_suboptimal_all_gap(self):
+        manifest, run = manifest_and_run()
+        result = run["fixtures"][0]["result"]
+        view = result["decision_evidence"]["views"][7]
+        # All original measured candidate boards remain intact. Remove
+        # the selected local path and make every downstream field agree.
+        for window in view["windows"]:
+            window.update(selected_index=None, selected_evidence=None)
+        view["status"] = "insufficient"
+        view["tracking_diagnostics"].update(gate="no_observed_intervals",
+            selected_coverage=0., stats=None, considered_global=None,
+            alternative_sources=[], relations=[])
+        result["receipt"]["views"][7]["selected_index"] = None
+        with self.assertRaisesRegex(audit_module.ReceiptError, "selected local rhythm path is suboptimal"):
+            audit_module.audit(manifest, run)
+        # Genuine absence of eligible local candidates must still hold.
+        for window in view["windows"]:
+            window["board"] = []
+        audit_module.audit(manifest, run)
+
+    def test_selected_path_objective_accounts_for_transition_not_greedy_rank(self):
+        def window(ix, bpm):
+            return {"owned": [0, 48000], "selected_index": ix,
+                    "board": [{"index": 0, "bpm": bpm},
+                              {"index": 1, "bpm": bpm * 1.5}]}
+        windows = [window(0, 120.) for _ in range(3)]
+        measures = [[{"score": .9}, {"score": .59}],
+                    [{"score": .75}, {"score": .9}],
+                    [{"score": .9}, {"score": .59}]]
+        optimum, chosen = audit_module._replay_path_objectives(windows, measures, 16000)
+        self.assertAlmostEqual(optimum, chosen)
+        windows[1]["selected_index"] = 1
+        _, greedy = audit_module._replay_path_objectives(windows, measures, 16000)
+        self.assertGreater(optimum, greedy)
+        # Equal measured choices are objective ties; no new ranking policy.
+        optimum, tied = audit_module._replay_path_objectives(
+            [window(1, 120.)], [[{"score": .9}, {"score": .9}]], 16000)
+        self.assertAlmostEqual(optimum, tied)
 
     def test_run_pin_and_architecture_are_required(self):
         manifest, run = manifest_and_run()
