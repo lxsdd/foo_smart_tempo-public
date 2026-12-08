@@ -21,7 +21,7 @@ PORTABLE = (
     "test_native_capture", "test_pcm_checkpoint", "test_pcm_ring", "test_phase_path", "test_probe_admission_integrity", "test_probe_fixture_contract",
     "test_probe_start", "test_quality", "test_receipt_reentry", "test_relation_time", "test_resource_envelope", "test_section",
     "test_section_capture", "test_section_context", "test_shadow",
-    "test_shadow_probe_request", "test_slower_metric",
+    "test_shadow_probe_request", "test_slower_metric", "test_subdivision", "test_subdivision_capture",
     "test_tempo_regions", "test_tempo_stats_work", "test_track_phase_continuity", "test_tracking", "test_tracking_integrity",
     "test_work_checkpoint",
 )

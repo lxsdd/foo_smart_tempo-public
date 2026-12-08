@@ -1619,3 +1619,41 @@ source/endpoints and silence receipt. Full 42-suite portable gate,
 integration and native receiver qualification PENDING; no claimed native
 region improvement. Independent review OPEN. No Legacy, source.yml,
 qualification branch, frozen corpus, production writer or release change.
+
+
+## v3 measured binary subdivision timing — 8 December 2026
+
+Donor base baa17c288002c8b81e5813e462ec63d7ea25eb1a portable CI 48110791751: GCC/Clang each
+42/42, 9817 assertions, both sanitizers, zero artifacts. Native recipient
+07ddf223914dcf515e9e4a535cce82bec850fed5 run 48113317061 pending at
+preparation; no new native result inferred. Keep its exact pin until
+this separate engine block is portable-qualified and receiver audited.
+
+New audio-only analysis for actual raw full-view candidate grids. On
+consecutive observed matched endpoints within the existing 10% period
+support rule, count precisely one interior onset, measure its fraction
+of the observed interval, and reject near-edge or multi-onset cells as
+binary evidence. Never bridge missing beats. Train median timing in
+each chronological half and predict the other; minimum four observed
+cells and 60% eligible-cell support in each half, median agreement
+.04, mean absolute prediction error .035. Classify straight (.46..54),
+late (.56..78), early (.22..44) or unresolved. These are exploratory
+development operating points, not calibrated musical truth. This is
+not proof of swing meter, tactus, or a polyrhythm decision. Require
+original repeated-pulse support and eligible intervals across at least
+60% of the decoded extent for sustained classification; report actual
+observed counts, missing data as null, exact source index and measured
+BPM. Separate profile output, no global selection/hold/writer changes,
+no genre, no oracle and no new decoder pass. Raw onsets and candidate
+boards already present in the receipt permit separate post-host replay.
+
+Original standalone core/test verified locally under GCC and Clang
+with ASan/UBSan, -Wall -Wextra -Werror -pedantic: 16/16 each. Tested
+blobs ea10ecf5ff7a4e0656add0a2fd969edf3f788251 and
+ba5d2631583d2173eb41ada5aad07063c010a017. New actual PCM capture
+regression covers straight/late/early, absent offbeat, multiple and
+changing timing on 8/16 kHz, receipt identity and chunk partition.
+Full 44-suite portable execution, PCM integration, overhead, independent
+review and native recipient qualification PENDING. No accuracy or
+superiority inferred. No Legacy, workflow, frozen corpus, tag writer,
+qualification branch or release changes.
