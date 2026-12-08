@@ -123,7 +123,15 @@ class SupplementalPolicyRouteFixtureTests(unittest.TestCase):
             self.assertIn(token, host)
         self.assertIn("supplementalManifest.cases.Count -ne 1", host)
         self.assertIn("supplemental_policy_unmatched' -RequireDecodedPolicySourceIdentity -RequireNoSupplementalPolicyReadmission", host)
-        self.assertEqual(host.count("-or\n                $RequireSupplementalPolicyReadmission -or"), 2)
+        # The coverage-only route must never reach any reference scorer.
+        # Check each actual guard rather than counting a formatting fragment.
+        for anchor, invocation in (("$scoreEvidence=@{}", "$scoreOutput=@("),
+                                   ("$recallSeen=@{}", "$recallOutput=@("),
+                                   ("$shadowEvidence=@{}", "$shadowOutput=@(")):
+            guard = host.split(anchor, 1)[1].split(invocation, 1)[0]
+            self.assertIn("if (-not (", guard)
+            self.assertIn("$RequireSupplementalPolicyReadmission -or", guard)
+            self.assertIn("$RequireNoSupplementalPolicyReadmission", guard)
         self.assertLess(host.index("'SYNTHETIC_supplemental_policy_unmatched' -RequireDecodedPolicySourceIdentity"),
                         host.index("-RequireSupplementalPolicyReadmission\n"))
         self.assertIn("supplemental_policy_pair.wav", allowlist)
