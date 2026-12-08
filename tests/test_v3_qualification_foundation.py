@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import struct
 import wave
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -86,11 +87,25 @@ class QualificationFoundationTests(unittest.TestCase):
                 self.assertEqual((wav.getframerate(), wav.getnchannels(), wav.getsampwidth(), wav.getnframes()),
                                  (16000, 1, 2, 384000))
                 pcm = wav.readframes(wav.getnframes())
-            self.assertEqual(hashlib.sha256(pcm).hexdigest(), row["pcm_sha256"])
+            self.assertEqual(gen.normalized_float32_pcm_sha256(pcm), row["pcm_sha256"])
+            self.assertNotEqual(hashlib.sha256(pcm).hexdigest(), row["pcm_sha256"])
         flat = json.dumps(self.inputs, sort_keys=True).lower()
         for forbidden in ('"bpm"', '"class"', '"beat_grids"', '"reference"', '"labels"'):
             self.assertNotIn(forbidden, flat)
         self.assertNotEqual(json.dumps(self.inputs, sort_keys=True), json.dumps(self.refs, sort_keys=True))
+
+    def test_pcm_fingerprint_matches_the_decoder_float32_contract(self):
+        raw_pcm = bytes((0x01, 0x00, 0xff, 0xff, 0x00, 0x80, 0xff, 0x7f))
+        self.assertEqual(
+            gen.normalized_float32_pcm_sha256(raw_pcm),
+            hashlib.sha256(b"".join(
+                struct.pack("<f", sample / 32768.0)
+                for (sample,) in struct.iter_unpack("<h", raw_pcm)
+            )).hexdigest(),
+        )
+        self.assertNotEqual(gen.normalized_float32_pcm_sha256(raw_pcm), hashlib.sha256(raw_pcm).hexdigest())
+        with self.assertRaisesRegex(ValueError, "sample-aligned"):
+            gen.normalized_float32_pcm_sha256(raw_pcm + b"\x00")
 
     def test_expected_corpora_and_metric_definitions_are_pinned(self):
         cohorts = {x["cohort"] for x in self.inputs["fixtures"]}

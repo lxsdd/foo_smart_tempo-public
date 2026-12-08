@@ -60,6 +60,21 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def normalized_float32_pcm_sha256(pcm16le: bytes) -> str:
+    """Hash the exact canonical float32 stream produced by the native decoder adapter.
+
+    The WAV carrier is PCM16, while the engine receipt hashes normalized,
+    interleaved IEEE-754 binary32 samples. Keeping those byte domains explicit
+    prevents comparing a raw carrier digest with a decoded PCM fingerprint.
+    """
+    if len(pcm16le) % 2:
+        raise ValueError("PCM16 byte extent must be sample-aligned")
+    digest = hashlib.sha256()
+    for (sample,) in struct.iter_unpack("<h", pcm16le):
+        digest.update(struct.pack("<f", sample / 32768.0))
+    return digest.hexdigest()
+
+
 def _pulse_train(kind: str, bpm: float, rng: random.Random) -> list[tuple[float, float]]:
     period = 60.0 / bpm
     events: list[tuple[float, float]] = []
@@ -169,7 +184,7 @@ def generate(root: Path) -> tuple[dict, dict]:
         inputs["fixtures"].append({"index": index, "case_id": case_id,
                                    "cohort": "development" if index < 6 else "prospective",
                                    "file": name, "wav_sha256": sha256(wav),
-                                   "pcm_sha256": sha256(pcm)})
+                                   "pcm_sha256": normalized_float32_pcm_sha256(pcm)})
         refs["cases"].append({"case_id": case_id, **reference_for(case_id, kind, bpm)})
     return inputs, refs
 
