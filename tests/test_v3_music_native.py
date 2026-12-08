@@ -25,6 +25,65 @@ class MusicNativeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 m.shard_cases(bad)
 
+    def test_batch_slots_and_unchanged_single_shard_protocol(self):
+        for batch in range(5):
+            slots=[]
+            for shard in m.batch_shards(batch):
+                old=manifest(shard)
+                self.assertEqual(len(m.validate_manifest(old)),40)
+                self.assertEqual(old["fixtures"][0]["index"],12)
+                current=copy.deepcopy(old)
+                current["schema"]=m.BATCH_SCHEMA
+                start=m.index_base(shard,m.BATCH_SCHEMA)
+                for i,row in enumerate(current["fixtures"],start):
+                    row.update(index=i,file=f"fixture_{i:03d}.wav")
+                self.assertEqual(len(m.validate_manifest(current)),40)
+                slots.extend(r["index"] for r in current["fixtures"])
+                if start!=12:
+                    current["schema"]=m.SCHEMA
+                    with self.assertRaises(ValueError):
+                        m.validate_manifest(current)
+            self.assertEqual(slots,list(range(12,212)))
+        for bad in (-1,5,True):
+            with self.assertRaises(ValueError):
+                m.batch_shards(bad)
+
+    def test_batch_aggregate_scope_and_mutations(self):
+        import score_smart_tempo_v3_music_batch as b
+        from hashlib import sha256
+        records=[]
+        for shard in m.batch_shards(0):
+            current=manifest(shard);current["schema"]=m.BATCH_SCHEMA
+            for i,row in enumerate(current["fixtures"],m.index_base(shard,m.BATCH_SCHEMA)):
+                row.update(index=i,file=f"fixture_{i:03d}.wav",
+                           pcm16_sha256=sha256(row["case_id"].encode()).hexdigest())
+            digest=sha256(str(shard).encode()).hexdigest()
+            cases=[]
+            for row,case in zip(current["fixtures"],m.shard_cases(shard)):
+                outcome="held" if m.matrix.reference(case) else "non_scalar_hold"
+                cases.append({"case_id":case[0],"family":case[1],"pcm16_sha256":row["pcm16_sha256"],
+                              "v3_candidate_present":bool(m.matrix.reference(case)),
+                              "legacy_outcome":outcome,"v3_outcome":outcome,"research_outcome":outcome,
+                              "research_preference_source":None})
+            report={"schema":"smart_tempo_v3_music_native_shard_v1","shard":shard,
+                    "manifest_sha256":digest,"qualification_sha":"a"*40,"engine_sha":b.PINNED_ENGINE_SHA,
+                    "legacy_sha":b.FROZEN_LEGACY_SHA,"run_id":"123","attempt":"1",
+                    "cases_per_arch":40,"host_observations":160,"v3_architecture_parity":40,
+                    "legacy_architecture_parity":40,"research_is_nonterminal":True,"full_matrix":False,
+                    "actual_mutations_rejected":sorted(b.MUTATIONS),
+                    "reports":[{"architecture":a,"cases":copy.deepcopy(cases)} for a in ("x86","x64")]}
+            records.append((current,digest,report))
+        r=b.aggregate(0,records,"123","1","a"*40)
+        self.assertEqual((r["cases_per_arch"],r["host_observations"]),(200,800))
+        for mutate in (lambda x:x.pop(),lambda x:x[1][2].update(run_id="124"),
+                       lambda x:x[1][2].update(manifest_sha256="b"*64),
+                       lambda x:x[2][2]["actual_mutations_rejected"].pop(),
+                       lambda x:x[3][2]["reports"][0]["cases"].pop(),
+                       lambda x:x[4][2]["reports"][1]["cases"][0].update(research_outcome="correct")):
+            bad=copy.deepcopy(records);mutate(bad)
+            with self.assertRaises(ValueError):
+                b.aggregate(0,bad,"123","1","a"*40)
+
     def test_strict_manifest(self):
         valid=manifest()
         self.assertEqual(len(m.validate_manifest(valid)),40)

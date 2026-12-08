@@ -43,3 +43,25 @@ with five additional negative controls on the same frozen 40-case shard.
 Report research recommendation separately from unchanged terminal scalar.
 No broader accuracy/native PASS until exact new CI completes. Independent
 second review and private blind music acceptance remain OPEN.
+
+## First complete five-shard batch
+
+Exact integrated engine 793762a8 / receiver a32c041b passed native CI
+48150068361, all 160 actual host observations on 40 cases, 11/11 receipt
+mutations, architecture parity and zero uploaded artifacts. Among 32 scalar
+cases per architecture, Legacy correct/wrong/Hold 16/16/0, integrated v3
+terminal 4/1/27 and nonterminal recommendation projection 16/1/15. All eight
+non-scalar v3 cases held, Legacy seven scalar accepts. No real-music claim.
+
+Expand using a versioned v2 shard input schema (v1 single-shard path remains).
+Five disjoint balanced shards share one compiled input-only header of 212
+consecutive slots, original 12 frozen slots unchanged. Each shard has its own
+fresh host directories and actual manifest hash, exact physical PCM, four
+native receipts, original auditors and 11 actual negative controls. Run
+shards 0–4 in one pinned native workflow and aggregate only after all five
+separate scores pass. Validate same run/attempt/engine/qualification identity,
+manifest hash, exact case membership, disjoint PCM, complete architecture and
+per-family outcome parity. 200 distinct cases, 800 musical native observations
+planned; shard 0 repeated for same-run comparison, 160 newly covered cases.
+No claim until actual completed run. Standard public Windows runner; prior
+40-case step took about five minutes; no added runner type/cost or artifacts.

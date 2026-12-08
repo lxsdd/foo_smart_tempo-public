@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Aggregate only complete, separately audited current-run musical shards."""
+import argparse
+from collections import Counter,defaultdict
+import hashlib
+import json
+from pathlib import Path
+import re
+import music_matrix_native as bridge
+from audit_smart_tempo_v3_probe_receipts import PINNED_ENGINE_SHA
+from audit_smart_tempo_v3_scorecard import FROZEN_LEGACY_SHA
+from score_smart_tempo_v3_music_shard import checked_manifest
+
+MUTATIONS={"missing_v3_case","forged_v3_pcm","forged_legacy_frames","stale_legacy_run",
+           "frozen_v3_gate_rejects_shard","frozen_legacy_gate_rejects_shard",
+           "omitted_metric_phase","forged_metric_source_index","forged_metric_pair_frame",
+           "omitted_spectral_cover","omitted_metric_preference"}
+OUTCOMES={"correct","held","wrong","non_scalar_hold","non_scalar_accept"}
+
+def aggregate(batch,records,run_id,attempt,qualification_sha):
+    shards=list(bridge.batch_shards(batch))
+    if (re.fullmatch(r"[1-9][0-9]*",run_id) is None or
+        re.fullmatch(r"[1-9][0-9]*",attempt) is None or
+        re.fullmatch(r"[0-9a-f]{40}",qualification_sha) is None or len(records)!=len(shards)):
+        raise ValueError("batch scope/identity")
+    seen=set()
+    digests=set()
+    totals={a:defaultdict(Counter) for a in ("x86","x64")}
+    manifest_hashes=[]
+    for shard,(m,sha,report) in zip(shards,records):
+        ids=bridge.validate_manifest(m)
+        if (m["schema"]!=bridge.BATCH_SCHEMA or m["shard"]!=shard or
+            re.fullmatch(r"[0-9a-f]{64}",sha) is None or sha in manifest_hashes or seen.intersection(ids)):
+            raise ValueError("batch manifest identity or duplicate case")
+        if (report["schema"]!="smart_tempo_v3_music_native_shard_v1" or
+            report["shard"]!=shard or report["manifest_sha256"]!=sha or
+            report["qualification_sha"]!=qualification_sha or report["engine_sha"]!=PINNED_ENGINE_SHA or
+            report["legacy_sha"]!=FROZEN_LEGACY_SHA or report["run_id"]!=run_id or report["attempt"]!=attempt or
+            report["cases_per_arch"]!=bridge.COUNT or report["host_observations"]!=4*bridge.COUNT or
+            report["v3_architecture_parity"]!=bridge.COUNT or report["legacy_architecture_parity"]!=bridge.COUNT or
+            report["research_is_nonterminal"] is not True or report["full_matrix"] is not False or
+            set(report["actual_mutations_rejected"])!=MUTATIONS or len(report["actual_mutations_rejected"])!=len(MUTATIONS)):
+            raise ValueError("batch shard proof mismatch")
+        if any(row["pcm16_sha256"] in digests for row in ids.values()):
+            raise ValueError("batch duplicate PCM")
+        seen.update(ids)
+        digests.update(row["pcm16_sha256"] for row in ids.values())
+        manifest_hashes.append(sha)
+        reports=report["reports"]
+        if [r["architecture"] for r in reports]!=["x86","x64"]:
+            raise ValueError("batch architecture inventory")
+        plans=bridge.shard_cases(shard)
+        for r in reports:
+            arch=r["architecture"]
+            cases=r["cases"]
+            if [x["case_id"] for x in cases]!=[c[0] for c in plans]:
+                raise ValueError("batch case order/coverage")
+            for x,case in zip(cases,plans):
+                cid,family=case[:2]
+                if (x["family"]!=family or x["pcm16_sha256"]!=ids[cid]["pcm16_sha256"] or
+                    type(x["v3_candidate_present"]) is not bool):
+                    raise ValueError("batch case provenance")
+                c=totals[arch][family]
+                c["cases"]+=1
+                for key in ("legacy","v3","research"):
+                    outcome=x[key+"_outcome"]
+                    if outcome not in OUTCOMES:
+                        raise ValueError("batch outcome")
+                    c[key+"_"+outcome]+=1
+                a,b,l=x["v3_outcome"],x["research_outcome"],x["legacy_outcome"]
+                c["research_new_correct"]+=int(a!="correct" and b=="correct")
+                c["research_new_wrong"]+=int(a!="wrong" and b=="wrong")
+                c["research_new_non_scalar_accept"]+=int(a=="non_scalar_hold" and b=="non_scalar_accept")
+                c["research_only_correct_vs_legacy"]+=int(b=="correct" and l!="correct")
+                c["legacy_only_correct_vs_research"]+=int(l=="correct" and b!="correct")
+                c["research_preferences"]+=int(x["research_preference_source"] is not None)
+                c["v3_candidate_present"]+=int(x["v3_candidate_present"])
+    expected={c[0] for shard in shards for c in bridge.shard_cases(shard)}
+    if seen!=expected or len(digests)!=len(expected):
+        raise ValueError("batch complete disjoint coverage required")
+    reports=[]
+    for arch,rows in totals.items():
+        total=Counter()
+        for family,c in rows.items():
+            if c["cases"]!=4*bridge.BATCH_SHARDS:
+                raise ValueError("batch rhythm class coverage")
+            total.update(c)
+        reports.append({"architecture":arch,"by_family":{k:dict(v) for k,v in rows.items()},"totals":dict(total)})
+    if reports[0]["by_family"]!=reports[1]["by_family"]:
+        raise ValueError("batch outcome architecture mismatch")
+    return {"schema":"smart_tempo_v3_music_native_batch_v1","batch":batch,"shards":shards,
+            "cases_per_arch":len(expected),"host_observations":4*len(expected),"matrix_total":1000,
+            "full_matrix":False,"qualification_sha":qualification_sha,"engine_sha":PINNED_ENGINE_SHA,
+            "legacy_sha":FROZEN_LEGACY_SHA,"run_id":run_id,"attempt":attempt,
+            "manifest_sha256":manifest_hashes,"reports":reports,
+            "v3_architecture_parity":len(expected),"legacy_architecture_parity":len(expected),
+            "actual_mutations_rejected_per_shard":len(MUTATIONS),
+            "research_is_nonterminal":True,"performance_comparison":"NOT_MEASURED",
+            "product_acceptance":"NOT_ATTESTED"}
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--root",type=Path,required=True)
+    p.add_argument("--batch",type=int,required=True)
+    for name in ("run-id","attempt","qualification-sha"):
+        p.add_argument("--"+name,required=True)
+    a=p.parse_args()
+    records=[]
+    for shard in bridge.batch_shards(a.batch):
+        root=a.root/f"shard-{shard:02d}"
+        path=root/"input_manifest.json"
+        sha=hashlib.sha256(path.read_bytes()).hexdigest()
+        manifest=checked_manifest(path,sha)
+        report=json.loads((root/"score.json").read_text(encoding="utf-8-sig"))
+        records.append((manifest,sha,report))
+    print(json.dumps(aggregate(a.batch,records,a.run_id,a.attempt,a.qualification_sha),
+                     sort_keys=True,allow_nan=False))
+
+if __name__=="__main__":
+    main()

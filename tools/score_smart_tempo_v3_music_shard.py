@@ -151,8 +151,9 @@ def main():
     if a.action=="score":
         runs=[json.loads(path.read_text(encoding="utf-8-sig")) for path in
               (a.v3_win32,a.v3_x64,a.legacy_win32,a.legacy_x64)]
-        print(json.dumps(score(m,runs,a.run_id,a.attempt,a.qualification_sha),
-                         sort_keys=True,allow_nan=False))
+        report=score(m,runs,a.run_id,a.attempt,a.qualification_sha)
+        report["manifest_sha256"]=a.sha
+        print(json.dumps(report,sort_keys=True,allow_nan=False))
 
 if __name__=="__main__":
     main()
