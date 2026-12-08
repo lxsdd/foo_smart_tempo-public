@@ -14,10 +14,15 @@ from pathlib import Path
 import re
 
 from audit_smart_tempo_b_policy_branch import reconcile
+from generate_supplemental_phase_reset import PHASE_CASES
 
 CASES = tuple("SYNTHETIC_supplemental_discovery_" + case + "_" + route
               for case in ("single_a", "single_b", "single_c")
               for route in ("unmatched", "matched"))
+PHASE_DISCOVERY_CASES = tuple("SYNTHETIC_supplemental_discovery_" + case + "_" + route
+                              for case, _ in PHASE_CASES
+                              for route in ("unmatched", "matched"))
+CAMPAIGNS = {"single": CASES, "phase": PHASE_DISCOVERY_CASES}
 
 
 def require(ok, message):
@@ -120,16 +125,18 @@ def admit(receipt, arch, source_sha):
             "supplemental_selected": len(supplemental)}
 
 
-def audit(win32, x64, source_sha):
+def audit(win32, x64, source_sha, campaign="single"):
     require(sha(source_sha, 40), "invalid source SHA")
+    require(campaign in CAMPAIGNS, "unknown discovery campaign")
+    cases = CAMPAIGNS[campaign]
     def inventory(rows, arch):
-        require(len(rows) == len(CASES), "incomplete discovery matrix")
+        require(len(rows) == len(cases), "incomplete discovery matrix")
         result = {}
         for row in rows:
             case = row["case"]
-            require(case in CASES and case not in result, "foreign or duplicate discovery case")
+            require(case in cases and case not in result, "foreign or duplicate discovery case")
             result[case] = (row, admit(row, arch, source_sha))
-        for case in CASES[::2]:
+        for case in cases[::2]:
             matched = case.removesuffix("_unmatched") + "_matched"
             a, b = result[case][0], result[matched][0]
             require(a["wav_sha256"] == b["wav_sha256"] and a["cue_sha256"] != b["cue_sha256"],
@@ -137,7 +144,7 @@ def audit(win32, x64, source_sha):
         return result
     left, right = inventory(win32, "Win32"), inventory(x64, "x64")
     paired = []
-    for case in CASES:
+    for case in cases:
         a, pa = left[case]
         b, pb = right[case]
         require(a["wav_sha256"] == b["wav_sha256"] and a["cue_sha256"] == b["cue_sha256"],
@@ -146,19 +153,20 @@ def audit(win32, x64, source_sha):
                     else pa[k] == pb[k] for k in pa),
                 "cross-architecture decision/index mismatch: " + case)
         paired.append({"case": case, **pa})
-    return {"source_sha": source_sha, "paired_cases": paired,
+    return {"source_sha": source_sha, "campaign": campaign, "paired_cases": paired,
             "phase_b": "NOT_ATTESTED", "fixed_positive_gate": "UNCHANGED_NOT_RUN_IN_DISCOVERY"}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-sha", required=True)
+    parser.add_argument("--campaign", choices=tuple(CAMPAIGNS), default="single")
     parser.add_argument("--win32", required=True, type=Path)
     parser.add_argument("--x64", required=True, type=Path)
     args = parser.parse_args()
     def read(path):
         return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-    result = audit(read(args.win32), read(args.x64), args.source_sha)
+    result = audit(read(args.win32), read(args.x64), args.source_sha, args.campaign)
     print("SUPPLEMENTAL_DISCOVERY_PAIRED=" + json.dumps(result, sort_keys=True, allow_nan=False))
 
 

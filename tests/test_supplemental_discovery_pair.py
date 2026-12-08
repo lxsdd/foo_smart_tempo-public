@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from audit_supplemental_discovery_pair import audit, CASES
+from audit_supplemental_discovery_pair import audit, CASES, PHASE_DISCOVERY_CASES
 
 SHA = "a" * 40
 
@@ -57,6 +57,19 @@ class PairTests(unittest.TestCase):
             r["parent_candidate_ids"] = ["c102"]
         with self.assertRaisesRegex(ValueError, "decision/index mismatch"):
             audit(self.w, altered, SHA)
+
+    def test_phase_campaign_requires_its_exact_distinct_inventory(self):
+        for matrix in (self.w, self.x):
+            for receipt_, case in zip(matrix, PHASE_DISCOVERY_CASES, strict=True):
+                receipt_["case"] = case
+        report = audit(self.w, self.x, SHA, "phase")
+        self.assertEqual(report["campaign"], "phase")
+        self.assertEqual([r["case"] for r in report["paired_cases"]], list(PHASE_DISCOVERY_CASES))
+        with self.assertRaisesRegex(ValueError, "foreign or duplicate"):
+            audit(self.w, self.x, SHA)
+        self.x[0]["case"] = CASES[0]
+        with self.assertRaisesRegex(ValueError, "foreign or duplicate"):
+            audit(self.w, self.x, SHA, "phase")
 
     def test_missing_duplicate_foreign_and_pcm(self):
         for changed in (self.x[:-1], self.x[:-1] + self.x[:1]):

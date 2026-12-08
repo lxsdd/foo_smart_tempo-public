@@ -509,3 +509,29 @@ must fail. The comparison never infers global eligibility or changes the
 selector. Test and native run status PENDING at publication. Independent
 review OPEN, performance NOT_MEASURED. The original frozen comparator,
 engine pin, production algorithms and accuracy cohorts are unchanged.
+
+
+### Controlled accent phase discovery (prepared follow-up)
+
+The earlier unmatched single_c reached actual FullBoard half-pulse recovery
+before the distinct Supplemental path. Instead of changing the selector,
+the next coverage-only experiment uses the original rational single-carrier
+waveform with balanced alternating accents. Three predeclared cases use
+continuous phase, phase inversion in alternate six-second blocks and in
+alternate four-second blocks. All 72 pulse positions, 36 strong and 36 weak
+clicks, individual click sample arrays and total integer PCM energy are
+identical. Only the temporal allocation of the two clicks changes. This
+tests a hypothesis about continuous versus local evidence; no native gate,
+BPM or selection outcome is predicted. Both existing CUE contexts and
+architectures are required, no reference BPM, no accuracy cohort and no
+production/threshold/writer changes. The single-carrier predecessor remains
+reproducible through its original flags.
+
+Local isolated Python PCM test PASS (one test with all three cases and
+deterministic regeneration, exact energy and nonempty-output rejection).
+Original rational generator blob verified: ca6d01f94a622e1dd43c81fd8d5ce9aa35123d7e.
+New locally tested generator blob 6eaa6d168273e2408bca2522320f4f71c9bef084,
+test blob 16f9fcc21442d3d2ebd3195931871a6caafc15fa.
+Full integration and native qualification remain NOT_RUN at preparation.
+Fixed positive gate unchanged. No independent review, performance gain or
+Phase B acceptance is inferred.

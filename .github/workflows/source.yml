@@ -84,6 +84,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Development-only discovery contract failed' }
             python -m unittest discover -s tests -p 'test_supplemental_discovery_pair.py' -v
             if ($LASTEXITCODE -ne 0) { throw 'Development-only paired decision ledger contract failed' }
+            python -m unittest discover -s tests -p 'test_supplemental_phase_reset.py' -v
+            if ($LASTEXITCODE -ne 0) { throw 'Development-only accent phase PCM contract failed' }
           }
           python -m unittest discover -s tests -p 'test_smart_tempo_b_low_continuous_fates.py' -v
           if ($LASTEXITCODE -ne 0) { throw 'Independent native low continuous-center fate chronology failed' }
@@ -280,10 +282,10 @@ jobs:
         shell: pwsh
         run: |
           foreach ($arch in @('Win32','x64')) {
-            & ./tests/diagnostic_live_host_smoke.ps1 -Architecture $arch -ComponentDll ("build/ci-probe/"+$arch+"/foo_smart_tempo.dll") -SupplementalDiscoveryOnly -SupplementalSingleCarrier
+            & ./tests/diagnostic_live_host_smoke.ps1 -Architecture $arch -ComponentDll ("build/ci-probe/"+$arch+"/foo_smart_tempo.dll") -SupplementalDiscoveryOnly -SupplementalSingleCarrier -SupplementalPhaseReset
           }
           $sourceSha=((& git rev-parse HEAD) | Out-String).Trim().ToLowerInvariant()
-          python ./tools/audit_supplemental_discovery_pair.py --source-sha $sourceSha --win32 (Join-Path $env:RUNNER_TEMP 'smart-tempo-supplemental-single-Win32.jsonl') --x64 (Join-Path $env:RUNNER_TEMP 'smart-tempo-supplemental-single-x64.jsonl')
+          python ./tools/audit_supplemental_discovery_pair.py --source-sha $sourceSha --campaign phase --win32 (Join-Path $env:RUNNER_TEMP 'smart-tempo-supplemental-phase-Win32.jsonl') --x64 (Join-Path $env:RUNNER_TEMP 'smart-tempo-supplemental-phase-x64.jsonl')
           if ($LASTEXITCODE -ne 0) { throw 'Paired original-host discovery ledger failed' }
 
       # Product-specific runtime qualification: unlike shared host-load smoke,

@@ -4,8 +4,12 @@ param(
   [Parameter(Mandatory)][ValidateSet('Win32','x64')][string]$Architecture,
   [Parameter(Mandatory)][string]$ComponentDll,
   [switch]$SupplementalDiscoveryOnly,
-  [switch]$SupplementalSingleCarrier
+  [switch]$SupplementalSingleCarrier,
+  [switch]$SupplementalPhaseReset
 )
+if ($SupplementalPhaseReset -and (-not $SupplementalSingleCarrier -or -not $SupplementalDiscoveryOnly)) {
+  throw 'Accent phase campaign requires single-carrier discovery mode'
+}
 if ($SupplementalSingleCarrier -and -not $SupplementalDiscoveryOnly) {
   throw 'Single-carrier campaign requires separate discovery mode'
 }
@@ -952,19 +956,24 @@ try {
   Invoke-WebRequest -Uri $spec[0] -OutFile $installer
   if ((Get-FileHash $installer -Algorithm SHA256).Hash -ine $spec[1]) { throw 'Official host hash mismatch' }
   if ($SupplementalDiscoveryOnly) {
-    $campaign=if ($SupplementalSingleCarrier) { 'single' } else { 'dual' }
+    $campaign=if ($SupplementalPhaseReset) { 'phase' } elseif ($SupplementalSingleCarrier) { 'single' } else { 'dual' }
     $script:discoveryObservationPath=Join-Path $env:RUNNER_TEMP ("smart-tempo-supplemental-$campaign-$Architecture.jsonl")
     if (Test-Path -LiteralPath $script:discoveryObservationPath) { throw 'Stale discovery observation ledger' }
     $discovery=Join-Path $root 'reachability'
     $generatorArgs=@('--output',$discovery)
     $expectedSchema='supplemental_reachability_development_v1'
     $expectedCases='reach_a,reach_b,reach_c'
-    if ($SupplementalSingleCarrier) {
+    $generator='./tools/generate_supplemental_reachability.py'
+    if ($SupplementalPhaseReset) {
+      $generator='./tools/generate_supplemental_phase_reset.py'
+      $expectedSchema='supplemental_reachability_accent_phase_v1'
+      $expectedCases='phase_control,phase_reset6,phase_reset4'
+    } elseif ($SupplementalSingleCarrier) {
       $generatorArgs+= '--single-carrier'
       $expectedSchema='supplemental_reachability_single_carrier_v1'
       $expectedCases='single_a,single_b,single_c'
     }
-    python ./tools/generate_supplemental_reachability.py @generatorArgs
+    python $generator @generatorArgs
     if ($LASTEXITCODE -ne 0) { throw 'Discovery stimulus generation failed' }
     $manifestPath=Join-Path $discovery 'manifest.json'
     $manifest=Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
