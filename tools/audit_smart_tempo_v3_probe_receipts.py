@@ -14,6 +14,7 @@ from pathlib import Path
 
 PINNED_ENGINE_SHA = "1690b8a8b880daec3dcf2bf3b07ad3879dea0d4e"
 ARCHITECTURES = {"x86", "x64"}
+STATUSES = {"stable_research", "variable_research", "ambiguous", "partial", "insufficient"}
 
 
 class ReceiptError(ValueError):
@@ -63,13 +64,15 @@ def _validate_board(board, label):
         raise ReceiptError(f"{label}: candidate board required")
     identities = set()
     for index, candidate in enumerate(board):
-        if not isinstance(candidate, dict) or candidate.get("index") != index:
+        if (not isinstance(candidate, dict) or type(candidate.get("index")) is not int or
+                candidate["index"] != index):
             raise ReceiptError(f"{label}: candidate indices must be complete and ordered")
         identity = _identity(candidate.get("id"), f"{label}[{index}].id")
         if identity in identities:
             raise ReceiptError(f"{label}: duplicate candidate source identity")
         identities.add(identity)
-        _number(candidate.get("bpm"), f"{label}[{index}].bpm")
+        if _number(candidate.get("bpm"), f"{label}[{index}].bpm") <= 0:
+            raise ReceiptError(f"{label}[{index}]: positive measured BPM required")
         matched = candidate.get("matched")
         if not isinstance(matched, list) or any(
                 isinstance(frame, bool) or not isinstance(frame, int) or frame < 0 for frame in matched):
@@ -79,16 +82,89 @@ def _validate_board(board, label):
     return board
 
 
-def _validate_events(events, label, frame_count):
+def _validate_events(events, label, frame_count, *, span=None):
     if not isinstance(events, list):
         raise ReceiptError(f"{label}: event list required")
+    begin, end = span if span is not None else (0, frame_count)
+    previous = -1
+    frames = set()
     for event in events:
         if (not isinstance(event, list) or len(event) != 2 or
-                isinstance(event[0], bool) or not isinstance(event[0], int) or
-                not 0 <= event[0] < frame_count):
-            raise ReceiptError(f"{label}: invalid observed event frame")
+                type(event[0]) is not int or not begin <= event[0] < end or
+                event[0] <= previous):
+            raise ReceiptError(f"{label}: invalid observed event frame or order")
         _number(event[1], f"{label}.strength")
+        previous = event[0]
+        frames.add(previous)
+    return frames
 
+
+def _validate_observed_matches(board, events, label):
+    # Reconcile the independently serialized onset board with each measured
+    # candidate, including nonselected alternatives. Not acoustic replay:
+    # these are consistency checks on actual original-host receipt objects.
+    for candidate in board:
+        if not all(frame in events for frame in candidate["matched"]):
+            raise ReceiptError(f"{label}: unobserved candidate match")
+
+
+def _span(value, label, frames):
+    if (not isinstance(value, list) or len(value) != 2 or
+            any(type(x) is not int for x in value) or not 0 <= value[0] < value[1] <= frames):
+        raise ReceiptError(f"{label}: invalid frame span")
+    return value
+
+
+def _ordered_views(views, label):
+    if (not isinstance(views, list) or len(views) != 8 or
+            any(not isinstance(view, dict) or type(view.get("view")) is not int or
+                view["view"] != i for i, view in enumerate(views))):
+        raise ReceiptError(f"{label}: all eight ordered analysis views required")
+    return views
+
+
+def _window_plan(frames, rate):
+    # Independent replay of the actual contiguous capture clock and
+    # midpoint ownership in rhythm_tracking.hpp; no labels or BPM inputs.
+    length, stride = rate * 6, rate * 3
+    if frames < stride:
+        return []
+    supports = []
+    start = 0
+    while True:
+        end = min(start + length, frames)
+        supports.append([start, end])
+        if end == frames:
+            break
+        start = min(start + stride, frames - length)
+    centers = [lo + (hi - lo) // 2 for lo, hi in supports]
+    return [(support, [max(support[0], (centers[i-1]+centers[i])//2 if i else 0),
+                       min(support[1], (centers[i]+centers[i+1])//2 if i+1<len(centers) else frames)])
+            for i, support in enumerate(supports)]
+
+
+def _validate_view_windows(windows, plan, frames, label):
+    if not isinstance(windows, list) or len(windows) != len(plan):
+        raise ReceiptError(f"{label}: original window plan count mismatch")
+    covered = 0
+    for i, (window, (expected_support, expected_owned)) in enumerate(zip(windows, plan)):
+        at = f"{label}[{i}]"
+        if not isinstance(window, dict):
+            raise ReceiptError(f"{at}: window object required")
+        support = _span(window.get("support"), at + ".support", frames)
+        owned = _span(window.get("owned"), at + ".owned", frames)
+        if support != expected_support or owned != expected_owned:
+            raise ReceiptError(f"{at}: original support/ownership plan mismatch")
+        board = _validate_board(window.get("board"), at + ".board")
+        observed = _validate_events(window.get("events"), at + ".events", frames, span=support)
+        _validate_observed_matches(board, observed, at)
+        selected = window.get("selected_index")
+        if "selected_index" not in window or (selected is not None and
+                (type(selected) is not int or not 0 <= selected < len(board))):
+            raise ReceiptError(f"{at}: local selected index outside actual board")
+        if selected is not None:
+            covered += owned[1] - owned[0]
+    return covered
 
 def validate_case(case, input_row, manifest, label):
     required = {"index", "case_id", "source_path", "wav_sha256", "pcm_sha256", "runtime", "result"}
@@ -125,7 +201,7 @@ def validate_case(case, input_row, manifest, label):
         raise ReceiptError(f"{label}: host decode, PCM digest, or no-write invariant failed")
     if _number(result["data_blocks"], f"{label}.data_blocks", integer=True) < 1:
         raise ReceiptError(f"{label}: decoded data block evidence required")
-    if result["status"] not in {"stable_research", "variable_research", "ambiguous", "partial", "insufficient"}:
+    if not isinstance(result["status"], str) or result["status"] not in STATUSES:
         raise ReceiptError(f"{label}: unknown terminal status")
 
     raw = result["receipt"]
@@ -133,6 +209,8 @@ def validate_case(case, input_row, manifest, label):
         raise ReceiptError(f"{label}: native capture receipt schema required")
     if raw.get("eof") is not True or raw.get("complete") is not True:
         raise ReceiptError(f"{label}: nested capture receipt does not match exact decoded PCM")
+    if any(type(raw.get(key)) is not int for key in ("frames", "rate", "channels")):
+        raise ReceiptError(f"{label}: nested capture receipt clock must use integer values")
     if (raw.get("pcm_sha256"), raw.get("frames"), raw.get("rate"), raw.get("channels"), raw.get("eof"), raw.get("complete")) != (
             input_row["pcm_sha256"], manifest["frames"], manifest["sample_rate"], manifest["channels"], True, True):
         raise ReceiptError(f"{label}: nested capture receipt does not match exact decoded PCM")
@@ -145,9 +223,7 @@ def validate_case(case, input_row, manifest, label):
     if nested_blocks != result["data_blocks"] or not 1 <= nested_blocks <= manifest["frames"]:
         raise ReceiptError(f"{label}: nested/outer decoder block count mismatch")
 
-    views = raw.get("views")
-    if not isinstance(views, list) or len(views) != 8 or [v.get("view") for v in views] != list(range(8)):
-        raise ReceiptError(f"{label}: all eight ordered analysis views required")
+    views = _ordered_views(raw.get("views"), label)
     terminal_view = raw.get("terminal_view")
     if isinstance(terminal_view, bool) or not isinstance(terminal_view, int) or not 0 <= terminal_view < len(views):
         raise ReceiptError(f"{label}: terminal view index invalid")
@@ -189,15 +265,19 @@ def validate_case(case, input_row, manifest, label):
     terminal_index = raw.get("terminal_index")
     if not {"terminal_source", "terminal_index", "terminal_bpm"}.issubset(raw):
         raise ReceiptError(f"{label}: explicit terminal fields required")
+    if (selected is not None) != (result["status"] == "stable_research"):
+        raise ReceiptError(f"{label}: terminal status/selection mismatch")
     if selected is None:
         # A fusion veto may retain measured per-view selections, not terminal output.
         if result["bpm"] is not None or terminal_source is not None or terminal_index is not None or raw["terminal_bpm"] is not None:
             raise ReceiptError(f"{label}: held decision contains a terminal source or BPM")
     else:
         selected_id = _identity(selected, f"{label}.source")
-        if terminal_source != list(selected_id):
+        if terminal_source is None or _identity(terminal_source, f"{label}.terminal_source") != selected_id:
             raise ReceiptError(f"{label}: terminal selected source identity differs from host decision")
         bpm = _number(result["bpm"], f"{label}.bpm")
+        if bpm <= 0:
+            raise ReceiptError(f"{label}: positive terminal BPM required")
         if _number(raw["terminal_bpm"], f"{label}.receipt.terminal_bpm") != bpm:
             raise ReceiptError(f"{label}: nested terminal BPM differs from host decision")
         index = terminal_index
@@ -237,13 +317,15 @@ def validate_case(case, input_row, manifest, label):
     if not isinstance(segments, list):
         raise ReceiptError(f"{label}: observed beat segments required")
     seen = set()
+    previous_end = -1
     for si, segment in enumerate(segments):
         if not isinstance(segment, list) or len(segment) < 2:
             raise ReceiptError(f"{label}.segments[{si}]: segment needs observed beats")
         if any(isinstance(x, bool) or not isinstance(x, int) or not 0 <= x < manifest["frames"] for x in segment):
             raise ReceiptError(f"{label}.segments[{si}]: beat frame outside decoded audio")
-        if segment != sorted(set(segment)) or seen.intersection(segment):
+        if segment != sorted(set(segment)) or seen.intersection(segment) or segment[0] <= previous_end:
             raise ReceiptError(f"{label}.segments[{si}]: duplicate or unordered observed beat")
+        previous_end = segment[-1]
         seen.update(segment)
         for beat in segment:
             supported = False
@@ -261,23 +343,29 @@ def validate_case(case, input_row, manifest, label):
     evidence = result["decision_evidence"]
     if not isinstance(evidence, dict) or evidence.get("schema") != "rhythm-decision-evidence-v1":
         raise ReceiptError(f"{label}: separate decision-event evidence required")
-    evidence_views = evidence.get("views")
-    if not isinstance(evidence_views, list) or len(evidence_views) != 8 or [v.get("view") for v in evidence_views] != list(range(8)):
-        raise ReceiptError(f"{label}: complete ordered eight-view decision evidence required")
-    for evidence_view in evidence_views:
-        _validate_events(evidence_view.get("events"), f"{label}.decision_evidence.events", manifest["frames"])
-        evidence_windows = evidence_view.get("windows")
-        if not isinstance(evidence_windows, list):
-            raise ReceiptError(f"{label}: decision-evidence window ledger required")
-        for wi, evidence_window in enumerate(evidence_windows):
-            _validate_events(evidence_window.get("events"), f"{label}.decision_evidence.windows[{wi}].events", manifest["frames"])
-            _validate_board(evidence_window.get("board"), f"{label}.decision_evidence.windows[{wi}].board")
+    evidence_views = _ordered_views(evidence.get("views"), label + ".decision_evidence")
+    plan = _window_plan(manifest["frames"], manifest["sample_rate"])
+    coverage_by_view = []
+    for view, evidence_view in zip(views, evidence_views):
+        at = f"{label}.decision_evidence.view[{view['view']}]"
+        status = evidence_view.get("status")
+        if not isinstance(status, str) or status not in STATUSES:
+            raise ReceiptError(f"{at}: invalid original view status")
+        if (view["selected_index"] is not None) != (status == "stable_research"):
+            raise ReceiptError(f"{at}: view status/selection mismatch")
+        observed = _validate_events(evidence_view.get("events"), at + ".events", manifest["frames"])
+        _validate_observed_matches(view["board"], observed, at)
+        coverage_by_view.append(_validate_view_windows(evidence_view.get("windows"), plan,
+                                                       manifest["frames"], at + ".windows"))
+    coverage = _number(raw.get("coverage"), label + ".coverage")
+    if coverage != coverage_by_view[terminal_view] / manifest["frames"]:
+        raise ReceiptError(f"{label}: terminal coverage differs from selected owned windows")
     terminal_evidence = evidence_views[terminal_view].get("windows", [])
     if len(terminal_evidence) != len(windows):
         raise ReceiptError(f"{label}: terminal local-evidence window count differs")
     for wi, (window, ev_window) in enumerate(zip(windows, terminal_evidence)):
         for key in ("support", "owned", "selected_index"):
-            if window.get(key) != ev_window.get(key):
+            if key not in window or window[key] != ev_window.get(key):
                 raise ReceiptError(f"{label}: terminal local-evidence {key} mismatch at window {wi}")
         left = [(x["id"], x["bpm"], x["matched"]) for x in window["board"]]
         right = [(x["id"], x["bpm"], x["matched"]) for x in ev_window["board"]]

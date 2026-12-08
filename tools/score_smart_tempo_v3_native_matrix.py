@@ -6,7 +6,7 @@ import copy
 import hashlib
 import json
 from pathlib import Path
-from audit_smart_tempo_v3_probe_receipts import project_scorecard_pair, ReceiptError
+from audit_smart_tempo_v3_probe_receipts import project_scorecard_pair, ReceiptError, audit as audit_v3
 from audit_smart_tempo_v3_legacy_probe_receipts import audit as audit_legacy, single
 from audit_smart_tempo_v3_scorecard import audit as score, validate_inputs, validate_references, ScorecardError
 
@@ -82,6 +82,54 @@ def reject_mutations(manifest, v3w, v3x, lw, lx, projection, kwargs):
     bad["fixtures"][0]["runtime"]["rss_bytes"] = 0
     reject("zero_legacy_live_rss", (v3w, v3x, bad, lx, projection))
     reject("swapped_legacy_architecture", (v3w, v3x, lx, lw, projection))
+    # These controls target the raw auditor, NOT the stored projection:
+    # rejection must arise from original event/geometry inconsistency.
+    def reject_raw(name, bad, expected):
+        try:
+            audit_v3(manifest, bad)
+        except ReceiptError as exc:
+            if expected not in str(exc):
+                raise ReceiptError("unexpected raw mutation rejection: " + name) from exc
+            rejected.append(name)
+        else:
+            raise ReceiptError("raw v3 mutation accepted: " + name)
+    dev = {row["case_id"] for row in manifest["fixtures"] if row["cohort"] == "development"}
+    global_witness = local_witness = None
+    for ci, case in enumerate(v3w["fixtures"]):
+        if case["case_id"] not in dev:
+            continue
+        result = case["result"]
+        for vi, view in enumerate(result["receipt"]["views"]):
+            if vi == result["receipt"]["terminal_view"]:
+                continue
+            if global_witness is None:
+                for candidate in view["board"]:
+                    if candidate["matched"]:
+                        global_witness = (ci, vi, candidate["matched"][0])
+                        break
+            if local_witness is None:
+                for wi, window in enumerate(result["decision_evidence"]["views"][vi]["windows"]):
+                    for candidate in window["board"]:
+                        if candidate["matched"]:
+                            local_witness = (ci, vi, wi, candidate["matched"][0])
+                            break
+                    if local_witness is not None:
+                        break
+    if global_witness is None or local_witness is None:
+        raise ReceiptError("missing actual development nonterminal candidate mutation witnesses")
+    ci, vi, frame = global_witness
+    bad = copy.deepcopy(v3w)
+    events = bad["fixtures"][ci]["result"]["decision_evidence"]["views"][vi]["events"]
+    events[:] = [event for event in events if event[0] != frame]
+    reject_raw("unobserved_nonterminal_global_match", bad, "unobserved candidate match")
+    ci, vi, wi, frame = local_witness
+    bad = copy.deepcopy(v3w)
+    windows = bad["fixtures"][ci]["result"]["decision_evidence"]["views"][vi]["windows"]
+    windows[wi]["events"][:] = [event for event in windows[wi]["events"] if event[0] != frame]
+    reject_raw("unobserved_nonterminal_local_match", bad, "unobserved candidate match")
+    bad = copy.deepcopy(v3w)
+    bad["fixtures"][ci]["result"]["decision_evidence"]["views"][vi]["windows"].pop()
+    reject_raw("missing_nonterminal_window", bad, "window plan count")
     return rejected
 
 def development_diagnostics(manifest, win32, x64):

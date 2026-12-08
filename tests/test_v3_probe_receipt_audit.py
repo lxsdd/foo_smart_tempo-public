@@ -19,21 +19,39 @@ def make_fixture(index=0):
     source = [100 + index, 1]
     boards = [[{"index": 0, "id": [100 + index, view + 1], "bpm": 120.0,
                 "matched": [0, 8000, 16000]}] for view in range(8)]
-    board = boards[0]
-    window = {"support": [0, 384000], "owned": [0, 384000], "selected_index": 0,
-              "selected_source": source, "board": board}
+    # Seven independently constructed original 6s/3s window geometries.
+    # Structural test records, not measured audio. Include the event boards
+    # that the actual C++ receipt provides for every global/local candidate.
+    def local_windows(view):
+        rows = []
+        for wi in range(7):
+            start = wi * 48000
+            support = [start, start + 96000]
+            owned = [0 if wi == 0 else start + 24000,
+                     384000 if wi == 6 else start + 72000]
+            matched = [start, start + 8000, start + 16000]
+            board = [{"index": 0, "id": [1000 + index*64 + view*7 + wi, 2],
+                      "bpm": 120.0, "matched": matched}]
+            rows.append({"support": support, "owned": owned, "selected_index": 0,
+                         "events": [[frame, 1.0] for frame in matched], "board": board})
+        return rows
     views = [{"view": i, "selected_index": 0, "board": boards[i]} for i in range(8)]
     evidence = {"schema": "rhythm-decision-evidence-v1",
-                "views": [{"view": i, "status": "stable_research", "events": [],
-                           "windows": [{"support": [0, 384000], "owned": [0, 384000],
-                                        "selected_index": 0, "events": [], "board": boards[i]}]}
-                          for i in range(8)]}
+                "views": [{"view": i, "status": "stable_research",
+                           "events": [[0, 1.0], [8000, 1.0], [16000, 1.0]],
+                           "windows": local_windows(i)} for i in range(8)]}
+    windows = []
+    for original in evidence["views"][0]["windows"]:
+        window = copy.deepcopy(original)
+        del window["events"]
+        window["selected_source"] = window["board"][0]["id"]
+        windows.append(window)
     receipt = {"schema": "rhythm-capture-receipt-v1", "pcm_sha256": pcm_hash,
                "frames": 384000, "rate": 16000, "channels": 1, "channel_mask": 4,
                "data_blocks": 1, "eof": True, "complete": True, "terminal_view": 0,
                "terminal_index": 0, "terminal_source": source, "terminal_bpm": 120.0,
                "status": "stable_research", "views": views, "coverage": 1.0,
-               "windows": [window], "segments": [[0, 8000, 16000]]}
+               "windows": windows, "segments": [[0, 8000, 16000]]}
     result = {"rate": 16000, "decoded": 384000, "complete": True, "status": "stable_research",
               "source": source, "bpm": 120.0, "reason": "measured", "warnings": [], "sources": [],
               "write_enabled": False, "confidence": None, "pcm_sha256": pcm_hash,
@@ -132,6 +150,7 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         self.assertIsNone(report["cases"][0]["terminal_bpm_delta"])
         self.assertEqual(report["cases"][0]["beat_count"], 3)
         r["receipt"]["views"][0]["selected_index"] = None
+        r["decision_evidence"]["views"][0]["status"] = "ambiguous"
         audit_module.audit(manifest, x64)
         with self.assertRaisesRegex(audit_module.ReceiptError, "view source/index mismatch"):
             self._audit_pair(manifest, win32, x64)
@@ -289,6 +308,66 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         run["fixtures"][0]["result"]["receipt"]["segments"] = [[4000, 8000, 16000]]
         with self.assertRaisesRegex(audit_module.ReceiptError, "lacks selected local-source support"):
             audit_module.audit(manifest, run)
+
+    def test_every_global_and_local_match_requires_observed_event(self):
+        manifest, run = manifest_and_run()
+        self.assertEqual(len(audit_module.audit(manifest, run)["cases"]), 12)
+        for view in (0, 1, 7):
+            bad = copy.deepcopy(run)
+            result = bad["fixtures"][0]["result"]
+            result["decision_evidence"]["views"][view]["events"].pop()
+            with self.assertRaisesRegex(audit_module.ReceiptError, "unobserved candidate match"):
+                audit_module.audit(manifest, bad)
+            bad = copy.deepcopy(run)
+            result = bad["fixtures"][0]["result"]
+            result["decision_evidence"]["views"][view]["windows"][1]["events"].pop()
+            with self.assertRaisesRegex(audit_module.ReceiptError, "unobserved candidate match"):
+                audit_module.audit(manifest, bad)
+        # Both serialized global ledgers can agree on a forged frame, yet
+        # neither can confer an observed onset at that position.
+        bad = copy.deepcopy(run)
+        result = bad["fixtures"][0]["result"]
+        result["receipt"]["views"][7]["board"][0]["matched"] = [0, 8000, 16001]
+        result["sources"][7]["matched"] = [0, 8000, 16001]
+        with self.assertRaisesRegex(audit_module.ReceiptError, "unobserved candidate match"):
+            audit_module.audit(manifest, bad)
+
+    def test_nonterminal_window_geometry_and_indices_are_independently_admitted(self):
+        manifest, run = manifest_and_run()
+        for field, value, message in (
+                ("support", [48001, 144000], "support/ownership"),
+                ("owned", [72001, 120000], "support/ownership"),
+                ("selected_index", True, "local selected index"),
+                ("selected_index", 99, "local selected index"),
+                ("events", [[0, 1.0]], "event frame or order"),
+                ("events", [[48000, 1.0], [48000, 1.0]], "event frame or order"),
+                ("events", [[56000, 1.0], [48000, 1.0]], "event frame or order")):
+            bad = copy.deepcopy(run)
+            bad["fixtures"][0]["result"]["decision_evidence"]["views"][7]["windows"][1][field] = value
+            with self.assertRaisesRegex(audit_module.ReceiptError, message):
+                audit_module.audit(manifest, bad)
+        bad = copy.deepcopy(run)
+        bad["fixtures"][0]["result"]["decision_evidence"]["views"][7]["windows"].pop()
+        with self.assertRaisesRegex(audit_module.ReceiptError, "window plan count"):
+            audit_module.audit(manifest, bad)
+        bad = copy.deepcopy(run)
+        bad["fixtures"][0]["result"]["receipt"]["coverage"] = .9
+        with self.assertRaisesRegex(audit_module.ReceiptError, "terminal coverage"):
+            audit_module.audit(manifest, bad)
+
+    def test_strict_native_object_types_and_terminal_status(self):
+        manifest, run = manifest_and_run()
+        for mutate in (
+                lambda r: r["receipt"]["views"][0].update(view=False),
+                lambda r: r["receipt"]["views"][0]["board"][0].update(index=False),
+                lambda r: r["receipt"].update(channels=True),
+                lambda r: r["receipt"].update(terminal_source=[100, True]),
+                lambda r: r["decision_evidence"]["views"][7].update(status="partial"),
+                lambda r: (r.update(status="partial"), r["receipt"].update(status="partial"))):
+            bad = copy.deepcopy(run)
+            mutate(bad["fixtures"][0]["result"])
+            with self.assertRaises(audit_module.ReceiptError):
+                audit_module.audit(manifest, bad)
 
     def test_run_pin_and_architecture_are_required(self):
         manifest, run = manifest_and_run()
