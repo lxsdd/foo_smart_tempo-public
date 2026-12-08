@@ -104,7 +104,9 @@ class V3NativeWorkflowContract(unittest.TestCase):
     def test_host_probe_uses_direct_decoder_and_rejects_metadata_hint_helpers(self):
         self.assertIn("input_entry::g_open_for_decoding", HOST_CAPTURE)
         self.assertIn("admit_decoder_subsong(*decoder.get_ptr())", HOST_CAPTURE)
-        self.assertEqual(HOST_CAPTURE.count("verify_decoder();"), 2)
+        self.assertIn('verify_decoder("decoder_subsong_before")', HOST_CAPTURE)
+        self.assertIn('verify_decoder("decoder_subsong_after")', HOST_CAPTURE)
+        self.assertNotIn("verify_decoder();", HOST_CAPTURE)
         self.assertNotIn("input_helper input", HOST_CAPTURE)
         self.assertNotIn("input.open(", HOST_CAPTURE)
         self.assertNotIn('#include "foobar2000/SDK/playlist_loader.h"', LEASED_CAPTURE)
@@ -178,7 +180,7 @@ class V3NativeWorkflowContract(unittest.TestCase):
             self.assertIn(token, PROBE_SOURCE)
         self.assertIn("$failed=$receipt+'.failed'", PROBE_RUNNER)
         self.assertIn("if (Test-Path -LiteralPath $failed -PathType Leaf)", PROBE_RUNNER)
-        self.assertIn("Native v3 host probe failed at sanitized stage: $failureCode", PROBE_RUNNER)
+        self.assertIn("Native v3 host probe failed at fixture index $index, sanitized stage: $failureCode", PROBE_RUNNER)
         self.assertIn("'analysis_budget_exhausted','fixture_capture_failed','receipt_publication_failed'", PROBE_RUNNER)
         self.assertNotIn("Get-Content -LiteralPath $failed -Raw | ConvertFrom-Json", PROBE_RUNNER)
         for code in ("fixture_spec","fixture_lease_open","fixture_validate","lease_verify_initial",
