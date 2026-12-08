@@ -238,6 +238,29 @@ def reject_mutations(manifest, v3w, v3x, lw, lx, projection, kwargs):
     receipt["terminal_index"] = view["selected_index"] = other
     result["decision_evidence"]["views"][vi]["tracking_diagnostics"]["considered_global"]["index"] = other
     reject_pair("same_bpm_terminal_index_swap", bad, "cross-architecture terminal_index")
+    # The current stable development view has already passed the original
+    # relation gate. Invent a noninteger relation between two real indexed
+    # candidates and coherently rewrite the downstream status. It must fail
+    # the reconstructed relation ledger, not the stored projection.
+    witness = next(((ci, vi) for ci, case in enumerate(v3w["fixtures"])
+                    if case["case_id"] in dev
+                    for vi, view in enumerate(case["result"]["decision_evidence"]["views"])
+                    if vi != case["result"]["receipt"]["terminal_view"]
+                    and view["tracking_diagnostics"]["gate"] == "stable_global_source"
+                    and len(case["result"]["receipt"]["views"][vi]["board"]) >= 2), None)
+    if witness is None:
+        raise ReceiptError("missing actual development noninteger relation negative witness")
+    ci, vi = witness
+    bad = copy.deepcopy(v3w)
+    result = bad["fixtures"][ci]["result"]
+    view = result["receipt"]["views"][vi]
+    ev = result["decision_evidence"]["views"][vi]
+    view["selected_index"] = None
+    ev["status"] = "ambiguous"
+    ev["tracking_diagnostics"].update(gate="noninteger_relations", considered_global=None,
+        relations=[{"a": view["board"][0]["id"], "b": view["board"][1]["id"],
+                    "numerator": 3, "denominator": 2, "exclusive_a": .5, "exclusive_b": .5}])
+    reject_raw("invented_noninteger_relation", bad, "measured noninteger relation ledger count mismatch")
     return rejected
 
 def development_diagnostics(manifest, win32, x64):

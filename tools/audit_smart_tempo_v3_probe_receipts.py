@@ -275,6 +275,47 @@ def _replay_interval_stats(segments, frames, rate):
             "supported_frames": duration, "interval_count": len(intervals)}
 
 
+def _replay_noninteger_relations(board, events, frames, rate):
+    """Reconstruct the original noninteger pulse relation guard.
+
+    Called only after the earlier tracking gates have passed. A pair
+    explained by a third eligible pulse does not establish two independent
+    rhythms. All matches are observed frames, never interpolated beats.
+    """
+    eligible = []
+    for row in board:
+        measure = _replay_tracking_measure(row, events, [0, frames], rate)
+        if (measure["occupancy"] >= .75 and measure["phase_coherence"] >= .8
+                and measure["event_fraction"] >= .20):
+            eligible.append((row, set(row["matched"])))
+    relations = []
+    for a, ma in eligible:
+        for b, mb in eligible:
+            if a["bpm"] <= b["bpm"]:
+                continue
+            ratio = a["bpm"] / b["bpm"]
+            best, fraction = .015, None
+            for n in range(3, 6):
+                for den in range(2, n):
+                    if math.gcd(n, den) != 1:
+                        continue
+                    delta = abs(math.log(ratio / (n / den)))
+                    if delta < best:
+                        best, fraction = delta, (n, den)
+            if fraction is None:
+                continue
+            union = ma | mb
+            if any(row is not a and row is not b and len(mc) >= max(len(ma), len(mb))
+                   and len(union & mc) / len(union) >= .90 for row, mc in eligible):
+                continue
+            common = len(ma & mb)
+            ea, eb = 1. - common / len(ma), 1. - common / len(mb)
+            if ea >= .35 and eb >= .35:
+                relations.append({"a": a["id"], "b": b["id"], "numerator": fraction[0],
+                                  "denominator": fraction[1], "exclusive_a": ea, "exclusive_b": eb})
+    return relations
+
+
 def _validate_tracking_diagnostics(view, evidence, covered, frames, rate, label):
     d = evidence.get("tracking_diagnostics")
     if not isinstance(d, dict) or set(d) != {
@@ -396,12 +437,21 @@ def _validate_tracking_diagnostics(view, evidence, covered, frames, rate, label)
         raise ReceiptError(f"{label}: tracking stats without local source")
     elif abs(math.log(min(selected_bpms) / max(selected_bpms))) > .04:
         gate, status = "local_tempo_variation", "variable_research"
-    elif rel:
-        gate, status = "noninteger_relations", "ambiguous"
-    elif considered is not None and considered["score"] >= .65:
-        gate, status = "stable_global_source", "stable_research"
     else:
-        gate, status = "global_source_unqualified", "partial"
+        expected_relations = _replay_noninteger_relations(view["board"], evidence["events"], frames, rate)
+        if len(rel) != len(expected_relations):
+            raise ReceiptError(f"{label}: measured noninteger relation ledger count mismatch")
+        for actual, expected in zip(rel, expected_relations):
+            if (any(actual[k] != expected[k] for k in ("a", "b", "numerator", "denominator"))
+                    or any(not _tracking_close(actual[k], expected[k])
+                           for k in ("exclusive_a", "exclusive_b"))):
+                raise ReceiptError(f"{label}: measured noninteger relation witness mismatch")
+        if expected_relations:
+            gate, status = "noninteger_relations", "ambiguous"
+        elif considered is not None and considered["score"] >= .65:
+            gate, status = "stable_global_source", "stable_research"
+        else:
+            gate, status = "global_source_unqualified", "partial"
     if d["gate"] != gate or evidence["status"] != status:
         raise ReceiptError(f"{label}: first decisive tracking gate mismatch")
     if considered is not None and gate not in {"stable_global_source", "global_source_unqualified"}:

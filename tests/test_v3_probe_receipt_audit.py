@@ -528,6 +528,51 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         self.assertEqual(stats["median_interval_bpm"], 120.0)
         self.assertLess(stats["covered_interval_fraction"], 1.0)
 
+    def test_noninteger_relation_replay_requires_actual_independent_pulses(self):
+        manifest, run = manifest_and_run()
+        result = run["fixtures"][0]["result"]
+        view = result["receipt"]["views"][7]
+        ev = result["decision_evidence"]["views"][7]
+        candidate = {"index": 1, "id": [99999, 3], "bpm": 180.,
+                     "matched": [round(i * 16000 / 3) for i in range(72)]}
+        view["board"].append(candidate)
+        result["sources"].append({"view": 7, **{k: candidate[k] for k in ("id", "bpm", "matched")}})
+        ev["events"] = [[f, 1.] for f in sorted(set(view["board"][0]["matched"] + candidate["matched"]))]
+        relation = {"a": candidate["id"], "b": view["board"][0]["id"],
+                    "numerator": 3, "denominator": 2, "exclusive_a": 1.-24/72,
+                    "exclusive_b": 1.-24/48}
+        d = ev["tracking_diagnostics"]
+        d.update(gate="noninteger_relations", relations=[relation], considered_global=None)
+        ev["status"] = "ambiguous"
+        view["selected_index"] = None
+        audit_module.audit(manifest, run)
+        for key, value in (("numerator", 5), ("exclusive_a", .7)):
+            bad = copy.deepcopy(run)
+            bad["fixtures"][0]["result"]["decision_evidence"]["views"][7][
+                "tracking_diagnostics"]["relations"][0][key] = value
+            with self.assertRaisesRegex(audit_module.ReceiptError, "measured noninteger relation witness mismatch"):
+                audit_module.audit(manifest, bad)
+        # Both pulses remain measured; deleting the relation and coherently
+        # rewriting the subsequent decision must not turn it into a PASS.
+        d.update(gate="stable_global_source", relations=[],
+                 considered_global={"index": 0, "id": view["board"][0]["id"],
+                                    "bpm": 120., "score": (48/96)**.5})
+        ev["status"] = "stable_research"
+        view["selected_index"] = 0
+        with self.assertRaisesRegex(audit_module.ReceiptError, "measured noninteger relation ledger count mismatch"):
+            audit_module.audit(manifest, run)
+
+    def test_covering_pulse_suppresses_subdivision_relation(self):
+        board = [{"index": 0, "id": [1, 1], "bpm": 120.,
+                  "matched": list(range(0, 384000, 8000))},
+                 {"index": 1, "id": [1, 2], "bpm": 180.,
+                  "matched": [round(i * 16000 / 3) for i in range(72)]}]
+        covering = {"index": 2, "id": [1, 3], "bpm": 360.,
+                    "matched": [round(i * 8000 / 3) for i in range(144)]}
+        events = [[f, 1.] for f in covering["matched"]]
+        self.assertEqual(len(audit_module._replay_noninteger_relations(board, events, 384000, 16000)), 1)
+        self.assertEqual(audit_module._replay_noninteger_relations(board + [covering], events, 384000, 16000), [])
+
     def test_run_pin_and_architecture_are_required(self):
         manifest, run = manifest_and_run()
         run["engine_sha"] = "f" * 40

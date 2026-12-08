@@ -233,3 +233,53 @@ Baseline outcome: fixture 0 failed before capture/receipt (0 native receipts, no
 The exact follow-up run #47966032298 / job 147139978364 on candidate SHA `fe39c2a4ee63575e295040137fd43e386d891c17` passed all 17 foundation tests, 8 receipt-audit tests and 13 workflow-contract tests, generated 12 inputs (384,000 frames each), built both pinned SDK libraries and both isolated Win32/x64 probe DLLs, and passed the native file-lease positive/negative controls. The Win32 original-host probe advanced past WAV/PCM digest admission and failed at sanitized stage `sdk_path_admission` for fixture index 0. Receipt audits and x64 decoder were skipped; zero artifacts. The previous candidate failed at the combined digest gate. This is a concrete pipeline-stage advance only; still no decoder receipt, tempo result, or performance measurement.
 
 Independent review of the exact SDK caller and local guard shows `filesystem::g_get_canonical_path` output is immediately parsed by the deliberately narrow `sdk_local_path` contract and compared to the leased absolute file path. The failure stage alone does not distinguish parser rejection from unequal accepted path. Next change adds only sanitized markers around those two existing operations and a static contract regression. It does not broaden accepted path forms or relax source/lease identity. Full product review, second review and native qualification remain OPEN/PENDING; CPU/wall/RSS and musical accuracy remain NOT_MEASURED.
+
+
+## Phase-B evidence consolidation — 8 December 2026
+
+This dated checkpoint supersedes the older NOT_RUN and pin observations above,
+which are retained as historical engineering evidence. It is not a phase gate
+approval. Controller PR20: `e65dae856e72e216a32392ff6b5e523a2f2ad946`. Frozen Legacy PR44:
+`6b7c5445225707848b1fb42bd0bcb89bc04f4e33` (unchanged).
+Engine PR45: `637d9af3a80c7a575430e9c139a8cb712521b868`; portable run 48072648048,
+GCC job 147499296264 and Clang job 147499295409, each 41/41 suites and 9780
+assertions, ASan/UBSan, zero artifacts.
+
+Latest verified native checkpoint: PR46 `677d75a4c781458f63b3583d2cbe6c57bd27d4b9`,
+run 48079329002, job 147527113749, exact engine pin above and zero artifacts.
+Both native v3 and both immutable Legacy comparator invocations completed.
+48 original-host case receipts, 149 Python regression tests (21+26+21+81),
+15 rejected raw/matrix mutations. Per architecture: exact BPM 5/8 v3 versus
+4/8 Legacy; wrong automatic decisions 0 versus 3; held exact-tempo cases
+3 versus 1. Overall auto coverage 50% versus 75%; beat F1 v3 0.9367288898,
+Legacy unavailable. 12/12 decision parity for each engine. No comparable
+performance measurement: different sampling and instrumentation. These are
+small synthetic results, not musical superiority. Prior source job
+48079344397 independently failed the inherited Win32 diagnostic/no-write
+gate; positive selected Supplemental-to-writer evidence remained zero.
+The Legacy failure is not removed or softened.
+
+Development-only diagnostics: the swing case has a repeated local pulse at
+approximately 312 BPM and first veto partial interval coverage. The
+syncopated 96 BPM case has that local pulse selected in all seven windows,
+but competing sources cause the first ambiguity veto. These descriptions do
+not prescribe an engine change. Across 48 paired development views, the
+reported discrete gate, considered identity/index, selected local identity/index,
+alternative and relation identity ledgers agreed in the completed run.
+No prospective feedback is used for tuning.
+
+PR46 `ca09d9dd5b33e08849b38ea096eff6214d2f0251`, run 48084300365 adds all-view pair identity
+and actual same-BPM terminal index adversaries; execution was still pending
+when this checkpoint was prepared. This follow-up independently reconstructs
+noninteger global relation eligibility, reduced ratio, exclusive matches and
+third-source coverage suppression from the recorded candidate boards before
+crediting that gate. Positive and negative structural tests plus an actual
+development-receipt forged-relation control are added; native result pending.
+
+Remaining release-relevant boundaries: independent second-context Phase-B
+acceptance OPEN, actual Legacy positive supplemental terminal witness OPEN,
+whole-product review OPEN, phase C closed pending independent acceptance,
+private blind music and comparable performance NOT_RUN, licensing issue #2
+OPEN. No threshold, algorithm, confidence, Hold or writer change, no private
+music or artifacts, no owner/runtime or product acceptance. Do not advance to
+phase C on this self-authored checkpoint.
