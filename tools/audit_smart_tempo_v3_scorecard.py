@@ -172,7 +172,7 @@ def _beat_f1(predicted, grids):
     return best
 
 
-def _validate_receipt_case(row, cid, input_row):
+def _validate_receipt_case(row, cid, input_row, *, expected_decode_frames=384000):
     if row.get("case_id") != cid or row.get("input_pcm_sha256") != input_row["pcm_sha256"]:
         raise ScorecardError(f"{cid}: receipt does not match exact input PCM")
     bpm = row.get("bpm")
@@ -228,12 +228,12 @@ def _validate_receipt_case(row, cid, input_row):
         if key in ("rss_bytes", "decode_frames") and not value.is_integer():
             raise ScorecardError(f"{cid}: {key} must be an integer measurement")
         numeric_resources[key] = value
-    if numeric_resources["decode_frames"] != 384000:
+    if numeric_resources["decode_frames"] != expected_decode_frames:
         raise ScorecardError(f"{cid}: decoded frame count differs from frozen input")
     return bpm, held, beats, decoded, resources
 
 
-def _score_run(run, inputs, references):
+def _score_run(run, inputs, references, *, audited_legacy_frames=None):
     if set(run) != {"run_id", "architecture", "variant", "engine_sha", "cases"}:
         raise ScorecardError("run contains missing or unrecognized fields")
     if run.get("architecture") not in ARCHITECTURES or run.get("variant") not in VARIANTS:
@@ -258,7 +258,10 @@ def _score_run(run, inputs, references):
     segment_boundary_ok = segment_tempo_ok = segment_joint_ok = 0
     for cid, inp in inputs.items():
         row = by_id[cid]
-        bpm, held, beats, decoded, cost = _validate_receipt_case(row, cid, inp)
+        expected_frames = 384000
+        if audited_legacy_frames is not None and run['variant'] == 'legacy':
+            expected_frames = audited_legacy_frames[(run['architecture'], cid)]
+        bpm, held, beats, decoded, cost = _validate_receipt_case(row, cid, inp, expected_decode_frames=expected_frames)
         ref = references[cid]
         classification = ref["class"]
         class_score = by_class.setdefault(classification, {
@@ -392,7 +395,7 @@ def _score_run(run, inputs, references):
             "rows": row_scores}
 
 
-def audit(inputs, references, receipts):
+def audit(inputs, references, receipts, *, audited_legacy_frames=None):
     input_ids = validate_inputs(inputs)
     refs = validate_references(references, input_ids)
     if (set(receipts) != {"schema", "runs"} or
@@ -408,7 +411,15 @@ def audit(inputs, references, receipts):
     expected = {(a, v) for a in ARCHITECTURES for v in VARIANTS}
     if axes != expected:
         raise ScorecardError("architecture/variant matrix incomplete or duplicated")
-    scores = [_score_run(r, input_ids, refs) for r in runs]
+    # Only the native raw-receipt assembler supplies independently verified
+    # SDK-returned frame totals. Default contract remains exact full decode.
+    if audited_legacy_frames is not None:
+        if (type(audited_legacy_frames) is not dict or
+                set(audited_legacy_frames) != {(a, cid) for a in ARCHITECTURES for cid in input_ids} or
+                any(type(n) is not int or not 0 < n <= 128*inputs['frames']
+                    for n in audited_legacy_frames.values())):
+            raise ScorecardError('incomplete or invalid audited Legacy decode ledger')
+    scores = [_score_run(r, input_ids, refs, audited_legacy_frames=audited_legacy_frames) for r in runs]
     by_axis = {(s["architecture"], s["variant"]): s for s in scores}
     paired = {}
     paired_summary = {}

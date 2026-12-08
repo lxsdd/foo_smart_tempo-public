@@ -227,6 +227,37 @@ class QualificationFoundationTests(unittest.TestCase):
         with self.assertRaisesRegex(score.ScorecardError, "fixture identity/hash"):
             score.audit(reordered, self.refs, complete_matrix(self.inputs, self.refs))
 
+    def test_independently_audited_legacy_sampling_extent_is_not_full_carrier_decode(self):
+        matrix = complete_matrix(self.inputs, self.refs)
+        ledger = {}
+        for run in matrix["runs"]:
+            if run["variant"] == "legacy":
+                for row in run["cases"]:
+                    row["resources"]["decode_frames"] = 16012800
+                    ledger[(run["architecture"], row["case_id"])] = 16012800
+        with self.assertRaisesRegex(score.ScorecardError, "decoded frame count"):
+            score.audit(self.inputs, self.refs, matrix)
+        report = score.audit(self.inputs, self.refs, matrix, audited_legacy_frames=ledger)
+        self.assertEqual(report["scores"][0]["resources_median"]["decode_frames"], 16012800)
+        self.assertEqual(report["scores"][1]["resources_median"]["decode_frames"], 384000)
+        for key in next(iter(ledger)),:
+            bad = dict(ledger)
+            del bad[key]
+            with self.assertRaisesRegex(score.ScorecardError, "audited Legacy decode ledger"):
+                score.audit(self.inputs, self.refs, matrix, audited_legacy_frames=bad)
+            for value in (True, 0, 128*384000+1):
+                bad = dict(ledger)
+                bad[key] = value
+                with self.assertRaisesRegex(score.ScorecardError, "audited Legacy decode ledger"):
+                    score.audit(self.inputs, self.refs, matrix, audited_legacy_frames=bad)
+            bad = dict(ledger)
+            bad[key] += 1
+            with self.assertRaisesRegex(score.ScorecardError, "decoded frame count"):
+                score.audit(self.inputs, self.refs, matrix, audited_legacy_frames=bad)
+        matrix["runs"][1]["cases"][0]["resources"]["decode_frames"] = 16012800
+        with self.assertRaisesRegex(score.ScorecardError, "decoded frame count"):
+            score.audit(self.inputs, self.refs, matrix, audited_legacy_frames=ledger)
+
     def test_receipt_rejects_oracle_fields_invalid_frames_and_unordered_beats(self):
         matrix = complete_matrix(self.inputs, self.refs)
         matrix["runs"][0]["cases"][0]["reference_bpm"] = 72.0

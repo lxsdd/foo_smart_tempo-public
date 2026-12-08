@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Same-attempt, post-host synthetic comparison. Never imported by either engine."""
+from __future__ import annotations
+import argparse
+import copy
+import hashlib
+import json
+from pathlib import Path
+from audit_smart_tempo_v3_probe_receipts import project_scorecard_pair, ReceiptError
+from audit_smart_tempo_v3_legacy_probe_receipts import audit as audit_legacy, single
+from audit_smart_tempo_v3_scorecard import audit as score, validate_inputs, validate_references, ScorecardError
+
+def assemble(manifest, v3_win32, v3_x64, legacy_win32, legacy_x64, projection, *,
+             run_id, attempt, qualification_sha):
+    # Re-admit ALL four raw measurements. Never trust a flattened projection
+    # or label-generated test matrix as original-host measurement.
+    expected = project_scorecard_pair(manifest, v3_win32, v3_x64, run_id=run_id,
+                                     run_attempt=attempt, qualification_sha=qualification_sha)
+    if projection != expected:
+        raise ReceiptError("stored v3 projection differs from admitted raw host receipts")
+    inputs = validate_inputs(manifest)
+    runs = list(expected["runs"])
+    ledger = {}
+    observations = []
+    for arch, raw in (("x86", legacy_win32), ("x64", legacy_x64)):
+        proof = audit_legacy(manifest, raw, run_id, attempt, arch)
+        by_id = {row["case_id"]: row for row in raw["fixtures"]}
+        cases = []
+        for admitted in proof["cases"]:
+            cid = admitted["case_id"]
+            original = by_id[cid]
+            result = original["result"]
+            source = admitted["source"]
+            decoded = selected = None
+            if source is not None:
+                rows = result["trace"]
+                board = [row for row in rows if row["stage"] == source["stage"]]
+                creator = board[source["index"]]
+                writer = single(rows, "writer_resolution")
+                decoded = {"source_id": creator["stage"] + ":" + creator["candidate_id"],
+                           "index": source["index"]}
+                selected = {"source_id": source["stage"] + ":" + writer["parent_candidate_ids"][0],
+                            "index": source["index"]}
+                if decoded != selected:
+                    raise ReceiptError("Legacy selected source differs from actual creator")
+            ledger[(arch, cid)] = admitted["sdk_returned_frames"]
+            cases.append({"case_id": cid, "input_pcm_sha256": original["pcm_sha256"],
+                          "decoded_source": decoded, "selected_source": selected, "held": admitted["held"],
+                          "bpm": admitted["bpm"], "beat_times": None, "confidence": admitted["confidence"],
+                          "tsi": None, "segments": None, "resources": dict(admitted["resources"])})
+        runs.append({"architecture": arch, "variant": "legacy", "engine_sha": raw["engine_sha"],
+                     "run_id": raw["run_id"], "cases": cases})
+        observations.append(proof)
+    return {"schema": "smart_tempo_v3_native_receipts_v1", "runs": runs}, ledger, observations
+
+def reject_mutations(manifest, v3w, v3x, lw, lx, projection, kwargs):
+    # Negative controls are derived from actual admitted raw receipts.
+    rejected = []
+    def reject(name, args):
+        try:
+            assemble(manifest, *args, **kwargs)
+        except (ValueError, KeyError, TypeError):
+            rejected.append(name)
+        else:
+            raise ReceiptError("native matrix mutation accepted: " + name)
+    bad = copy.deepcopy(lx)
+    bad["run_id"] += "-stale"
+    reject("stale_legacy_run", (v3w, v3x, lw, bad, projection))
+    bad = copy.deepcopy(lw)
+    bad["fixtures"].pop()
+    reject("missing_legacy_case", (v3w, v3x, bad, lx, projection))
+    bad = copy.deepcopy(lw)
+    bad["fixtures"][0]["runtime"]["decode_frames"] += 1
+    reject("forged_legacy_frame_total", (v3w, v3x, bad, lx, projection))
+    bad = copy.deepcopy(projection)
+    bad["runs"][0]["cases"][0]["resources"]["decode_frames"] += 1
+    reject("forged_v3_projection", (v3w, v3x, lw, lx, bad))
+    reject("swapped_legacy_architecture", (v3w, v3x, lx, lw, projection))
+    return rejected
+
+def summarize(report, observations, refs, manifest, *, run_id, attempt, qualification_sha, rejected):
+    a, b = [{row["case_id"]: row for row in item["cases"]} for item in observations]
+    selected_pairs = [cid for cid in a if not a[cid]["held"] and not b[cid]["held"]]
+    source_diff = [cid for cid in selected_pairs if a[cid]["source"] != b[cid]["source"]]
+    axis = []
+    for item in report["scores"]:
+        axis.append({key: item[key] for key in ("architecture", "variant", "exact_bpm", "tempo_family",
+                     "ambiguous_allowed_family", "no_tempo_false_accepts", "beat_f1_mean",
+                     "beat_measurement_coverage", "piecewise_segment_metrics", "resources_median")})
+    by_ref = validate_references(refs, validate_inputs(manifest))
+    cases = []
+    for arch, pairs in report["paired_same_pcm"].items():
+        cases.append({"architecture": arch, "cases": [
+            {"case_id": row["case_id"], "class": by_ref[row["case_id"]]["class"],
+             "legacy_bpm": row["legacy_bpm"], "v3_bpm": row["v3_bpm"],
+             "legacy_held": row["legacy_held"], "v3_held": row["v3_held"]}
+            for row in pairs]})
+    return {"schema": "smart_tempo_v3_native_comparison_summary_v1", "qualification_sha": qualification_sha,
+            "run_id": run_id, "run_attempt": attempt, "metrics_version": report["metrics_version"],
+            "scores": axis, "cases": cases, "architecture_parity": report["architecture_parity"],
+            "paired_counts": report["paired_summary"], "actual_matrix_mutations_rejected": rejected,
+            "legacy_trace_local_source_agreement": {"jointly_selected": len(selected_pairs),
+                "same_recorded_id_index_stage": len(selected_pairs)-len(source_diff),
+                "different_recorded_id_index_stage": source_diff,
+                "interpretation": "Trace-local IDs; equality or difference is not cross-host object identity."},
+            "legacy_sampling": [{"architecture": x["architecture"],
+                "sdk_returned_frames": sum(c["sdk_returned_frames"] for c in x["cases"]),
+                "analysis_consumed_frames": sum(c["analysis_consumed_frames"] for c in x["cases"])}
+                for x in observations],
+            "performance_comparison": "NOT_MEASURED: different sampling and integrity instrumentation; raw process observations only",
+            "qualification_limit": "Synthetic comparison only; independent musical acceptance, full safety and superiority NOT_ATTESTED."}
+
+def checked_json(path, expected):
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise ReceiptError("frozen manifest hash mismatch")
+    return json.loads(data)
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    for name in ("manifest", "references", "v3-win32", "v3-x64", "legacy-win32", "legacy-x64", "projection", "output"):
+        p.add_argument("--"+name, type=Path, required=True)
+    for name in ("manifest-sha256", "references-sha256", "ci-run-id", "ci-run-attempt", "qualification-sha"):
+        p.add_argument("--"+name, required=True)
+    a = p.parse_args()
+    manifest = checked_json(a.manifest, a.manifest_sha256)
+    raw = [json.loads(path.read_text(encoding="utf-8")) for path in
+           (a.v3_win32, a.v3_x64, a.legacy_win32, a.legacy_x64, a.projection)]
+    kwargs = dict(run_id=a.ci_run_id, attempt=a.ci_run_attempt, qualification_sha=a.qualification_sha)
+    matrix, ledger, observations = assemble(manifest, *raw, **kwargs)
+    rejected = reject_mutations(manifest, *raw, kwargs)
+    # First reference read is strictly after both engines and admission.
+    refs = checked_json(a.references, a.references_sha256)
+    if refs["seed"] != manifest["seed"]:
+        raise ReceiptError("reference/input seed mismatch")
+    report = score(manifest, refs, matrix, audited_legacy_frames=ledger)
+    summary = summarize(report, observations, refs, manifest, rejected=rejected, **kwargs)
+    with a.output.open("x", encoding="utf-8") as out:
+        json.dump({"summary": summary, "scorecard": report}, out, sort_keys=True, indent=2, allow_nan=False)
+        out.write("\n")
+    print(json.dumps(summary, sort_keys=True, separators=(",", ":"), allow_nan=False))
+    print("SMART_TEMPO_V3_LEGACY_PAIRED_SCORECARD=SYNTHETIC_48_CASES_AUDITED")
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, TypeError, KeyError) as exc:
+        raise SystemExit("Native comparison rejected: " + str(exc)) from exc

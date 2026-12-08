@@ -59,7 +59,7 @@ class V3NativeWorkflowContract(unittest.TestCase):
         pos = WORKFLOW.index("Audit paired Win32 x64 terminal source and observed-frame parity")
         self.assertLess(WORKFLOW.index("Audit exact x64 native receipts without reference labels"), pos)
         self.assertLess(pos, WORKFLOW.index("Assert source-only and no uploaded-artifact boundary"))
-        step = WORKFLOW[pos:WORKFLOW.index("Assert source-only and no uploaded-artifact boundary")]
+        step = WORKFLOW[pos:WORKFLOW.index("Build isolated immutable Legacy comparator DLLs")]
         for token in ("--paired-x64", "smart-tempo-v3-Win32.json", "smart-tempo-v3-x64.json",
                       "--ci-run-id $env:GITHUB_RUN_ID", "--ci-run-attempt $env:GITHUB_RUN_ATTEMPT",
                       "--qualification-sha $env:GITHUB_SHA", "--scorecard-projection-output",
@@ -68,7 +68,29 @@ class V3NativeWorkflowContract(unittest.TestCase):
             self.assertIn(token, step)
         self.assertNotIn("references.json", step)
         self.assertNotIn("continue-on-error", step)
-        self.assertIn("SMART_TEMPO_V3_LEGACY_PAIRED_SCORECARD=NOT_RUN", WORKFLOW)
+        self.assertIn("SMART_TEMPO_V3_LEGACY_PAIRED_SCORECARD=SYNTHETIC_48_CASES_AUDITED", WORKFLOW)
+
+    def test_complete_native_matrix_scoring_is_after_all_host_audits(self):
+        pos = WORKFLOW.index("Score complete current-run native Legacy and v3 matrix after all hosts")
+        self.assertLess(WORKFLOW.index("Legacy x64 actual observation audit failed"), pos)
+        self.assertLess(pos, WORKFLOW.index("Assert source-only and no uploaded-artifact boundary"))
+        step = WORKFLOW[pos:WORKFLOW.index("Assert source-only and no uploaded-artifact boundary")]
+        for token in ("--manifest-sha256 $env:V3_MANIFEST_SHA256",
+                      "--references-sha256 $env:V3_REFERENCES_SHA256",
+                      "--v3-win32", "--v3-x64", "--legacy-win32", "--legacy-x64",
+                      "--projection", "--ci-run-id $env:GITHUB_RUN_ID",
+                      "--ci-run-attempt $env:GITHUB_RUN_ATTEMPT", "--qualification-sha $env:GITHUB_SHA",
+                      "if ($LASTEXITCODE -ne 0)"):
+            self.assertIn(token, step)
+        assembler = (ROOT / "tools/score_smart_tempo_v3_native_matrix.py").read_text(encoding="utf-8")
+        self.assertIn("project_scorecard_pair(manifest, v3_win32, v3_x64", assembler)
+        self.assertIn("proof = audit_legacy(manifest, raw, run_id, attempt, arch)", assembler)
+        self.assertLess(assembler.index("matrix, ledger, observations = assemble"),
+                        assembler.index("refs = checked_json(a.references"))
+        self.assertIn("audited_legacy_frames=ledger", assembler)
+        self.assertIn("reject_mutations(manifest, *raw, kwargs)", assembler)
+        self.assertIn("performance_comparison", assembler)
+        self.assertIn("NOT_ATTESTED", assembler)
 
     def test_legacy_comparator_is_separate_reversible_and_never_uses_metadata_hints(self):
         import importlib.util
@@ -114,7 +136,7 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertIn("-Variant legacy", WORKFLOW)
         self.assertIn("Legacy Win32 actual observation audit failed", WORKFLOW)
         self.assertIn("Legacy x64 actual observation audit failed", WORKFLOW)
-        self.assertIn("SMART_TEMPO_V3_LEGACY_PAIRED_SCORECARD=NOT_RUN", WORKFLOW)
+        self.assertIn("SMART_TEMPO_V3_LEGACY_PAIRED_SCORECARD=SYNTHETIC_48_CASES_AUDITED", WORKFLOW)
         self.assertLess(WORKFLOW.index("Audit paired Win32 x64 terminal source and observed-frame parity"),
                         WORKFLOW.index("Build isolated immutable Legacy comparator DLLs"))
 
