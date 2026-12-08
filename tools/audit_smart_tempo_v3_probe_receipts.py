@@ -28,6 +28,16 @@ def _number(value, label, *, integer=False):
     return value
 
 
+def validate_runtime(runtime, label):
+    if not isinstance(runtime, dict) or set(runtime) != {"cpu_ms", "wall_ms", "rss_bytes", "decode_frames"}:
+        raise ReceiptError(f"{label}: complete runtime record required")
+    for key in ("cpu_ms", "wall_ms", "rss_bytes", "decode_frames"):
+        _number(runtime[key], f"{label}.{key}", integer=key in {"rss_bytes", "decode_frames"})
+    if runtime["rss_bytes"] <= 0 or runtime["wall_ms"] <= 0:
+        raise ReceiptError(f"{label}: positive live-host RSS and wall time required")
+    return runtime
+
+
 def _identity(value, label):
     if (not isinstance(value, list) or len(value) != 2 or
             any(isinstance(v, bool) or not isinstance(v, int) or v <= 0 for v in value)):
@@ -90,11 +100,7 @@ def validate_case(case, input_row, manifest, label):
     if (case["index"], case["case_id"], case["wav_sha256"], case["pcm_sha256"]) != (
             input_row["index"], input_row["case_id"], input_row["wav_sha256"], input_row["pcm_sha256"]):
         raise ReceiptError(f"{label}: fixture identity or hash mismatch")
-    runtime = case["runtime"]
-    if not isinstance(runtime, dict) or set(runtime) != {"cpu_ms", "wall_ms", "rss_bytes", "decode_frames"}:
-        raise ReceiptError(f"{label}: complete runtime record required")
-    for key in ("cpu_ms", "wall_ms", "rss_bytes", "decode_frames"):
-        _number(runtime[key], f"{label}.runtime.{key}", integer=key in {"rss_bytes", "decode_frames"})
+    runtime = validate_runtime(case["runtime"], f"{label}.runtime")
     if runtime["decode_frames"] != manifest["frames"]:
         raise ReceiptError(f"{label}: runtime decoded frame count differs from frozen input")
 
@@ -437,7 +443,7 @@ def project_scorecard_pair(manifest, win32, x64, *, run_id, run_attempt, qualifi
     return {"schema": "smart_tempo_v3_scorecard_projection_v1", "qualification_sha": qualification_sha,
             "architecture_audit": pair, "runs": runs, "legacy_comparison": "NOT_RUN",
             "unavailable_measurements": ["segment_intervals_and_tempos", "tsi"],
-            "resource_scope": "isolated_original_host_process"}
+            "resource_scope": "isolated_original_host_start_through_receipt_observation_before_shutdown"}
 
 
 def main():

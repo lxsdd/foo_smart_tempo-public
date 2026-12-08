@@ -92,6 +92,26 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertIn("performance_comparison", assembler)
         self.assertIn("NOT_ATTESTED", assembler)
 
+    def test_native_resource_measurement_is_live_and_development_projection_is_cohort_scoped(self):
+        self.assertIn('EntryPoint="K32GetProcessMemoryInfo"', PROBE_RUNNER)
+        self.assertIn("peak < current", PROBE_RUNNER)
+        self.assertIn("$rss=[V3HostUi]::PeakRss($process.Handle)", PROBE_RUNNER)
+        self.assertIn("Cannot measure an exited native host", PROBE_RUNNER)
+        self.assertNotIn("$proc.PeakWorkingSet64", PROBE_RUNNER)
+        self.assertLess(PROBE_RUNNER.index("$resource=Read-LiveHostResource $proc $timer"),
+                        PROBE_RUNNER.index("  } finally {"))
+        self.assertIn("runtime=$resource", PROBE_RUNNER)
+        self.assertIn("NATIVE_LIVE_RESOURCE_", PROBE_RUNNER)
+        assembler = (ROOT / "tools/score_smart_tempo_v3_native_matrix.py").read_text(encoding="utf-8")
+        self.assertIn('row["cohort"] == "development"', assembler)
+        self.assertIn('case["case_id"] not in ids', assembler)
+        self.assertIn('result["decision_evidence"]["views"]', assembler)
+        self.assertLess(assembler.index("development = development_diagnostics(manifest, raw[0], raw[1])"),
+                        assembler.index("refs = checked_json(a.references"))
+        self.assertIn("zero_v3_live_rss", assembler)
+        self.assertIn("zero_legacy_live_rss", assembler)
+        self.assertIn("SMART_TEMPO_V3_DEVELOPMENT_DIAGNOSTIC=", assembler)
+
     def test_legacy_comparator_is_separate_reversible_and_never_uses_metadata_hints(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location("legacy_prepare", ROOT / "tools/prepare_smart_tempo_v3_legacy_comparator.py")
@@ -371,7 +391,7 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertIn("$failureCode -cnotin", PROBE_RUNNER)
         self.assertIn("Get-ChildItem -LiteralPath $fixtureRoot -Force", PROBE_RUNNER)
         self.assertNotIn("Remove-Item -LiteralPath $failed -Force", PROBE_RUNNER)
-        self.assertIn("decode_frames=[long]$result['decoded']", PROBE_RUNNER)
+        self.assertIn("$resource.decode_frames=[long]$result['decoded']", PROBE_RUNNER)
         self.assertIn("Native v3 host probe failed at fixture index $index, sanitized stage: $failureCode", PROBE_RUNNER)
         self.assertIn("'analysis_budget_exhausted','fixture_capture_failed','receipt_publication_failed'", PROBE_RUNNER)
         self.assertNotIn("Get-Content -LiteralPath $failed -Raw | ConvertFrom-Json", PROBE_RUNNER)

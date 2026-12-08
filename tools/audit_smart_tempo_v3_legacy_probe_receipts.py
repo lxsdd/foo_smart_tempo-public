@@ -14,7 +14,7 @@ from pathlib import Path
 import re
 from audit_smart_tempo_ci_pipeline_trace import TraceError, validate
 from audit_smart_tempo_v3_scorecard import FROZEN_LEGACY_SHA, validate_inputs, ScorecardError
-from audit_smart_tempo_v3_probe_receipts import ReceiptError, _number
+from audit_smart_tempo_v3_probe_receipts import ReceiptError, _number, validate_runtime
 
 def single(rows, stage):
     found = [row for row in rows if row["stage"] == stage]
@@ -41,11 +41,7 @@ def audit_case(case, inp, frames, rate):
     seeks = _number(result["seek_count"], "actual SDK seek count", integer=True)
     if not 0 < decoded <= 128*frames or seeks > 128:
         raise ReceiptError("Legacy SDK frame/seek bound")
-    runtime = case["runtime"]
-    if set(runtime) != {"cpu_ms", "wall_ms", "rss_bytes", "decode_frames"}:
-        raise ReceiptError("Legacy resource schema")
-    for key, value in runtime.items():
-        _number(value, key, integer=key in {"rss_bytes", "decode_frames"})
+    runtime = validate_runtime(case["runtime"], "Legacy runtime")
     if runtime["decode_frames"] != decoded:
         raise ReceiptError("Legacy runner/SDK decoded frame count mismatch")
     confidence = _number(result["confidence"], "Legacy measured confidence")
@@ -119,7 +115,7 @@ def audit_case(case, inp, frames, rate):
             "unique_covered_seconds": proof["unique_covered_seconds"],
             "confidence": confidence, "beat_times": None, "segments": None, "tsi": None,
             "resources": runtime,
-            "resource_scope": "isolated_original_host_process_with_comparator_integrity_checks"}
+            "resource_scope": "isolated_original_host_start_through_receipt_observation_with_comparator_integrity_checks_before_shutdown"}
 
 def audit(manifest, run, run_id, attempt, architecture):
     inputs=validate_inputs(manifest)
@@ -162,6 +158,8 @@ def reject_actual_mutations(manifest, run, report):
             raise ReceiptError("actual Legacy receipt mutation accepted: " + name)
     reject("foreign_pcm", first, lambda x: x["result"].update(carrier_pcm_sha256="0"*64))
     reject("runner_count_drift", first, lambda x: x["runtime"].update(decode_frames=x["runtime"]["decode_frames"]+1))
+    reject("invalid_zero_live_rss", first, lambda x: x["runtime"].update(rss_bytes=0))
+    reject("invalid_zero_live_wall", first, lambda x: x["runtime"].update(wall_ms=0))
     reject("sdk_window_missing", first, lambda x: x["result"]["sdk_windows"].pop())
     reject("sdk_block_count_zero", first, lambda x: x["result"]["sdk_windows"][0].update(blocks=0))
     def forged_total(x):

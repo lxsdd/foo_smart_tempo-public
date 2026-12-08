@@ -228,6 +228,8 @@ def _validate_receipt_case(row, cid, input_row, *, expected_decode_frames=384000
         if key in ("rss_bytes", "decode_frames") and not value.is_integer():
             raise ScorecardError(f"{cid}: {key} must be an integer measurement")
         numeric_resources[key] = value
+    if numeric_resources["rss_bytes"] <= 0 or numeric_resources["wall_ms"] <= 0:
+        raise ScorecardError(f"{cid}: positive live-host RSS and wall time required")
     if numeric_resources["decode_frames"] != expected_decode_frames:
         raise ScorecardError(f"{cid}: decoded frame count differs from frozen input")
     return bpm, held, beats, decoded, resources

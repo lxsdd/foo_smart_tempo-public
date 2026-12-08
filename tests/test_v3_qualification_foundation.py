@@ -258,6 +258,15 @@ class QualificationFoundationTests(unittest.TestCase):
         with self.assertRaisesRegex(score.ScorecardError, "decoded frame count"):
             score.audit(self.inputs, self.refs, matrix, audited_legacy_frames=ledger)
 
+    def test_scorecard_rejects_zero_unmeasured_live_host_resources(self):
+        matrix = complete_matrix(self.inputs, self.refs)
+        for i in range(4):
+            for key in ("rss_bytes", "wall_ms"):
+                bad = copy.deepcopy(matrix)
+                bad["runs"][i]["cases"][0]["resources"][key] = 0
+                with self.assertRaisesRegex(score.ScorecardError, "positive live-host RSS and wall"):
+                    score.audit(self.inputs, self.refs, bad)
+
     def test_receipt_rejects_oracle_fields_invalid_frames_and_unordered_beats(self):
         matrix = complete_matrix(self.inputs, self.refs)
         matrix["runs"][0]["cases"][0]["reference_bpm"] = 72.0

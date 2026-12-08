@@ -75,8 +75,64 @@ def reject_mutations(manifest, v3w, v3x, lw, lx, projection, kwargs):
     bad = copy.deepcopy(projection)
     bad["runs"][0]["cases"][0]["resources"]["decode_frames"] += 1
     reject("forged_v3_projection", (v3w, v3x, lw, lx, bad))
+    bad = copy.deepcopy(v3w)
+    bad["fixtures"][0]["runtime"]["rss_bytes"] = 0
+    reject("zero_v3_live_rss", (bad, v3x, lw, lx, projection))
+    bad = copy.deepcopy(lw)
+    bad["fixtures"][0]["runtime"]["rss_bytes"] = 0
+    reject("zero_legacy_live_rss", (v3w, v3x, bad, lx, projection))
     reject("swapped_legacy_architecture", (v3w, v3x, lx, lw, projection))
     return rejected
+
+def development_diagnostics(manifest, win32, x64):
+    """Bounded decision evidence for development fixtures only; no reference input.
+
+    Caller has admitted the complete raw pair. Diagnostic previews are not a
+    replacement for the full native provenance audit and must not select BPM.
+    """
+    ids = {row["case_id"] for row in manifest["fixtures"] if row["cohort"] == "development"}
+    statuses = {"stable_research", "variable_research", "ambiguous", "partial", "insufficient"}
+    reasons = {"base_unchanged", "coexisting_noninteger_pulses", "unresolved_metric_hierarchy",
+               "recovery_conflict", "phase_corroborated_view"}
+    def brief(candidate):
+        return {"index": candidate["index"], "id": candidate["id"], "bpm": candidate["bpm"],
+                "matched_count": len(candidate["matched"])}
+    def selected(board, index):
+        if index is None:
+            return None
+        if type(index) is not int or not 0 <= index < len(board):
+            raise ReceiptError("development diagnostic selected index outside actual board")
+        return brief(board[index])
+    rows = []
+    for run in (win32, x64):
+        for case in sorted(run["fixtures"], key=lambda item: item["index"]):
+            if case["case_id"] not in ids:
+                continue
+            result = case["result"]
+            receipt = result["receipt"]
+            if result["reason"] not in reasons or result["status"] not in statuses:
+                raise ReceiptError("unknown development terminal diagnostic reason/status")
+            views = []
+            for view, evidence in zip(receipt["views"], result["decision_evidence"]["views"]):
+                if evidence["status"] not in statuses:
+                    raise ReceiptError("unknown development view status")
+                board = view["board"]
+                windows = evidence["windows"]
+                local = [selected(w["board"], w["selected_index"]) for w in windows]
+                views.append({"view": view["view"], "status": evidence["status"],
+                              "selected": selected(board, view["selected_index"]),
+                              "candidate_count": len(board), "board_preview": [brief(p) for p in board[:8]],
+                              "window_count": len(windows), "selected_windows": sum(p is not None for p in local),
+                              "local_selected_preview": local[:8]})
+            rows.append({"case_id": case["case_id"], "architecture": run["architecture"],
+                         "terminal_status": result["status"], "reason": result["reason"],
+                         "terminal_source": result["source"], "terminal_bpm": result["bpm"],
+                         "terminal_view": receipt["terminal_view"],
+                         "beat_count": sum(map(len, receipt["segments"])), "views": views})
+    if len(rows) != 2 * len(ids) or len(ids) != 6:
+        raise ReceiptError("development diagnostic cohort incomplete")
+    return rows
+
 
 def summarize(report, observations, refs, manifest, *, run_id, attempt, qualification_sha, rejected):
     a, b = [{row["case_id"]: row for row in item["cases"]} for item in observations]
@@ -107,6 +163,7 @@ def summarize(report, observations, refs, manifest, *, run_id, attempt, qualific
                 "sdk_returned_frames": sum(c["sdk_returned_frames"] for c in x["cases"]),
                 "analysis_consumed_frames": sum(c["analysis_consumed_frames"] for c in x["cases"])}
                 for x in observations],
+            "resource_scope": "live isolated host startup through receipt observation before shutdown; peak working set via Windows API",
             "performance_comparison": "NOT_MEASURED: different sampling and integrity instrumentation; raw process observations only",
             "qualification_limit": "Synthetic comparison only; independent musical acceptance, full safety and superiority NOT_ATTESTED."}
 
@@ -129,6 +186,7 @@ def main():
     kwargs = dict(run_id=a.ci_run_id, attempt=a.ci_run_attempt, qualification_sha=a.qualification_sha)
     matrix, ledger, observations = assemble(manifest, *raw, **kwargs)
     rejected = reject_mutations(manifest, *raw, kwargs)
+    development = development_diagnostics(manifest, raw[0], raw[1])
     # First reference read is strictly after both engines and admission.
     refs = checked_json(a.references, a.references_sha256)
     if refs["seed"] != manifest["seed"]:
@@ -136,9 +194,11 @@ def main():
     report = score(manifest, refs, matrix, audited_legacy_frames=ledger)
     summary = summarize(report, observations, refs, manifest, rejected=rejected, **kwargs)
     with a.output.open("x", encoding="utf-8") as out:
-        json.dump({"summary": summary, "scorecard": report}, out, sort_keys=True, indent=2, allow_nan=False)
+        json.dump({"summary": summary, "scorecard": report, "development_diagnostics": development}, out, sort_keys=True, indent=2, allow_nan=False)
         out.write("\n")
     print(json.dumps(summary, sort_keys=True, separators=(",", ":"), allow_nan=False))
+    for row in development:
+        print("SMART_TEMPO_V3_DEVELOPMENT_DIAGNOSTIC="+json.dumps(row, sort_keys=True, separators=(",", ":"), allow_nan=False))
     print("SMART_TEMPO_V3_LEGACY_PAIRED_SCORECARD=SYNTHETIC_48_CASES_AUDITED")
 
 if __name__ == "__main__":

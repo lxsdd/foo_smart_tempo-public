@@ -169,6 +169,16 @@ class ProbeReceiptAuditTests(unittest.TestCase):
             audit_module.project_scorecard_pair(manifest, win32, x64, run_id="42",
                                                 run_attempt="1", qualification_sha="not-a-sha")
 
+    def test_runtime_requires_positive_live_host_rss_and_wall(self):
+        manifest, run = manifest_and_run()
+        self.assertEqual(len(audit_module.audit(manifest, run)["cases"]), 12)
+        for key, value in (("rss_bytes", 0), ("wall_ms", 0), ("rss_bytes", True),
+                           ("rss_bytes", 1.5), ("cpu_ms", -1), ("wall_ms", float("inf"))):
+            bad = copy.deepcopy(run)
+            bad["fixtures"][0]["runtime"][key] = value
+            with self.assertRaises(audit_module.ReceiptError):
+                audit_module.audit(manifest, bad)
+
     def test_complete_native_receipt_with_object_provenance_passes(self):
         manifest, run = manifest_and_run()
         report = audit_module.audit(manifest, run)

@@ -34,6 +34,22 @@ public static class V3HostUi {
   [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
   [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
   [DllImport("user32.dll", EntryPoint="IsWindow")] public static extern bool IsWindow(IntPtr h);
+  [StructLayout(LayoutKind.Sequential)] private struct MemoryCounters {
+    public uint cb, faults;
+    public UIntPtr peakWorkingSet, workingSet, peakPagedPool, pagedPool, peakNonpagedPool, nonpagedPool, pagefile, peakPagefile;
+  }
+  [DllImport("kernel32.dll", EntryPoint="K32GetProcessMemoryInfo", SetLastError=true)]
+  [return: MarshalAs(UnmanagedType.Bool)]
+  private static extern bool MemoryInfo(IntPtr process, ref MemoryCounters counters, uint size);
+  public static long PeakRss(IntPtr process) {
+    var m = new MemoryCounters();
+    m.cb = (uint)Marshal.SizeOf<MemoryCounters>();
+    if (!MemoryInfo(process, ref m, m.cb)) throw new InvalidOperationException("Live host memory query failed");
+    ulong peak = m.peakWorkingSet.ToUInt64(), current = m.workingSet.ToUInt64();
+    if (current == 0 || peak < current || peak > long.MaxValue)
+      throw new InvalidOperationException("Invalid live host working-set counters");
+    return (long)peak;
+  }
   public static IntPtr Find(int expected,string text) {
     IntPtr result=IntPtr.Zero;
     EnumWindows((h,p)=>{ uint pid; GetWindowThreadProcessId(h,out pid); if(pid!=(uint)expected)return true; var s=new StringBuilder(512); GetWindowText(h,s,s.Capacity); if(s.ToString().Contains(text)){result=h;return false;} return true; },IntPtr.Zero);
@@ -41,6 +57,18 @@ public static class V3HostUi {
   }
 }
 '@
+# Measure while the exact launched process is still alive. Windows may
+# discard working-set counters on exit; zero is not a measured peak.
+function Read-LiveHostResource([Diagnostics.Process]$process,[Diagnostics.Stopwatch]$clock) {
+  $process.Refresh()
+  if ($process.HasExited) { throw 'Cannot measure an exited native host' }
+  $rss=[V3HostUi]::PeakRss($process.Handle)
+  $cpu=[double]$process.TotalProcessorTime.TotalMilliseconds
+  $wall=[double]$clock.Elapsed.TotalMilliseconds
+  $process.Refresh()
+  if ($process.HasExited -or $rss -le 0 -or $cpu -lt 0 -or $wall -le 0) { throw 'Invalid live native host resource observation' }
+  return @{ cpu_ms=$cpu; wall_ms=$wall; rss_bytes=[long]$rss }
+}
 function Stamp([string]$path) {
   $f=Get-Item -LiteralPath $path
   return [pscustomobject]@{ hash=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant(); length=$f.Length; write_ticks=$f.LastWriteTimeUtc.Ticks }
@@ -90,6 +118,7 @@ foreach ($row in $manifest.fixtures) {
   $hadLegacy=Test-Path Env:SMART_TEMPO_CI_FIXTURE
   $oldLegacy=$env:SMART_TEMPO_CI_FIXTURE
   $proc=$null
+  $resource=$null
   $timer=[Diagnostics.Stopwatch]::StartNew()
   try {
     $env:SMART_TEMPO_V3_PROBE='1'
@@ -137,6 +166,8 @@ foreach ($row in $manifest.fixtures) {
       Start-Sleep -Milliseconds 250
     }
     if (-not (Test-Path -LiteralPath $receipt -PathType Leaf)) { throw 'Timed out waiting for actual v3 host decode receipt' }
+    $resource=Read-LiveHostResource $proc $timer
+    Write-Host ("NATIVE_LIVE_RESOURCE_{0}_{1}_{2}=PASS" -f $Variant,$Architecture,$index)
   } finally {
     if ($proc -and -not $proc.HasExited) {
       [void]$proc.CloseMainWindow()
@@ -160,10 +191,12 @@ foreach ($row in $manifest.fixtures) {
   $expectedNames=@($name,('receipt-{0:D3}.json' -f $index)) | Sort-Object
   if (Compare-Object $names $expectedNames) { throw "Unexpected file/metadata/CUE output in isolated fixture directory at index $index" }
   $result=Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json -AsHashtable
+  if ($null -eq $resource) { throw 'Missing live native host resource observation' }
+  $resource.decode_frames=[long]$result['decoded']
   $fixtures.Add(@{
     index=$index; case_id=[string]$row.case_id; source_path=$name
     wav_sha256=[string]$row.wav_sha256; pcm_sha256=[string]$row.pcm_sha256
-    runtime=@{ cpu_ms=[double]$proc.TotalProcessorTime.TotalMilliseconds; wall_ms=[double]$timer.Elapsed.TotalMilliseconds; rss_bytes=[long]$proc.PeakWorkingSet64; decode_frames=[long]$result['decoded'] }
+    runtime=$resource
     result=$result
   })
   if ($Variant -ceq 'legacy') { Write-Host ("LEGACY_NATIVE_CASE_{0}_{1}=RECEIPT" -f $Architecture,$index) }
