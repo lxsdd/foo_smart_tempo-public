@@ -676,3 +676,30 @@ Report aggregate profile inventory only, no accuracy claims: frozen corpus
 has no separate subdivision annotations. New receiver regression and native
 execution PENDING; independent second context review OPEN. No Legacy source
 change, production writer, new runner or artifact upload.
+
+
+### Native subdivision PASS; observed region edge transfer
+
+Receiver e268d0ca3f8a38e92f2516fa5ee280db23b8d583, native run 48118507117, job 147662369337:
+all mandatory steps success, 27 actual mutations rejected, zero artifacts.
+Each architecture: 93 raw-view candidate profiles, straight 6, early 1,
+late 0, unresolved 86. Descriptive inventory, not accuracy; no swing
+classification benefit demonstrated. Scalar score and region coverage
+unchanged (21.066/24 seconds, 0 joint boundary/BPM matches, scalar Hold).
+Inherited Legacy gate separate, comparator immutable.
+
+Engine cff412c7f04a9c880f4c011039f123b90941825b: portable run 48119749444, GCC 147666791849 and Clang
+147666791854 both 45/45, 9907 assertions, ASan/UBSan, exact SHA, zero
+artifacts. Transfer five non-documentation blobs only; receiver subtree
+d819ada1644e97790506c66b420730b72f0b6115. Independently reconstruct v3 region edge support from admitted
+raw global events and original tempo regions, including exact anchor,
+adjacency, two-interval limit, measured period, neighbor relation,
+conflict clearing, index and architecture parity. Reject wrong index,
+unobserved frame and missing row mutations on actual development
+receipts. Keep original region score intact; report edge-expanded
+observed support separately with the same frozen reference/tolerances
+after admission. No extrapolation or new scalar output; no assumption
+that additional observed coverage yields exact musical boundaries.
+Receiver tests/native execution pending, independent second context
+review OPEN, real-music accuracy NOT_MEASURED. No change to frozen
+corpus, scalar selection, Legacy, production writer or safety gates.

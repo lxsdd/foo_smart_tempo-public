@@ -325,10 +325,22 @@ def reject_mutations(manifest, v3w, v3x, lw, lx, projection, kwargs):
     bad=copy.deepcopy(v3w)
     bad["fixtures"][witness]["result"]["subdivision_evidence"]["profiles"][0]["halves"][0]["eligible"]+=1
     reject_raw("forged_subdivision_cell_count",bad,"subdivision cell count mismatch")
+    witness = next((ci for ci,case in enumerate(v3w["fixtures"])
+                    if case["case_id"] in dev and case["result"]["section_context_evidence"]["region_edge_support"]),None)
+    if witness is None:
+        raise ReceiptError("missing actual development region edge witness")
+    for name,key,value in (("wrong_region_edge_index","region_index",4294967295),
+                           ("unobserved_region_edge_frame","right_frames",[manifest["frames"]])):
+        bad=copy.deepcopy(v3w)
+        bad["fixtures"][witness]["result"]["section_context_evidence"]["region_edge_support"][0][key]=value
+        reject_raw(name,bad,"region edge observed support mismatch")
+    bad=copy.deepcopy(v3w)
+    bad["fixtures"][witness]["result"]["section_context_evidence"]["region_edge_support"].pop()
+    reject_raw("omitted_region_edge_row",bad,"region edge count mismatch")
     return rejected
 
 
-def score_observed_regions(manifest, refs, win32, x64):
+def score_observed_regions(manifest, refs, win32, x64, *, include_edges=False):
     # This additional metric deliberately does not alter the frozen scalar
     # scorecard. A Hold can have observed local tempo regions. Match using
     # the existing frozen tolerances, no extrapolated song boundaries.
@@ -342,7 +354,18 @@ def score_observed_regions(manifest, refs, win32, x64):
                 continue
             result = case["result"]
             rate = result["rate"]
-            regions = result["section_context_evidence"]["tempo_regions"]
+            section=result["section_context_evidence"]
+            regions = section["tempo_regions"]
+            if include_edges:
+                # The mandatory original-host audit has reconciled every edge
+                # with the original raw events; no label influences extension.
+                expanded=[]
+                for region,edge in zip(regions,section["region_edge_support"],strict=True):
+                    a,b=region["observed_span"]
+                    expanded.append({**region,"observed_span":[
+                        edge["left_frames"][0] if edge["left_frames"] else a,
+                        edge["right_frames"][-1] if edge["right_frames"] else b]})
+                regions=expanded
             # Disjoint observed spans: count overlap time at the correct
             # measured BPM, including uncovered intervals as zero.
             durations = []
@@ -363,7 +386,7 @@ def score_observed_regions(manifest, refs, win32, x64):
                            "joint_boundary_bpm_matches": joint,
                            "correct_observed_seconds": sum(x["correct_observed_seconds"] for x in durations),
                            "expected_seconds": sum(x["expected_seconds"] for x in durations)})
-    return {"schema": "v3_observed_region_score_v1", "cases": report,
+    return {"schema": "v3_observed_region_edge_score_v1" if include_edges else "v3_observed_region_score_v1", "cases": report,
             "legacy_region_measurement": "UNAVAILABLE", "product_acceptance": "NOT_ATTESTED"}
 
 
@@ -480,6 +503,7 @@ def main():
     summary = summarize(report, observations, refs, manifest, rejected=rejected, **kwargs)
     summary["v3_tracking_parity"] = raw[4]["architecture_audit"]["tracking_parity"]
     summary["v3_observed_region_score"] = score_observed_regions(manifest, refs, raw[0], raw[1])
+    summary["v3_observed_region_edge_score"] = score_observed_regions(manifest, refs, raw[0], raw[1], include_edges=True)
     # Descriptive profile inventory only; no frozen swing annotations exist.
     summary["v3_subdivision_observations"] = [
         {"architecture":run["architecture"],

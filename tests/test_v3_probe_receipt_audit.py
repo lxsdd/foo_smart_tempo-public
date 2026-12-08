@@ -79,12 +79,13 @@ def make_fixture(index=0):
                   "first_candidate_bpm": 120., "last_candidate_bpm": 120., "frames": [a,b]}
                  for a,b in zip(global_matches, global_matches[1:])]
     result["section_context_evidence"] = {
-        "schema": "rhythm-section-context-v2", "view": 4, "track_status": "stable_research",
+        "schema": "rhythm-section-context-v3", "view": 4, "track_status": "stable_research",
         "intervals": intervals, "sections": [],
         "tempo_regions": [{"observed_span": [0,376000], "interval_range": [0,47],
                            "source_interval": 0, "source_endpoint": "first",
                            "source": owners[0], "candidate_bpm": 120.,
-                           "observed_rate_bpm": 120., "candidate_range": [120.,120.]}]}
+                           "observed_rate_bpm": 120., "candidate_range": [120.,120.]}],
+        "region_edge_support": [{"region_index":0,"left_frames":[],"right_frames":[]}]}
     result["subdivision_evidence"] = {"schema": "rhythm-subdivision-evidence-v1", "view": 4,
         "profiles": [{"index": 0, "source": boards[4][0]["id"], "candidate_bpm": 120.,
                       "shape": "unresolved",
@@ -291,6 +292,31 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         self.assertEqual([x["observed_span"] for x in regions], [[0,1000],[2000,2666]])
         self.assertEqual([x["source_interval"] for x in regions], [0,2])
         self.assertEqual([x["candidate_bpm"] for x in regions], [120.,180.])
+
+    def test_region_edge_replay_and_original_receipt_mutations(self):
+        regions = [{"observed_span":[1200,2400],"candidate_bpm":100.},
+                   {"observed_span":[3800,4600],"candidate_bpm":150.}]
+        events = [[x,1.] for x in (0,600,1200,1800,2400,3000,3400,3800,4200,4600,5000,5400,5800)]
+        self.assertEqual(audit_module._replay_region_edges(regions,events,1000),[
+            {"region_index":0,"left_frames":[0,600],"right_frames":[3000]},
+            {"region_index":1,"left_frames":[3000,3400],"right_frames":[5000,5400]}])
+        missing = [e for e in events if e[0]!=3000]
+        self.assertEqual(audit_module._replay_region_edges(regions,missing,1000)[0]["right_frames"],[])
+        related = copy.deepcopy(regions)
+        related[1]["candidate_bpm"]=200.
+        self.assertEqual(audit_module._replay_region_edges(related,events,1000)[0]["right_frames"],[])
+        self.assertEqual(audit_module._replay_region_edges(related,events,1000)[1]["left_frames"],[])
+        manifest,run=manifest_and_run()
+        audit_module.audit(manifest,run)
+        for key,value in (("region_index",1),("left_frames",[0]),("right_frames",[384000]),("right_frames",[True])):
+            bad=copy.deepcopy(run)
+            bad["fixtures"][0]["result"]["section_context_evidence"]["region_edge_support"][0][key]=value
+            with self.assertRaisesRegex(audit_module.ReceiptError,"region edge"):
+                audit_module.audit(manifest,bad)
+        bad=copy.deepcopy(run)
+        bad["fixtures"][0]["result"]["section_context_evidence"]["region_edge_support"].clear()
+        with self.assertRaisesRegex(audit_module.ReceiptError,"region edge count"):
+            audit_module.audit(manifest,bad)
 
     def test_subdivision_replay_from_original_frames(self):
         beats = list(range(0, 14401, 600))

@@ -12,7 +12,7 @@ import math
 import re
 from pathlib import Path
 
-PINNED_ENGINE_SHA = "4716dd4b3a6c249ff39ba9bd574b2ac0dc23070d"
+PINNED_ENGINE_SHA = "cff412c7f04a9c880f4c011039f123b90941825b"
 ARCHITECTURES = {"x86", "x64"}
 STATUSES = {"stable_research", "variable_research", "ambiguous", "partial", "insufficient"}
 
@@ -317,15 +317,77 @@ def _replay_tempo_regions(intervals, rate):
     return out
 
 
+
+def _replay_region_edges(regions, events, rate):
+    """Recover only adjacent observed support. Never extend the region board itself."""
+    frames = [event[0] for event in events]
+    positions = {frame: i for i, frame in enumerate(frames)}
+    def distinct(a,b):
+        ratio=max(a,b)/min(a,b)
+        return math.log(ratio)>.15 and all(abs(math.log(ratio/n))>.015 for n in (2,3,4))
+    out=[]
+    for i,region in enumerate(regions):
+        start,end=region["observed_span"]
+        bpm=region["candidate_bpm"]
+        period=60.*rate/bpm
+        row={"region_index":i,"left_frames":[],"right_frames":[]}
+        for step,anchor,key in ((-1,start,"left_frames"),(1,end,"right_frames")):
+            neighbor=i+step
+            if 0<=neighbor<len(regions):
+                adjacent=regions[neighbor]
+                if not distinct(bpm,adjacent["candidate_bpm"]):
+                    continue
+                bound=adjacent["observed_span"][1 if step<0 else 0]
+            else:
+                bound=None
+            ix=positions.get(anchor)
+            if ix is None:
+                continue
+            for _ in range(2):
+                j=ix+step
+                if not 0<=j<len(frames):
+                    break
+                frame=frames[j]
+                if bound is not None and (frame-bound)*step>0:
+                    break
+                if abs(abs(frame-frames[ix])/period-1.)>.10:
+                    break
+                row[key].append(frame)
+                ix=j
+            if step<0:
+                row[key].reverse()
+        out.append(row)
+    for left,right in zip(out,out[1:]):
+        if left["right_frames"] and right["left_frames"] and left["right_frames"][-1]>right["left_frames"][0]:
+            left["right_frames"].clear()
+            right["left_frames"].clear()
+    return out
+
+
+def _validate_region_edges(section, regions, events, rate, label):
+    expected=_replay_region_edges(regions,events,rate)
+    actual=section["region_edge_support"]
+    if not isinstance(actual,list) or len(actual)!=len(expected):
+        raise ReceiptError(f"{label}: region edge count mismatch")
+    for a,b in zip(actual,expected):
+        if not isinstance(a,dict) or set(a)!=set(b) or type(a["region_index"]) is not int:
+            raise ReceiptError(f"{label}: malformed region edge support")
+        for key in ("left_frames","right_frames"):
+            if not isinstance(a[key],list) or any(type(x) is not int or x<0 for x in a[key]):
+                raise ReceiptError(f"{label}: invalid region edge frame")
+        if a!=b:
+            raise ReceiptError(f"{label}: region edge observed support mismatch")
+
+
 def _validate_tempo_regions(result, segments, rate, label):
     section = result.get("section_context_evidence")
     view = result["decision_evidence"]["views"][4]
     if not isinstance(section, dict) or set(section) != {
-            "schema", "view", "track_status", "intervals", "sections", "tempo_regions"} or (
-            section["schema"] != "rhythm-section-context-v2" or type(section["view"]) is not int or
+            "schema", "view", "track_status", "intervals", "sections", "tempo_regions", "region_edge_support"} or (
+            section["schema"] != "rhythm-section-context-v3" or type(section["view"]) is not int or
             section["view"] != 4 or section["track_status"] != view["status"] or
             not isinstance(section["sections"], list)):
-        raise ReceiptError(f"{label}: required v2 tempo region receipt")
+        raise ReceiptError(f"{label}: required v3 tempo region receipt")
     expected = _replay_region_intervals(view["windows"], segments, rate)
     actual = section["intervals"]
     if not isinstance(actual, list) or len(actual) != len(expected):
@@ -362,11 +424,14 @@ def _validate_tempo_regions(result, segments, rate, label):
         if any(a[k] != b[k] for k in b if k != "observed_rate_bpm") or not math.isclose(
                 a["observed_rate_bpm"], b["observed_rate_bpm"], rel_tol=1e-12, abs_tol=1e-12):
             raise ReceiptError(f"{label}: tempo region source, extent or measured rate mismatch")
+    _validate_region_edges(section, regions, view["events"], rate, label)
     return regions
 
 
 def _audit_region_pair(left, right, label):
     a, b = (x["section_context_evidence"] for x in (left, right))
+    if a["region_edge_support"] != b["region_edge_support"]:
+        raise ReceiptError(f"{label}: cross-architecture region edge support mismatch")
     for key, numeric in (("intervals", {"first_candidate_bpm", "last_candidate_bpm"}),
                          ("tempo_regions", {"candidate_bpm", "observed_rate_bpm", "candidate_range"})):
         if len(a[key]) != len(b[key]):

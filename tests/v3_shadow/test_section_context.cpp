@@ -73,12 +73,27 @@ int main(int argc,char** argv){try{
    previous=region.last;
   }
   check(valid,"actual PCM regions retain original measured source and nonoverlapping extents");
+  const auto edges=smart_tempo::rhythm_regions::region_edges(regions,v.global.onsets.at(0),sr);
+  bool witnessed_edges=edges.size()==regions.size();Frame edge_previous=0;
+  const auto& events=v.global.onsets.at(0);
+  auto event_at=[&](Frame f){auto it=std::lower_bound(events.begin(),events.end(),f,[](const auto& e,Frame n){return e.frame<n;});return it!=events.end()&&it->frame==f;};
+  for(std::size_t i=0;i<edges.size();++i){const auto& q=regions[i];const auto& x=edges[i];
+   witnessed_edges=witnessed_edges&&x.left.size()<=2&&x.right.size()<=2;
+   if(!x.left.empty())witnessed_edges=witnessed_edges&&event_at(q.first);
+   if(!x.right.empty())witnessed_edges=witnessed_edges&&event_at(q.last);
+   Frame lo=x.left.empty()?q.first:x.left.front(),hi=x.right.empty()?q.last:x.right.back();
+   witnessed_edges=witnessed_edges&&lo>=edge_previous&&hi<=pcm.size();edge_previous=hi;
+   auto interval_ok=[&](Frame a,Frame b){return event_at(a)&&event_at(b)&&a<b&&std::abs(double(b-a)/(60.*sr/q.candidate_bpm)-1.)<=.10;};
+   Frame endpoint=q.first;for(auto it=x.left.rbegin();it!=x.left.rend();++it){witnessed_edges=witnessed_edges&&interval_ok(*it,endpoint);endpoint=*it;}
+   endpoint=q.last;for(auto frame:x.right){witnessed_edges=witnessed_edges&&interval_ok(endpoint,frame);endpoint=frame;}
+  }
+  check(witnessed_edges,"actual PCM additional edge evidence stays on observed consecutive rate support and does not overlap");
   if(mode<3)check(std::any_of(regions.begin(),regions.end(),[&](const auto& r){return std::abs(r.candidate_bpm-120)<1&&r.last-r.first>=6*sr;}),"actual constant-rate PCM yields sustained measured region");
   if(mode>=3){const double expected=mode==3?180:60;
    const auto has=[&](double bpm,bool second){return std::any_of(regions.begin(),regions.end(),[&](const auto& r){return std::abs(r.candidate_bpm-bpm)<1&&(second?r.last>12*sr:r.first<12*sr);});};
    check(has(120,false)&&has(expected,true),"actual changing-rate PCM yields both observed tempo regions");
   }
-  std::ostringstream json;json.imbue(std::locale::classic());section_context_json(json,sections,v,sr);check(json.str().find("\"schema\":\"rhythm-section-context-v2\"")!=std::string::npos&&json.str().find("\"left_rate\":null")!=std::string::npos&&json.str().find("\"right_rate\":null")!=std::string::npos,"actual receipt explicit unavailable edge contexts");
+  std::ostringstream json;json.imbue(std::locale::classic());section_context_json(json,sections,v,sr);check(json.str().find("\"schema\":\"rhythm-section-context-v3\"")!=std::string::npos&&json.str().find("\"left_rate\":null")!=std::string::npos&&json.str().find("\"right_rate\":null")!=std::string::npos,"actual receipt explicit unavailable edge contexts");
   std::ostringstream checked;checked.imbue(std::locale::classic());unsigned checkpoints=0;section_context_json(checked,sections,v,sr,[&]{++checkpoints;});check(checkpoints>2&&checked.str()==json.str(),"checkpointed real PCM receipt byte parity");
   if(argc>1)std::cerr<<json.str()<<'\n';
   if(mode==0&&sr==8000){auto altered=v;altered.index=0;reject([&]{section_context_json(json,sections,altered,sr);},"wrong raw view rejected");altered=v;altered.track.choices[0].bpm+=1;reject([&]{section_context_json(json,sections,altered,sr);},"changed local source rate rejected");altered=v;altered.track.choices[0].source=Identity{9,9};reject([&]{section_context_json(json,sections,altered,sr);},"foreign local source rejected");auto s=sections;s[0].right.begin++;reject([&]{section_context_json(json,s,v,sr);},"nonadjacent acoustic contexts rejected");s=sections;s[0].spectral_distance=std::numeric_limits<double>::quiet_NaN();reject([&]{section_context_json(json,s,v,sr);},"nonfinite acoustic evidence rejected");s=sections;s[0].spectrum_available=false;s[0].spectral_distance=.5;reject([&]{section_context_json(json,s,v,sr);},"missing spectrum not a numeric distance");s=sections;s.insert(s.begin()+1,s.front());reject([&]{section_context_json(json,s,v,sr);},"duplicate acoustic boundary rejected");}
@@ -87,6 +102,6 @@ int main(int argc,char** argv){try{
  // segment must never turn into an inferred bridging interval.
  for(unsigned mode:{0u,1u}){constexpr unsigned sr=8000;std::vector<float> pcm(sr*24);for(unsigned n=0;n<48;++n){if(mode==1&&n>=20&&n<28)continue;const auto at=sr/5+n*sr/2+(mode==0&&n>=24?sr/10:0);for(unsigned j=0;j<100&&at+j<pcm.size();++j)pcm[at+j]=float(.5*std::exp(-double(j)/40)*std::sin(2*pi*730*j/sr));}Extractor e(sr,1);e.push(0,pcm.data(),pcm.size());auto raw=e.finish();auto v=analyze_view(raw,4);auto intervals=section_intervals(v,sr);check(v.track.segments.size()>=2,"actual phase reset or silence splits observed segments");bool bridged=false;for(std::size_t i=1;i<v.track.segments.size();++i){auto a=v.track.segments[i-1].beats.back(),b=v.track.segments[i].beats.front();for(const auto& x:intervals)if(x.first<=a&&x.last>=b)bridged=true;}check(!bridged&&!intervals.empty(),"no section interval across actual observed segment break");}
  // Check silence explicitly: no spectral distance and no selected intervals.
- constexpr unsigned sr=8000;std::vector<float> pcm(sr*12);Extractor e(sr,1);e.push(0,pcm.data(),pcm.size());auto raw=e.finish();auto v=analyze_view(raw,4);auto rows_silent=section_evidence(raw);check(!rows_silent.empty()&&std::none_of(rows_silent.begin(),rows_silent.end(),[](auto q){return q.spectrum_available;})&&section_intervals(v,sr).empty(),"silence supplies no spectral or rhythmic claim");std::ostringstream o;section_context_json(o,rows_silent,v,sr);check(o.str().find("\"spectral_distance\":null")!=std::string::npos&&o.str().find("\"rate_relation\":\"unresolved\"")!=std::string::npos&&o.str().find("\"tempo_regions\":[]")!=std::string::npos,"silence receipt null spectrum and unresolved rhythm");
+ constexpr unsigned sr=8000;std::vector<float> pcm(sr*12);Extractor e(sr,1);e.push(0,pcm.data(),pcm.size());auto raw=e.finish();auto v=analyze_view(raw,4);auto rows_silent=section_evidence(raw);check(!rows_silent.empty()&&std::none_of(rows_silent.begin(),rows_silent.end(),[](auto q){return q.spectrum_available;})&&section_intervals(v,sr).empty(),"silence supplies no spectral or rhythmic claim");std::ostringstream o;section_context_json(o,rows_silent,v,sr);check(o.str().find("\"spectral_distance\":null")!=std::string::npos&&o.str().find("\"rate_relation\":\"unresolved\"")!=std::string::npos&&o.str().find("\"tempo_regions\":[]")!=std::string::npos&&o.str().find("\"region_edge_support\":[]")!=std::string::npos,"silence receipt null spectrum and unresolved rhythm");
  (void)argv;std::cout<<"TOTAL "<<passed<<" PASS / "<<failed<<" FAIL\n";return failed?1:0;
 }catch(const std::exception& e){std::cerr<<"ERROR "<<e.what()<<'\n';return 2;}}

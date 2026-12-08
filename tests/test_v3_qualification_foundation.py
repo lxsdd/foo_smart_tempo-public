@@ -119,6 +119,15 @@ class QualificationFoundationTests(unittest.TestCase):
                 self.assertEqual(row["correct_observed_seconds"], 20.)
                 self.assertEqual(row["expected_seconds"], 24.)
                 self.assertEqual(row["joint_boundary_bpm_matches"], 0)
+            # Additional support is measured separately; old score is immutable.
+            rows[7]["result"]["section_context_evidence"]["region_edge_support"] = [
+                {"region_index":0,"left_frames":[8000],"right_frames":[184000]},
+                {"region_index":1,"left_frames":[200000],"right_frames":[376000]}]
+            extended = score_observed_regions(self.inputs,self.refs,left,right,include_edges=True)
+            self.assertEqual(extended["schema"],"v3_observed_region_edge_score_v1")
+            self.assertEqual(extended["cases"][0]["correct_observed_seconds"],22.)
+            self.assertEqual(extended["cases"][0]["joint_boundary_bpm_matches"],0)
+            self.assertEqual(score_observed_regions(self.inputs,self.refs,left,right),report)
             rows[7]["result"]["section_context_evidence"]["tempo_regions"] = [
                 {"observed_span": [0,192000], "candidate_bpm":84.},
                 {"observed_span": [192000,384000], "candidate_bpm":112.}]
