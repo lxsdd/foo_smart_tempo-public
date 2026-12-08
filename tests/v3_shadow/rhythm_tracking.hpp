@@ -30,6 +30,9 @@ inline bool tempo_log_near(double a,double b,double tol){return std::abs(std::lo
 // Retain the original decision predicate and optionally expose its covering
 // source and local evidence. No change to decision thresholds or Hold.
 struct RelationEvidence {Relation pair;std::optional<Identity> covering_source;double covering_fraction;std::vector<RelationWindow> windows;};
+// Compact topology retains exact original objects and rational/covering
+// witnesses, not duplicated event grids or eagerly materialized windows.
+struct RelationTopology {Relation pair;const Pulse* a;const Pulse* b;std::optional<Identity> covering_source;double covering_fraction;};
 // Pass-local measurements of original, immutable candidate objects.
 // The board must outlive the context and must not be modified, including by
 // checkpoint callbacks. No cache in a receipt, no global or cross-track state.
@@ -37,7 +40,8 @@ struct RelationEvidence {Relation pair;std::optional<Identity> covering_source;d
 class BoardMeasurements {
  const ResearchResult& board_;std::size_t observation_;unsigned rate_;
  std::unordered_map<const Pulse*,std::optional<Evidence>> values_;
- std::size_t computed_=0,hits_=0;
+ std::optional<std::vector<RelationTopology>> topology_;
+ std::size_t computed_=0,hits_=0,topology_builds_=0,topology_hits_=0;
 public:
  BoardMeasurements(const ResearchResult& board,std::size_t observation,unsigned rate,const Checkpoint& checkpoint={}):
   board_(board),observation_(observation),rate_(rate){
@@ -57,6 +61,9 @@ public:
   const auto value=measure(p,board_.onsets.at(observation_),board_.observations.at(observation_).decoded,rate_,checkpoint);
   poll.check();it->second=value;++computed_;return value;
  }
+ const std::vector<RelationTopology>& topology(const Checkpoint& checkpoint={});
+ std::size_t topology_builds()const{return topology_builds_;}
+ std::size_t topology_hits()const{return topology_hits_;}
  std::size_t computed()const{return computed_;}
  std::size_t hits()const{return hits_;}
 };
@@ -72,10 +79,10 @@ inline void merge_relation_frames(const std::vector<Frame>& a,const std::vector<
  out.clear();auto i=a.begin(),j=b.begin();
  while(i!=a.end()||j!=b.end()){poll.tick();if(j==b.end()||(i!=a.end()&&*i<*j))out.push_back(*i++);else if(i==a.end()||*j<*i)out.push_back(*j++);else{out.push_back(*i);++i;++j;}}
 }
-inline std::vector<Relation> analyze_valid_relations(const ResearchResult& r,std::size_t i,unsigned rate,std::vector<RelationEvidence>* ledger,const Checkpoint& checkpoint={},BoardMeasurements* measured=nullptr){
+inline std::vector<RelationTopology> build_relation_topology(const ResearchResult& r,std::size_t i,unsigned rate,bool include_covered,const Checkpoint& checkpoint={},BoardMeasurements* measured=nullptr){
  WorkPoll poll(checkpoint);poll.check();
  if(measured&&!measured->bound(r,i,rate))throw std::invalid_argument("relation measurement scope");
- std::vector<Relation> out;auto span=r.observations.at(i).decoded;auto& ev=r.onsets.at(i);std::vector<const Pulse*> eligible;
+ std::vector<RelationTopology> out;auto span=r.observations.at(i).decoded;auto& ev=r.onsets.at(i);std::vector<const Pulse*> eligible;
  for(auto& p:r.pulses)if(p.observation==r.observations[i].id){auto e=measured?measured->get(p,checkpoint):measure(p,ev,span,rate,checkpoint);if(e.occupancy>=.75&&e.phase_coherence>=.8&&e.event_fraction>=.20)eligible.push_back(&p);}
  std::vector<Frame> combined;
  for(auto a:eligible)for(auto b:eligible){poll.tick();if(a->bpm<=b->bpm)continue;double ratio=a->bpm/b->bpm;unsigned num=0,den=0;double err=.015;
@@ -85,10 +92,36 @@ inline std::vector<Relation> analyze_valid_relations(const ResearchResult& r,std
  // of two independent rhythms. Require unexplained union events.
  merge_relation_frames(a->matched,b->matched,combined,poll);
  const Pulse* covering=nullptr;double covering_fraction=0;for(auto c:eligible){poll.tick();if(c==a||c==b||c->matched.size()<std::max(a->matched.size(),b->matched.size()))continue;const double fraction=double(exact_shared(combined,c->matched,poll))/combined.size();if(fraction>=.90){covering=c;covering_fraction=fraction;break;}}
- if(covering&&!ledger)continue;
+ if(covering&&!include_covered)continue;
  const auto common=exact_shared(a->matched,b->matched,poll);double ea=1.-double(common)/a->matched.size(),eb=1.-double(common)/b->matched.size();
- if(ea>=.35&&eb>=.35){Relation q{a->id,b->id,num,den,ea,eb};if(!covering)out.push_back(q);
- if(ledger)ledger->push_back({q,covering?std::optional<Identity>{covering->id}:std::nullopt,covering_fraction,relation_windows(*a,*b,span,rate,checkpoint)});}}
+ if(ea>=.35&&eb>=.35)out.push_back({{a->id,b->id,num,den,ea,eb},a,b,
+  covering?std::optional<Identity>{covering->id}:std::nullopt,covering_fraction});}
+ poll.check();return out;
+}
+} // namespace detail
+inline const std::vector<RelationTopology>& BoardMeasurements::topology(const Checkpoint& checkpoint){
+ WorkPoll poll(checkpoint);poll.check();
+ if(topology_){poll.check();++topology_hits_;return *topology_;}
+ auto rows=detail::build_relation_topology(board_,observation_,rate_,true,checkpoint,this);
+ poll.check();topology_.emplace(std::move(rows));++topology_builds_;return *topology_;
+}
+namespace detail {
+inline std::vector<Relation> analyze_valid_relations(const ResearchResult& r,std::size_t i,unsigned rate,std::vector<RelationEvidence>* ledger,const Checkpoint& checkpoint={},BoardMeasurements* measured=nullptr){
+ WorkPoll poll(checkpoint);poll.check();
+ if(measured&&!measured->bound(r,i,rate))throw std::invalid_argument("relation measurement scope");
+ // With a pass context retain covered AND uncovered topology once. Without
+ // one retain the original cheap covered-pair skip for a scalar-only query.
+ std::vector<RelationTopology> temporary;
+ const std::vector<RelationTopology>* rows=nullptr;
+ if(measured)rows=&measured->topology(checkpoint);
+ else{temporary=build_relation_topology(r,i,rate,ledger!=nullptr,checkpoint);rows=&temporary;}
+ std::vector<Relation> out;const auto span=r.observations.at(i).decoded;
+ for(const auto& row:*rows){poll.tick();
+  if(!row.covering_source)out.push_back(row.pair);
+  // Only a ledger consumer needs the detailed disjoint-window witnesses.
+  if(ledger)ledger->push_back({row.pair,row.covering_source,row.covering_fraction,
+    relation_windows(*row.a,*row.b,span,rate,checkpoint)});
+ }
  poll.check();return out;
 }
 } // namespace detail

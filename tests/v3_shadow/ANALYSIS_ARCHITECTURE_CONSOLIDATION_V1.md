@@ -154,3 +154,46 @@ BPM recommendations claimed; next P2 consolidate relation/temporal
 evidence and compare a single policy on all original candidates.
 Independent second review OPEN; no changes to native receiver pin,
 Legacy writer, receipt schema, product thresholds or release.
+
+## P1 repair and P2 — common compact rhythm relation topology
+
+P1 6c4b393 run 48166529901 passed both full original sanitizer suites
+(48/48, 10003 assertions GCC; Clang same suite success). The subsequent
+retained exact textual spectral-veto ablation contract failed because
+both original calls now pass the scoped measurement board; the 1000
+row equality step was skipped. Update exactly those two source anchors,
+retaining fail-closed missing/duplicate tests and unchanged removal
+semantics. No decision or test weakening. P1 end-to-end equivalence
+remains pending until full matrix executes.
+
+Compact rational pair topology now shared within each immutable
+BoardMeasurements scope, retaining original source pointers, exclusive
+fractions and the first exact covering source. Scalar-only queries
+retain uncovered relations; diagnostic queries add original time bins
+on demand. A scoped board computes complete compact topology once,
+not repeated pair searches in scalar conflict, covering veto and pulse
+research. Without a scope preserve original cheap covered-pair skip
+for scalar-only query. No extra full windows for scalar-only use.
+Cancellation commits no incomplete topology. Both original temporal
+support consumers now use the same disjoint six-second/short-tail
+schedule and exact minimum-count predicate, but their different
+exclusivity/coverage policies remain distinct. Research observer now
+borrows the same capture measurement context as fusion and metric
+research instead of building another one. Public replay still fresh;
+no persistent cache, output schema, thresholds or writer changes.
+Added direct and scoped relation topology/ledger, original object,
+transactional cancellation, common temporal schedule and context tests.
+
+Targeted analysis of the actual previous 1000 strict research rows:
+all 20 wrong scalar outcomes are octave errors, with 18 in rhythmic
+breaks, one straight and one meter7. All 20 terminal reasons are
+base_unchanged (stable incumbent not subject to the existing veto-only
+phase recommendation). Breaks retain 38 additional scalar holds;
+89 syncopation holds and 200 polyrhythm scalar holds remain. Do not
+lower a tempo globally or relax repeated support globally. P3 should
+evaluate already measured stable incumbent/subdivision alternatives
+against actual active sections, local phase continuation across gaps,
+and original accent witnesses; distinguish actual absent rhythm from
+a tempo change and independently classify simultaneous layers. A new
+selection arm must be compared on unchanged and prospective signals;
+do not infer correctness from the synthetic labels in engine code.

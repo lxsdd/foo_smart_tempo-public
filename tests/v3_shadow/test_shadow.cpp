@@ -8,12 +8,14 @@ int main(){unsigned n=0;auto check=[&](bool ok,const char* s){if(!ok)throw std::
  ShadowSession b(8000,1,pcm.size());for(std::size_t i=0;i<pcm.size();){auto k=std::min<std::size_t>(997,pcm.size()-i);b.push(i,pcm.data()+i,k);i+=k;}auto y=b.finish();check(x.decision.source==y.decision.source&&x.decision.bpm==y.decision.bpm,"chunk invariance exact decision");bool same=true;for(unsigned i=0;i<8;++i){auto& p=x.views[i].global.pulses;auto& q=y.views[i].global.pulses;if(p.size()!=q.size()){same=false;break;}for(std::size_t j=0;j<p.size();++j)same&=p[j].id==q[j].id&&p[j].bpm==q[j].bpm&&p[j].matched==q[j].matched;}check(same,"chunk invariance all source identities");
  unsigned observations=0;
  ShadowSession observed(8000,1,pcm.size());observed.push(0,pcm.data(),pcm.size());
- auto z=observed.finish([&](const ShadowResult& value,const FeatureRun& raw,const Checkpoint&){
+ auto z=observed.finish([&](const ShadowResult& value,const FeatureRun& raw,GlobalMeasurements& measured,const Checkpoint&){
+  std::size_t n=0;for(const auto& view:value.views)n+=view.global.pulses.size();
+  check(measured.bound(value.views,value.rate)&&measured.computed()==n,"observer borrows original capture measurement context");
   ++observations;check(value.complete&&value.decision.source==x.decision.source&&raw.decoded.begin==0&&raw.decoded.end==pcm.size()&&!raw.frames.empty(),"research observer sees original complete capture");
  });
  check(observations==1&&z.decision.bpm==x.decision.bpm,"one synchronous observation preserves scalar");
  ShadowSession failed_observer(8000,1,pcm.size());failed_observer.push(0,pcm.data(),pcm.size());
- reject([&]{failed_observer.finish([](const ShadowResult&,const FeatureRun&,const Checkpoint&){throw std::runtime_error("observer abort");});},"observer error rejects finish");
+ reject([&]{failed_observer.finish([](const ShadowResult&,const FeatureRun&,GlobalMeasurements&,const Checkpoint&){throw std::runtime_error("observer abort");});},"observer error rejects finish");
  reject([&]{failed_observer.finish();},"observer error cannot yield a second result");
  reject([&]{a.finish();},"second finish rejected");reject([&]{a.push(0,pcm.data(),1);},"push after finish rejected");
  ShadowSession c(8000,1,100);c.push(0,pcm.data(),99);reject([&]{c.finish();},"short read rejected");reject([&]{c.push(99,pcm.data(),1);},"short read session closed");

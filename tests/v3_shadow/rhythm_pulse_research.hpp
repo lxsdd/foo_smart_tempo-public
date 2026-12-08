@@ -30,9 +30,9 @@ inline bool sustained_bins(const Pulse& p,Span span,unsigned rate,const Checkpoi
  if(!rate||span.begin>=span.end||!std::isfinite(p.bpm)||p.bpm<30||p.bpm>360)throw std::invalid_argument("pulse support clock");
  auto first=p.matched.begin();
  for(Frame start=span.begin;start<span.end;){poll.tick();
-  const auto end=span.end-start<Frame(rate)*9?span.end:start+Frame(rate)*6;
+  const auto end=temporal_bin_end(start,span.end,rate);
   auto lo=std::lower_bound(first,p.matched.end(),start),hi=std::lower_bound(lo,p.matched.end(),end);
-  const auto n=std::size_t(hi-lo);if(n<3||n<.65*double(end-start)*p.bpm/(60.*rate))return false;
+  const auto n=std::size_t(hi-lo);if(!temporal_count_supported(n,p.bpm,{start,end},rate))return false;
   first=hi;start=end;
  }
  return true;

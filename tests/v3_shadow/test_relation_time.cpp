@@ -58,6 +58,32 @@ int main(int argc,char** argv){try{
  ResearchResult board{{{{1,1},span}},{a,b},{{}}};std::vector<Frame> events;std::set_union(a.matched.begin(),a.matched.end(),b.matched.begin(),b.matched.end(),std::back_inserter(events));for(auto t:events)board.onsets[0].push_back({t,1.,{}});
  auto rel=relations(board,0,rate);auto ledger=relation_evidence(board,0,rate);check(rel.size()==1&&ledger.size()==1&&same_relation(rel[0],ledger[0].pair)&&!ledger[0].covering_source,"unexplained pair retains original relation");exact_counts(ledger.at(0),board);
  Pulse c{{1,4},{1,1},360,1,1,1,{}};for(Frame t=100;t<span.end;t+=200)c.matched.push_back(t);board.pulses.push_back(c);board.onsets[0].clear();for(auto t:c.matched)board.onsets[0].push_back({t,1.,{}});rel=relations(board,0,rate);ledger=relation_evidence(board,0,rate);check(rel.empty()&&ledger.size()==1&&ledger[0].covering_source==std::optional<Identity>{c.id}&&ledger[0].covering_fraction==1.,"measured covering source explains union without erasing diagnostic");exact_counts(ledger.at(0),board);
+ // Same compact topology feeds both uncovered and full covered-ledger queries.
+ {
+  BoardMeasurements measured(board,0,rate);
+  auto plain=relations(board,0,rate,{},&measured);
+  auto retained=relation_evidence(board,0,rate,{},&measured);
+  check(plain.empty()&&retained.size()==ledger.size()&&same_relation(retained[0].pair,ledger[0].pair)&&
+        retained[0].covering_source==ledger[0].covering_source&&retained[0].covering_fraction==ledger[0].covering_fraction,
+        "shared topology retains exact covered relation while scalar relation stays empty");
+  exact_counts(retained[0],board);
+  check(measured.topology_builds()==1&&measured.topology_hits()==1&&measured.computed()==board.pulses.size(),
+        "one compact pair scan serves both original consumers");
+  const auto& topology=measured.topology();
+  check(topology.size()==1&&topology[0].a==&board.pulses[0]&&topology[0].b==&board.pulses[1],
+        "topology refers to exact original candidate objects");
+  BoardMeasurements baseline(board,0,rate);
+  unsigned count=0;(void)baseline.topology([&]{++count;});
+  BoardMeasurements aborted(board,0,rate);
+  unsigned seen=0;bool stopped=false;
+  try{(void)aborted.topology([&]{if(++seen==count)throw Cancelled{};});}catch(const Cancelled&){stopped=true;}
+  check(stopped&&aborted.topology_builds()==0,"cancelled compact relation scan never publishes partial topology");
+  check(aborted.topology().size()==topology.size()&&aborted.topology_builds()==1,"retry derives complete original topology");
+ }
+ check(temporal_bin_end(0,9*rate,rate)==6*rate&&temporal_bin_end(6*rate,9*rate,rate)==9*rate&&
+       temporal_bin_end(0,8*rate,rate)==8*rate,"shared candidate and relation time-bin schedule");
+ check(temporal_count_supported(12,120,{0,6*rate},rate)&&!temporal_count_supported(2,120,{0,6*rate},rate),
+       "shared temporal count rule retains insufficient-event distinction");
  auto spectra=board;for(auto& e:spectra.onsets[0]){const bool in_a=std::binary_search(a.matched.begin(),a.matched.end(),e.frame),in_b=std::binary_search(b.matched.begin(),b.matched.end(),e.frame);e.flux={};if(in_a&&!in_b)e.flux[0]=1;if(in_b&&!in_a)e.flux[3]=1;}
  auto covered_layer=layer_relation(spectra,0,ledger[0]);check(covered_layer.sustained&&covered_layer.spectrum.distinct&&std::string(layer_relation_name(covered_layer,true))=="covered_grid_distinct_spectral_layers","distinct exclusive spectra do not erase original covering grid");
  // Structural decision regression with actual original relation engine,

@@ -15,8 +15,7 @@ int main(){try{
  for(unsigned i=0;i<frames;++i){int q=int(bytes[2*i])+(int(bytes[2*i+1])<<8);if(q>=32768)q-=65536;pcm[i]=float(q)/32768;}
  smart_tempo::rhythm_pulse_research::Assessment pulse,strict;
  ShadowSession session(rate,1,frames);session.push(0,pcm.data(),pcm.size());
- const auto r=session.finish([&](const ShadowResult& captured,const FeatureRun& raw,const Checkpoint& checkpoint){
-  GlobalMeasurements measured(captured.views,captured.rate);
+ const auto r=session.finish([&](const ShadowResult& captured,const FeatureRun& raw,GlobalMeasurements& measured,const Checkpoint& checkpoint){
   pulse=smart_tempo::rhythm_pulse_research::assess(captured,raw,checkpoint,&measured);
   strict=smart_tempo::rhythm_pulse_research::qualify(pulse,captured,checkpoint,&measured);
  });

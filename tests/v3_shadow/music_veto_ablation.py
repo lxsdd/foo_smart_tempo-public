@@ -13,8 +13,8 @@ import tempfile
 import music_matrix as matrix
 
 GATES=(
-    " if(apply_covering_layer_conflict(out,*base,0,vs[4].global,rate,checkpoint)){out.decision_witnesses={base->id};return done();}",
-    " if(apply_covering_layer_conflict(out,w,w.view,vs[4].global,rate,checkpoint)){out.decision_witnesses={w.id,proposal.raw,proposal.other};return done();}",
+    " if(apply_covering_layer_conflict(out,*base,0,vs[4].global,rate,checkpoint,&measured.board(4,checkpoint))){out.decision_witnesses={base->id};return done();}",
+    " if(apply_covering_layer_conflict(out,w,w.view,vs[4].global,rate,checkpoint,&measured.board(4,checkpoint))){out.decision_witnesses={w.id,proposal.raw,proposal.other};return done();}",
 )
 ROOT=Path(__file__).resolve().parent
 
