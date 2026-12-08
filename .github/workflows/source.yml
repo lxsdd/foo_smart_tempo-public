@@ -125,6 +125,21 @@ jobs:
           test -z "$(git status --porcelain --untracked-files=no)"
           printf 'SMART_TEMPO_MUSIC_MATRIX_SOURCE=%s\n' "$EXPECTED_SHA"
 
+      - name: Measure paired spectral cover veto ablation on the complete public matrix
+        working-directory: tests/v3_shadow
+        shell: bash
+        env:
+          CXX: ${{ matrix.cxx }}
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          python3 -m unittest -v test_music_veto_ablation.py
+          python3 music_veto_ablation.py --cxx "$CXX" --jobs 2
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          printf 'SMART_TEMPO_MUSIC_ABLATION_SOURCE=%s\n' "$EXPECTED_SHA"
+
   source:
     runs-on: windows-2025-vs2026
     timeout-minutes: 90
