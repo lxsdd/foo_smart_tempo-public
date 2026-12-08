@@ -1571,3 +1571,51 @@ repair, main write, production writer, binary artifact or release.
 Historical R6c archive bytes and licensing issue #2 remain open;
 private blind musical acceptance and native no-write/resource
 qualification remain separate mandatory gates.
+
+
+## v3 tempo-region extraction from actual measured intervals — 8 December 2026
+
+The specific owner-authorized v3 contract (PORTFOLIO/PRODUCTS/smart-tempo-v3.md)
+permits isolated new engine algorithms and explicitly does not require
+retroactive Legacy Phase B/C acceptance. Keep Legacy frozen, its inherited
+failure separate, and the previous native pin intact. The newest independently
+observed native v3 synthetic comparison on engine 637d9af3a80c7a575430e9c139a8cb712521b868
+(PR46 f4cbfcefe8853bb2730b773da17e6ebfa146d943 / run 48105993903) has 12/12
+architecture decision parity, exact 5/8 vs Legacy 4/8, zero vs three wrong
+automatic selections, but no measured piecewise segments (0/2). This is
+synthetic evidence only, not musical superiority. Existing section contexts
+already prove actual 120-to-180 and 120-to-60 local measured rates on separate
+development PCM. They do not form explicit measured tempo regions.
+
+New isolated v3 algorithm: partition the existing observed, source-owned
+SectionInterval board by chronological continuity and bounded whole-region
+log tempo range (.04, existing section criterion). Never bridge a missing
+interval or phase gap. Two consecutive intervals minimum; isolated intervals
+remain uncovered. Choose the exact existing endpoint candidate nearest the
+observed aggregate interval rate, first encounter on ties. The latter rate
+is descriptive, never the output candidate. Preserve exact source identity,
+interval range, endpoint selector, observed extent and candidate range.
+No extrapolated boundaries, integer-related change interpretation, metadata,
+global BPM change, Hold override, calibrated confidence or writer. Linear
+scan plus linear representative search, cooperative cancellation.
+
+The original section serializer already consumes the validated immutable
+raw full-view track (view 4); reuse its interval board, no additional decode,
+new spectral extraction or copied beat ledger. Version only that subreceipt
+to rhythm-section-context-v2 with explicit tempo_regions. Current v1 native
+auditor must remain pinned to the prior engine until receiver changes and
+independent replay of the new subreceipt are ready; do not silently accept
+an extra field or change frozen score tolerances. The new region spans are
+observed support, not inferred song sections or precise transition boundaries.
+Integer-related regions are measured pulse rates, not a resolved tactus change.
+Complete coverage, precision/recall and piecewise musical validity NOT_MEASURED.
+
+Local standalone original new C++ core regression executed with GCC and
+Clang, both ASan/UBSan, -Wall -Wextra -Werror -pedantic, 17/17 each. Exact
+tested header aa384685f5059904407996712c06ec7fefb8b338 and test
+95d9d27e13b6c83308d28b3de0994f62837bbe9c. Added original PCM tests for
+stationary/acoustic/intensity changes and changing pulse rates at 8/16 kHz,
+source/endpoints and silence receipt. Full 42-suite portable gate,
+integration and native receiver qualification PENDING; no claimed native
+region improvement. Independent review OPEN. No Legacy, source.yml,
+qualification branch, frozen corpus, production writer or release change.
