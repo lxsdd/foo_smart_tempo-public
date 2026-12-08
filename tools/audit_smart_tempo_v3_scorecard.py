@@ -9,7 +9,7 @@ from pathlib import Path
 from statistics import median
 
 METRICS_VERSION = "smart_tempo_v3_frozen_metrics_2026_12_05_v1"
-PINNED_ENGINE_SHA = "baa17c288002c8b81e5813e462ec63d7ea25eb1a"
+PINNED_ENGINE_SHA = "4716dd4b3a6c249ff39ba9bd574b2ac0dc23070d"
 FROZEN_LEGACY_SHA = "6b7c5445225707848b1fb42bd0bcb89bc04f4e33"
 EXACT_BPM_TOLERANCE = 0.20
 BEAT_TOLERANCE_SECONDS = 0.070

@@ -647,3 +647,32 @@ extrapolation, no forced count, no fabricated Legacy region measurement.
 Read labels only after raw admission, no prospective per-region logs.
 Receiver original Python and native execution PENDING. Independent second
 context review OPEN; performance and musical superiority NOT_MEASURED.
+
+
+### Native observed tempo regions PASS; subdivision transfer
+
+Receiver 07ddf223914dcf515e9e4a535cce82bec850fed5, native run 48113317061 / job 147643931297,
+all mandatory steps success, zero artifacts, 23 actual mutations rejected.
+The frozen piecewise fixture yields two measured regions on each architecture,
+21.066/24 seconds at the correct local BPM (87.775%), zero joint boundary/BPM
+matches at the frozen tolerance, scalar Hold. Legacy region measurement
+unavailable. Not precise transition segmentation or real music superiority.
+Scalar exact 5/8 vs Legacy 4/8, wrong automatic 0 vs 3, 12/12 decision parity
+per engine, v3 beat F1 .9367288898265371. No frozen metric or waveform changes.
+
+Engine donor 4716dd4b3a6c249ff39ba9bd574b2ac0dc23070d, portable run 48115283815, GCC 147650903965,
+Clang 147650903029 both 44/44 and 9882 assertions, exact SHA, ASan/UBSan,
+16 core and 49 PCM subdivision assertions per compiler, zero artifacts.
+Inherited Legacy Win32 failure separate. Transfer six non-documentation
+blobs only; receiver subtree b92128962ae77752dd4ac877646ce9dadfc2de64. Validate new mandatory subreceipt
+against actual raw view 4 onset frame ledger and original indexed measured
+candidate board, independently replay repeated support, eligible/interior
+cell counts, cross-half medians and prediction errors and classification.
+Preserve existing native guards and scalar scorecard; compare exact identities,
+counts, shape and timing across architectures. Existing valid terminal reindex
+mutation must update profile indexes before pair rejection. Actual development
+source, shape, omission and count mutations must fail raw admission.
+Report aggregate profile inventory only, no accuracy claims: frozen corpus
+has no separate subdivision annotations. New receiver regression and native
+execution PENDING; independent second context review OPEN. No Legacy source
+change, production writer, new runner or artifact upload.

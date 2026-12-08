@@ -12,7 +12,7 @@ import math
 import re
 from pathlib import Path
 
-PINNED_ENGINE_SHA = "baa17c288002c8b81e5813e462ec63d7ea25eb1a"
+PINNED_ENGINE_SHA = "4716dd4b3a6c249ff39ba9bd574b2ac0dc23070d"
 ARCHITECTURES = {"x86", "x64"}
 STATUSES = {"stable_research", "variable_research", "ambiguous", "partial", "insufficient"}
 
@@ -381,6 +381,105 @@ def _audit_region_pair(left, right, label):
                     same = x[field] == y[field]
                 if not same:
                     raise ReceiptError(f"{label}: cross-architecture tempo region {field} mismatch")
+
+
+
+def _replay_subdivision(board, events, frames, rate):
+    """Independent description of observed binary timing; no label or scalar selection."""
+    from bisect import bisect_left, bisect_right
+    from statistics import median
+    clock = [event[0] for event in events]
+    rows = []
+    for candidate in board:
+        bpm = candidate["bpm"]
+        beats = candidate["matched"]
+        half = bisect_left(beats, frames//2)
+        expected = frames*bpm/(120.*rate)
+        if len(beats)<9 or min(half,len(beats)-half)<.65*expected:
+            continue
+        period = 60.*rate/bpm
+        mid = beats[0]+(beats[-1]-beats[0])//2
+        eligible, multiple, phases = [0,0], [0,0], [[],[]]
+        for a,b in zip(beats,beats[1:]):
+            if abs((b-a)/period-1.)>.10:
+                continue
+            h = int(a>=mid)
+            eligible[h]+=1
+            first,last = bisect_right(clock,a),bisect_left(clock,b)
+            if last-first>1:
+                multiple[h]+=1
+            elif last-first==1:
+                phase=(clock[first]-a)/(b-a)
+                if .15<=phase<=.85:
+                    phases[h].append(phase)
+        med = [median(p) if p else None for p in phases]
+        predicted = all(len(phases[h])>=4 and len(phases[h])>=.6*eligible[h] for h in (0,1))
+        errors = [sum(abs(p-med[1-h]) for p in phases[h])/len(phases[h])
+                  if predicted else None for h in (0,1)]
+        shape = "unresolved"
+        if predicted and abs(med[0]-med[1])<=.04 and max(errors)<=.035:
+            for low,high,name in ((.46,.54,"straight_binary"),(.56,.78,"late_binary"),
+                                  (.22,.44,"early_binary")):
+                if low<=min(med) and max(med)<=high:
+                    shape=name
+                    break
+        if sum(eligible)<.6*frames*bpm/(60.*rate):
+            shape="unresolved"
+        rows.append({"index":candidate["index"],"source":candidate["id"],"candidate_bpm":bpm,
+                     "shape":shape,"halves":[{"eligible":eligible[h],"observed":len(phases[h]),
+                     "multiple":multiple[h],"median_phase":med[h],"prediction_error":errors[h]}
+                     for h in (0,1)]})
+    return rows
+
+
+def _validate_subdivision(result, frames, rate, label):
+    value = result.get("subdivision_evidence")
+    if (not isinstance(value,dict) or set(value)!={"schema","view","profiles"} or
+            value["schema"]!="rhythm-subdivision-evidence-v1" or type(value["view"]) is not int or
+            value["view"]!=4 or not isinstance(value["profiles"],list)):
+        raise ReceiptError(f"{label}: required subdivision evidence")
+    expected = _replay_subdivision(result["receipt"]["views"][4]["board"],
+                 result["decision_evidence"]["views"][4]["events"],frames,rate)
+    if len(value["profiles"])!=len(expected):
+        raise ReceiptError(f"{label}: subdivision profile count mismatch")
+    for a,b in zip(value["profiles"],expected):
+        if not isinstance(a,dict) or set(a)!=set(b):
+            raise ReceiptError(f"{label}: malformed subdivision profile")
+        _identity(a["source"],label+".subdivision.source")
+        _number(a["index"],label+".subdivision.index",integer=True)
+        _number(a["candidate_bpm"],label+".subdivision.bpm")
+        if any(a[k]!=b[k] for k in ("index","source","candidate_bpm","shape")):
+            raise ReceiptError(f"{label}: subdivision source or shape mismatch")
+        if not isinstance(a["halves"],list) or len(a["halves"])!=2:
+            raise ReceiptError(f"{label}: subdivision half count mismatch")
+        for x,y in zip(a["halves"],b["halves"]):
+            if not isinstance(x,dict) or set(x)!=set(y):
+                raise ReceiptError(f"{label}: malformed subdivision half")
+            for key in ("eligible","observed","multiple"):
+                _number(x[key],label+".subdivision."+key,integer=True)
+                if x[key]!=y[key]:
+                    raise ReceiptError(f"{label}: subdivision cell count mismatch")
+            for key in ("median_phase","prediction_error"):
+                if y[key] is None:
+                    if x[key] is not None:
+                        raise ReceiptError(f"{label}: subdivision missing timing mismatch")
+                elif x[key] is None or not _tracking_close(_number(x[key],label+".subdivision."+key),y[key]):
+                    raise ReceiptError(f"{label}: subdivision timing mismatch")
+
+
+def _audit_subdivision_pair(left,right,label):
+    a,b=(x["subdivision_evidence"]["profiles"] for x in (left,right))
+    if len(a)!=len(b):
+        raise ReceiptError(f"{label}: cross-architecture subdivision count mismatch")
+    for x,y in zip(a,b):
+        if any(x[k]!=y[k] for k in ("index","source","shape")) or abs(x["candidate_bpm"]-y["candidate_bpm"])>.20:
+            raise ReceiptError(f"{label}: cross-architecture subdivision identity or shape mismatch")
+        for h,j in zip(x["halves"],y["halves"]):
+            if any(h[k]!=j[k] for k in ("eligible","observed","multiple")):
+                raise ReceiptError(f"{label}: cross-architecture subdivision cell mismatch")
+            for key in ("median_phase","prediction_error"):
+                if (h[key] is None)!=(j[key] is None) or (h[key] is not None and not _tracking_close(h[key],j[key])):
+                    raise ReceiptError(f"{label}: cross-architecture subdivision timing mismatch")
 
 
 def _replay_interval_stats(segments, frames, rate):
@@ -846,6 +945,7 @@ def validate_case(case, input_row, manifest, label):
             raise ReceiptError(f"{label}: terminal segments differ from selected beat replay")
         if view["view"] == 4:
             _validate_tempo_regions(result, reconstructed, manifest["sample_rate"], label)
+            _validate_subdivision(result, manifest["frames"], manifest["sample_rate"], label)
         coverage_by_view.append(covered)
     coverage = _number(raw.get("coverage"), label + ".coverage")
     if coverage != coverage_by_view[terminal_view] / manifest["frames"]:
@@ -1016,6 +1116,7 @@ def audit_architecture_pair(manifest, win32, x64, *, run_id, run_attempt):
                 raise ReceiptError(f"fixture[{index}]: cross-architecture window matched frames mismatch")
         view_count, window_count = _audit_tracking_pair(left, right, f"fixture[{index}]")
         _audit_region_pair(left, right, f"fixture[{index}]")
+        _audit_subdivision_pair(left, right, f"fixture[{index}]")
         tracking_views += view_count
         tracking_windows += window_count
         paired.append({"case_id": row["case_id"], "terminal_view": a["terminal_view"],

@@ -85,6 +85,11 @@ def make_fixture(index=0):
                            "source_interval": 0, "source_endpoint": "first",
                            "source": owners[0], "candidate_bpm": 120.,
                            "observed_rate_bpm": 120., "candidate_range": [120.,120.]}]}
+    result["subdivision_evidence"] = {"schema": "rhythm-subdivision-evidence-v1", "view": 4,
+        "profiles": [{"index": 0, "source": boards[4][0]["id"], "candidate_bpm": 120.,
+                      "shape": "unresolved",
+                      "halves": [{"eligible": n, "observed": 0, "multiple": 0,
+                                  "median_phase": None, "prediction_error": None} for n in (24,23)]}]}
     case = {"index": index, "case_id": case_id,
             "source_path": f"fixture-{index:03d}.wav", "wav_sha256": wav_hash,
             "pcm_sha256": pcm_hash,
@@ -286,6 +291,44 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         self.assertEqual([x["observed_span"] for x in regions], [[0,1000],[2000,2666]])
         self.assertEqual([x["source_interval"] for x in regions], [0,2])
         self.assertEqual([x["candidate_bpm"] for x in regions], [120.,180.])
+
+    def test_subdivision_replay_from_original_frames(self):
+        beats = list(range(0, 14401, 600))
+        board = [{"index": 0, "id": [1,2], "bpm":100., "matched":beats}]
+        def events(a,b,extra=False):
+            rows = []
+            for i, frame in enumerate(beats[:-1]):
+                rows.extend([[frame,1.],[frame+(a if i<12 else b),.5]])
+                if extra:
+                    rows.append([frame+400,.5])
+            return sorted(rows+[[beats[-1],1.]])
+        for a,b,extra,shape in ((300,300,False,"straight_binary"),
+                                 (400,400,False,"late_binary"),
+                                 (200,200,False,"early_binary"),
+                                 (300,400,False,"unresolved"),
+                                 (200,200,True,"unresolved")):
+            row = audit_module._replay_subdivision(board,events(a,b,extra),15000,1000)[0]
+            self.assertEqual(row["shape"],shape)
+            self.assertEqual(row["source"],[1,2])
+        self.assertEqual(audit_module._replay_subdivision(board,[[x,1.] for x in beats],15000,1000)[0]["shape"],"unresolved")
+
+    def test_subdivision_original_receipt_rejects_mutations(self):
+        manifest, run = manifest_and_run()
+        audit_module.audit(manifest,run)
+        for key,value in (("source",[999,2]),("index",1),("candidate_bpm",121.),("shape","late_binary")):
+            bad = copy.deepcopy(run)
+            bad["fixtures"][0]["result"]["subdivision_evidence"]["profiles"][0][key]=value
+            with self.assertRaisesRegex(audit_module.ReceiptError,"subdivision"):
+                audit_module.audit(manifest,bad)
+        for key,value in (("eligible",99),("observed",12),("multiple",1),("median_phase",0.),("prediction_error",0.)):
+            bad=copy.deepcopy(run)
+            bad["fixtures"][0]["result"]["subdivision_evidence"]["profiles"][0]["halves"][0][key]=value
+            with self.assertRaisesRegex(audit_module.ReceiptError,"subdivision"):
+                audit_module.audit(manifest,bad)
+        bad=copy.deepcopy(run)
+        bad["fixtures"][0]["result"]["subdivision_evidence"]["profiles"].clear()
+        with self.assertRaisesRegex(audit_module.ReceiptError,"subdivision profile count"):
+            audit_module.audit(manifest,bad)
 
     def test_runtime_requires_positive_live_host_rss_and_wall(self):
         manifest, run = manifest_and_run()

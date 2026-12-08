@@ -237,6 +237,16 @@ def reject_mutations(manifest, v3w, v3x, lw, lx, projection, kwargs):
         row["index"] = i
     receipt["terminal_index"] = view["selected_index"] = other
     result["decision_evidence"]["views"][vi]["tracking_diagnostics"]["considered_global"]["index"] = other
+    if vi == 4:
+        # Keep the new receipt internally coherent; the old pair gate must
+        # still reject the actual source reindex instead of a stale profile.
+        profiles = result["subdivision_evidence"]["profiles"]
+        for profile in profiles:
+            if profile["index"] == ix:
+                profile["index"] = other
+            elif profile["index"] == other:
+                profile["index"] = ix
+        profiles.sort(key=lambda row: row["index"])
     reject_pair("same_bpm_terminal_index_swap", bad, "cross-architecture terminal_index")
     # The current stable development view has already passed the original
     # relation gate. Invent a noninteger relation between two real indexed
@@ -300,6 +310,21 @@ def reject_mutations(manifest, v3w, v3x, lw, lx, projection, kwargs):
     bad = copy.deepcopy(v3w)
     bad["fixtures"][witness]["result"]["section_context_evidence"]["tempo_regions"].pop()
     reject_raw("omitted_measured_tempo_region", bad, "tempo region count mismatch")
+    witness = next((ci for ci,case in enumerate(v3w["fixtures"])
+                    if case["case_id"] in dev and case["result"]["subdivision_evidence"]["profiles"]),None)
+    if witness is None:
+        raise ReceiptError("missing actual development subdivision witness")
+    for name,key,value in (("foreign_subdivision_source","source",[4294967295,4294967295]),
+                           ("forged_subdivision_shape","shape","invented")):
+        bad=copy.deepcopy(v3w)
+        bad["fixtures"][witness]["result"]["subdivision_evidence"]["profiles"][0][key]=value
+        reject_raw(name,bad,"subdivision source or shape mismatch")
+    bad=copy.deepcopy(v3w)
+    bad["fixtures"][witness]["result"]["subdivision_evidence"]["profiles"].pop()
+    reject_raw("omitted_subdivision_profile",bad,"subdivision profile count mismatch")
+    bad=copy.deepcopy(v3w)
+    bad["fixtures"][witness]["result"]["subdivision_evidence"]["profiles"][0]["halves"][0]["eligible"]+=1
+    reject_raw("forged_subdivision_cell_count",bad,"subdivision cell count mismatch")
     return rejected
 
 
@@ -455,6 +480,13 @@ def main():
     summary = summarize(report, observations, refs, manifest, rejected=rejected, **kwargs)
     summary["v3_tracking_parity"] = raw[4]["architecture_audit"]["tracking_parity"]
     summary["v3_observed_region_score"] = score_observed_regions(manifest, refs, raw[0], raw[1])
+    # Descriptive profile inventory only; no frozen swing annotations exist.
+    summary["v3_subdivision_observations"] = [
+        {"architecture":run["architecture"],
+         "profile_counts":{shape:sum(p["shape"]==shape for case in run["fixtures"]
+                           for p in case["result"]["subdivision_evidence"]["profiles"])
+                           for shape in ("unresolved","straight_binary","late_binary","early_binary")},
+         "accuracy":"NOT_MEASURED"} for run in raw[:2]]
     with a.output.open("x", encoding="utf-8") as out:
         json.dump({"summary": summary, "scorecard": report, "development_diagnostics": development}, out, sort_keys=True, indent=2, allow_nan=False)
         out.write("\n")
