@@ -148,9 +148,11 @@ foreach ($row in $manifest.fixtures) {
     if ($null -ne $oldIndex) { $env:SMART_TEMPO_V3_INDEX=$oldIndex } else { Remove-Item Env:SMART_TEMPO_V3_INDEX -ErrorAction SilentlyContinue }
     if ($hadLegacy) { $env:SMART_TEMPO_CI_FIXTURE=$oldLegacy }
     Remove-Item -LiteralPath $ready -ErrorAction SilentlyContinue
+    # A failed or timed-out native run must still prove unchanged media.
+    $after=Stamp $target
+    if ($before.hash -cne $after.hash -or $before.length -ne $after.length -or $before.write_ticks -ne $after.write_ticks) { throw "No-write fixture identity changed at index $index" }
+    Write-Host ("NATIVE_FIXTURE_IDENTITY_UNCHANGED_{0}_{1}_{2}=PASS" -f $Variant,$Architecture,$index)
   }
-  $after=Stamp $target
-  if ($before.hash -cne $after.hash -or $before.length -ne $after.length -or $before.write_ticks -ne $after.write_ticks) { throw "No-write fixture identity changed at index $index" }
   if ((Test-Path -LiteralPath $partial) -or (Test-Path -LiteralPath $failedPartial) -or (Test-Path -LiteralPath $failed)) { throw "Atomic receipt left a partial or failure object at index $index" }
   $entries=@(Get-ChildItem -LiteralPath $fixtureRoot -Force)
   if (@($entries | Where-Object { $_.PSIsContainer -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) }).Count -ne 0) { throw "Unexpected directory/reparse output at index $index" }

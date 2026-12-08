@@ -31,22 +31,14 @@ struct Context {
          std::function<void()> cp,std::function<void(const char*)> diag)
    :lease(l),fixture(f),checkpoint(std::move(cp)),diagnostic(std::move(diag)) {
   stage("legacy_carrier_admission");lease.verify_current();
-  auto& in=lease.stream();
-  rhythm_r8a::rewind_carrier(in);
-  const auto admitted=rhythm_r8a::admit(in,fixture.carrier,checkpoint);
-  if(admitted.bytes!=rhythm_r8c::fixture_bytes(fixture))throw std::invalid_argument("legacy carrier extent");
-  // Actual verified carrier samples, used ONLY as a decoder integrity check.
-  // Never passed to the analyzer, candidate logic or scorecard as an oracle.
-  rhythm_r8a::rewind_carrier(in);in.seekg(44,std::ios::beg);
-  const auto n=fixture.carrier.frames*fixture.carrier.channels;
-  pcm.resize(static_cast<std::size_t>(n));
-  std::vector<unsigned char> bytes(8192);
-  for(std::size_t pos=0;pos<pcm.size();){
-   check();const auto count=(std::min)(std::size_t(4096),pcm.size()-pos);
-   if(!in.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(count*2)))throw std::invalid_argument("legacy carrier sample read");
-   for(std::size_t i=0;i<count;++i){int v=int(rhythm_r8a::u16(bytes.data()+2*i));if(v>=32768)v-=65536;pcm[pos+i]=float(v)/32768.0f;}
-   pos+=count;
-  }
+  // Collect actual normalized samples in the same fully verified admission
+  // pass. The lease stream intentionally rejects seeks other than rewind.
+  // Samples remain private to the integrity checker, never the analyzer.
+  auto admitted=rhythm_r8a::admit_pcm(lease.stream(),fixture.carrier,checkpoint,
+      [&](const char* code){stage(code);});
+  stage("legacy_carrier_admission");
+  if(admitted.admission.bytes!=rhythm_r8c::fixture_bytes(fixture))throw std::invalid_argument("legacy carrier extent");
+  pcm=std::move(admitted.samples);
   lease.verify_current();check();
  }
 };

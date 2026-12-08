@@ -114,6 +114,33 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertLess(WORKFLOW.index("Audit paired Win32 x64 terminal source and observed-frame parity"),
                         WORKFLOW.index("Build isolated immutable Legacy comparator DLLs"))
 
+    def test_legacy_carrier_snapshot_reuses_the_same_admission_pass_on_rewind_only_stream(self):
+        adapter = (ROOT / "tests/v3_qualification/legacy_comparator_input.hpp").read_text(encoding="utf-8")
+        native = (ROOT / "tests/v3_qualification/test_sdk_leased_path.cpp").read_text(encoding="utf-8")
+        self.assertIn("rhythm_r8a::admit_pcm(lease.stream(),fixture.carrier", adapter)
+        self.assertNotIn(".seekg(", adapter)
+        self.assertIn("if(off!=0||dir!=std::ios::beg||mode!=std::ios::in)", LEASE_DIAGNOSTICS)
+        self.assertIn("in.seekg(0,std::ios::beg)", ADMISSION_DIAGNOSTICS)
+        self.assertIn("if(observe_pcm)observe_pcm(converted.data(),n*s.channels)", ADMISSION_DIAGNOSTICS)
+        self.assertIn("if(fh!=s.wav_sha256||ph!=s.pcm_sha256)", ADMISSION_DIAGNOSTICS)
+        self.assertIn("return {std::move(admitted),std::move(samples)}", ADMISSION_DIAGNOSTICS)
+        self.assertIn("stream.seekg(44,std::ios::beg)", native)
+        self.assertIn("require(stream.fail()", native)
+        self.assertIn("admitted.samples==expected", native)
+        self.assertIn("wrong PCM hash accepted", native)
+        self.assertIn("wrong WAV hash accepted", native)
+        self.assertIn("cancelled snapshot accepted", native)
+        self.assertIn("truncated physical PCM accepted", native)
+        self.assertIn("LEGACY_REWIND_ONLY_PCM_TEST_PASS", native)
+        self.assertIn("tests/v3_qualification/test_sdk_leased_path.cpp", WORKFLOW)
+        # Finally must verify unchanged media even when the host never
+        # publishes a valid receipt; failure must not bypass the stamp.
+        finalizer = PROBE_RUNNER[PROBE_RUNNER.index("  } finally {"):]
+        finalizer = finalizer[:finalizer.index("\n  }\n")]
+        self.assertIn("$after=Stamp $target", finalizer)
+        self.assertIn("No-write fixture identity changed", finalizer)
+        self.assertIn("NATIVE_FIXTURE_IDENTITY_UNCHANGED_", finalizer)
+
     def test_pinned_sdk_libraries_are_built_before_the_isolated_probe(self):
         sdk_build = WORKFLOW.index("Build pinned public foobar2000 SDK libraries for Win32 and x64")
         probe_build = WORKFLOW.index("Build isolated v3 probe DLLs for Win32 and x64")
@@ -278,7 +305,8 @@ class V3NativeWorkflowContract(unittest.TestCase):
     def test_every_emitted_stage_is_admitted_by_both_boundaries(self):
         names = ("smart_tempo_v3_shadow_probe.cpp", "foobar_leased_shadow_candidate.hpp",
                  "foobar_shadow_capture_candidate.hpp", "windows_fixture_lease.hpp",
-                 "fixture_admission.hpp", "fixture_guarded_capture.hpp")
+                 "fixture_admission.hpp", "fixture_guarded_capture.hpp",
+                 "legacy_comparator_input.hpp", "legacy_comparator_capture.hpp")
         sources = "\n".join((ROOT / "tests/v3_qualification" / name).read_text(encoding="utf-8")
                             for name in names)
         emitted = set(re.findall(r'\b(?:stage|set_stage|diagnostic|verify_decoder)\("([a-z_]+)"\)', sources))
