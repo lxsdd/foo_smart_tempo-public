@@ -189,12 +189,14 @@ class V3NativeWorkflowContract(unittest.TestCase):
         for code in ("fixture_spec","fixture_lease_open","fixture_validate","lease_verify_initial",
                      "lease_directory_identity","lease_directory_final_path","leased_file_identity",
                      "leased_file_final_path","reopen_leased_path","reopened_file_final_path","reopened_file_identity",
+                     "reopened_file_identity_read","reopened_volume_compare","reopened_file_index_compare","reopened_file_size_compare","reopened_link_count_compare","reopened_directory_flag_compare","reopened_reparse_flag_compare","reopened_device_flag_compare",
                      "sdk_path_canonicalize","sdk_path_admission","decoder_open","decoder_subsong_before",
                      "decoder_source_identity","decoder_initialize","pcm_capture","decoder_subsong_after",
                      "receipt_source_revalidation"):
             self.assertIn(code, PROBE_SOURCE + PROBE_RUNNER)
         for code in ("lease_directory_identity","lease_directory_final_path","leased_file_identity",
-                     "leased_file_final_path","reopen_leased_path","reopened_file_final_path","reopened_file_identity"):
+                     "leased_file_final_path","reopen_leased_path","reopened_file_final_path","reopened_file_identity",
+                     "reopened_file_identity_read","reopened_volume_compare","reopened_file_index_compare","reopened_file_size_compare","reopened_link_count_compare","reopened_directory_flag_compare","reopened_reparse_flag_compare","reopened_device_flag_compare"):
             self.assertIn(f'diagnostic("{code}")', LEASE_DIAGNOSTICS)
         self.assertIn("void verify_current()const{verify_current([](const char*){});}", LEASE_DIAGNOSTICS)
         self.assertIn("at fixture index $index, sanitized stage: $failureCode", PROBE_RUNNER)

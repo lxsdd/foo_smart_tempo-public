@@ -72,7 +72,8 @@ void CALLBACK run(HWND,UINT,UINT_PTR timer,DWORD){
  auto set_stage=[&](const char* value){
   static constexpr const char* allowed[]={"fixture_spec","fixture_lease_open","fixture_validate","lease_verify_initial",
    "lease_verify_before_canonicalize","lease_directory_identity","lease_directory_final_path","leased_file_identity",
-   "leased_file_final_path","reopen_leased_path","reopened_file_final_path","reopened_file_identity","sdk_path_canonicalize","sdk_path_admission","lease_verify_before_decoder",
+   "leased_file_final_path","reopen_leased_path","reopened_file_final_path","reopened_file_identity",
+   "reopened_file_identity_read","reopened_volume_compare","reopened_file_index_compare","reopened_file_size_compare","reopened_link_count_compare","reopened_directory_flag_compare","reopened_reparse_flag_compare","reopened_device_flag_compare", "sdk_path_canonicalize","sdk_path_admission","lease_verify_before_decoder",
    "decoder_open","decoder_subsong_before","decoder_source_identity","decoder_initialize","pcm_capture",
    "decoder_subsong_after","receipt_source_revalidation","receipt_publication_failed"};
   for(const auto* item:allowed)if(std::strcmp(value,item)==0){failure_code=item;return;}

@@ -59,7 +59,15 @@ public:
   diagnostic("leased_file_final_path");verify_final_path(file_.get(),path_);
   diagnostic("reopen_leased_path");auto reopened=open_path(path_,false);
   diagnostic("reopened_file_final_path");verify_final_path(reopened.get(),path_);
-  diagnostic("reopened_file_identity");if(!same_identity(original_,identity(reopened.get())))throw std::runtime_error("path now names different file");
+  diagnostic("reopened_file_identity_read");auto reopened_identity=identity(reopened.get());
+  diagnostic("reopened_volume_compare");if(original_.volume!=reopened_identity.volume)throw std::runtime_error("path now names different file");
+  diagnostic("reopened_file_index_compare");if(original_.index!=reopened_identity.index)throw std::runtime_error("path now names different file");
+  diagnostic("reopened_file_size_compare");if(original_.bytes!=reopened_identity.bytes)throw std::runtime_error("path now names different file");
+  diagnostic("reopened_link_count_compare");if(original_.links!=reopened_identity.links)throw std::runtime_error("path now names different file");
+  diagnostic("reopened_directory_flag_compare");if(original_.directory!=reopened_identity.directory)throw std::runtime_error("path now names different file");
+  diagnostic("reopened_reparse_flag_compare");if(original_.reparse!=reopened_identity.reparse)throw std::runtime_error("path now names different file");
+  diagnostic("reopened_device_flag_compare");if(original_.disk!=reopened_identity.disk)throw std::runtime_error("path now names different file");
+  if(!same_identity(original_,reopened_identity))throw std::runtime_error("path now names different file");
  }
  void verify_current()const{verify_current([](const char*){});}
  void verify_sdk(std::string_view sdk_path,std::size_t count,unsigned subsong)const{verify_current();auto local=sdk_local_path(sdk_path);if(!equal_path(local,path_))throw std::invalid_argument("SDK path mismatch");auto resolved=open_path(local,false);verify_final_path(resolved.get(),path_);verify_binding(path_,sdk_path,count,subsong,original_,identity(resolved.get()));}
