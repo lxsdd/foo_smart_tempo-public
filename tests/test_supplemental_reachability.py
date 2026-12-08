@@ -61,6 +61,24 @@ class ReachabilityFixtureTests(unittest.TestCase):
                         workflow.index("HARD GATE - Win32 diagnostic menu and media no-write"))
         self.assertIn("HARD GATE - x64 diagnostic menu and media no-write", workflow)
 
+    def test_positive_route_is_not_an_accuracy_cohort(self):
+        host = (ROOT / "tests/diagnostic_live_host_smoke.ps1").read_text()
+        # Even if the fixed positive native gate eventually passes, no
+        # reference.json is present and the shadow scorer must not run.
+        for anchor, invocation in (("$scoreEvidence=@{}", "$scoreOutput=@("),
+                                   ("$recallSeen=@{}", "$recallOutput=@("),
+                                   ("$shadowEvidence=@{}", "$shadowOutput=@(")):
+            guard = host.split(anchor, 1)[1].split(invocation, 1)[0]
+            self.assertIn("if (-not (", guard)
+            self.assertIn("$RequireSupplementalPolicyReadmission -or", guard)
+        pos = host.index("Decoded supplemental readmission lacks route, measured gain, or same-source terminal identity")
+        branch = host.index("} elseif ($RequireSupplementalPolicyReadmission) {", pos)
+        cohort = host.index("$script:pilotEvidence.Add(", branch)
+        self.assertLess(pos, branch)
+        self.assertLess(branch, cohort)
+        self.assertIn("SMART_TEMPO_NATIVE_SUPPLEMENTAL_COVERAGE_", host[branch:cohort])
+        self.assertNotIn("reference.json", host[branch:host.index("} elseif ($RequireDecodedPolicySourceIdentity)", branch)].replace("no scoring reference", ""))
+
 
 if __name__ == "__main__":
     unittest.main()

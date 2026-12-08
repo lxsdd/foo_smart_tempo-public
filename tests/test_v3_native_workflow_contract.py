@@ -44,7 +44,28 @@ class V3NativeWorkflowContract(unittest.TestCase):
         )
         self.assertIn("  pull_request:\n    branches: [main]", SOURCE_WORKFLOW)
         self.assertIn("  workflow_dispatch:", SOURCE_WORKFLOW)
-        self.assertNotIn("work/smart-tempo-v3-qualification", SOURCE_WORKFLOW)
+        # The protected push/pull-request trigger contract is exact. A
+        # PR46-only step in the inherited source job is not another push
+        # trigger, and must never create a second registered v3 job.
+        triggers = SOURCE_WORKFLOW.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertEqual(triggers,
+            "  push:\n    branches:\n      - main\n      - 'migration/**'\n"
+            "  pull_request:\n    branches: [main]\n  workflow_dispatch:\n")
+        self.assertNotIn("work/smart-tempo-v3-qualification", triggers)
+        discovery = SOURCE_WORKFLOW.split(
+            "      - name: Development-only Supplemental reachability observations\n", 1)[1].split(
+            "      # Product-specific runtime qualification", 1)[0]
+        self.assertIn("if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'work/smart-tempo-v3-qualification' && github.event.pull_request.head.repo.full_name == github.repository", discovery)
+        self.assertIn("-SupplementalDiscoveryOnly", discovery)
+        self.assertNotIn("continue-on-error", discovery)
+        for arch in ("Win32", "x64"):
+            gate = SOURCE_WORKFLOW.split(
+                f"      - name: HARD GATE - {arch} diagnostic menu and media no-write\n", 1)[1].split(
+                "\n\n", 1)[0]
+            self.assertIn(f"-Architecture {arch} -ComponentDll 'build/ci-probe/{arch}/foo_smart_tempo.dll'", gate)
+            self.assertNotIn("-SupplementalDiscoveryOnly", gate)
+            self.assertNotIn("continue-on-error", gate)
+            self.assertNotIn("if:", gate)
         self.assertNotIn("\n  smart-tempo-v3-qualification:", SOURCE_WORKFLOW)
         self.assertIn("  source:\n", SOURCE_WORKFLOW)
         self.assertNotIn("actions/setup-python@", SOURCE_WORKFLOW)

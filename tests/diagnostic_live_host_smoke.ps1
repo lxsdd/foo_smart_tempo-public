@@ -673,6 +673,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
                 $RequireNoRawSelectorCoverage -or $RequireLowContinuousUnreachedCoverage -or
                 $RequireLowContinuousJitteredUnreachedCoverage -or
                 $RequireDecodedPolicySourceIdentity -or
+                $RequireSupplementalPolicyReadmission -or
                 $RequireNoSupplementalPolicyReadmission)) {
         # Shadow models run ONLY after actual worker completion, using the
         # frozen case oracle solely to SCORE predictions after selection.
@@ -862,6 +863,11 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
           }
         }
         Write-Host ("SMART_TEMPO_NATIVE_RAW_NEGATIVE_{0}_{1}=PASS" -f $Architecture,$label)
+      } elseif ($RequireSupplementalPolicyReadmission) {
+        # The strict positive identity/gain gate above has already passed.
+        # This coverage-only case has no scoring reference and must not
+        # enter the frozen pilot/prospective accuracy denominators.
+        Write-Host ("SMART_TEMPO_NATIVE_SUPPLEMENTAL_COVERAGE_{0}_{1}=PASS" -f $Architecture,$label)
       } elseif ($RequireDecodedPolicySourceIdentity) {
         Write-Host ("SMART_TEMPO_NATIVE_POLICY_SOURCE_IDENTITY_{0}_{1}=PASS" -f $Architecture,$label)
       } elseif ($RequireNoSupplementalPolicyReadmission) {

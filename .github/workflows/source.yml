@@ -79,6 +79,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Independent native low upper-branch fate chronology failed' }
           python -m unittest discover -s tests -p 'test_smart_tempo_b_supplemental_policy_route.py' -v
           if ($LASTEXITCODE -ne 0) { throw 'Decoded Supplemental Policy route fixture contract failed' }
+          if (Test-Path -LiteralPath 'tests/test_supplemental_reachability.py') {
+            python -m unittest discover -s tests -p 'test_supplemental_reachability.py' -v
+            if ($LASTEXITCODE -ne 0) { throw 'Development-only discovery contract failed' }
+          }
           python -m unittest discover -s tests -p 'test_smart_tempo_b_low_continuous_fates.py' -v
           if ($LASTEXITCODE -ne 0) { throw 'Independent native low continuous-center fate chronology failed' }
           python -m unittest discover -s tests -p 'test_smart_tempo_b_low_continuous_route.py' -v
@@ -273,8 +277,6 @@ jobs:
         if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'work/smart-tempo-v3-qualification' && github.event.pull_request.head.repo.full_name == github.repository
         shell: pwsh
         run: |
-          python -m unittest discover -s tests -p 'test_supplemental_reachability.py' -v
-          if ($LASTEXITCODE -ne 0) { throw 'Development-only discovery contract failed' }
           foreach ($arch in @('Win32','x64')) {
             & ./tests/diagnostic_live_host_smoke.ps1 -Architecture $arch -ComponentDll ("build/ci-probe/"+$arch+"/foo_smart_tempo.dll") -SupplementalDiscoveryOnly
           }

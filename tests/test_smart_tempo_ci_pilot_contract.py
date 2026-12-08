@@ -101,7 +101,14 @@ class PilotContract(unittest.TestCase):
         self.assertIn("@($rawWav,$rawCue)", script)
         self.assertIn("[STUI]::ButtonDisabled($dialog)", script)
         self.assertIn("MEDIA_WRITE_SAFETY_{0}_{1}=PASS", script)
-        self.assertIn("if (-not ($RequireRawSelectorCoverage -or $RequireNoRawSelectorCoverage -or", script)
+        # Verify the original RAW exclusions and the new development-only
+        # exclusion on the actual reference-scoring guard, not a prefix
+        # that fails whenever another legitimate route guard is added.
+        guard = script.split("$scoreEvidence=@{}", 1)[1].split("$scoreOutput=@(", 1)[0]
+        self.assertIn("if (-not (", guard)
+        for flag in ("$RequireRawSelectorCoverage", "$RequireNoRawSelectorCoverage",
+                     "$DiscoverSupplemental", "$RequireSupplementalPolicyReadmission"):
+            self.assertIn(flag + " -or", guard)
         self.assertNotIn("SMART_TEMPO_CI_ROUTE_OVERRIDE", script)
         self.assertLess(script.index("Run-Case $installer $root $rawCue"),
                         script.index("$pilotReport=Join-Path"))

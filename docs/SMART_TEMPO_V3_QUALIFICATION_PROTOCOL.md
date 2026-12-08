@@ -349,3 +349,33 @@ failure is not converted into success. No Legacy PR44 or production source
 change. Native discovery and any actual reachability gain are NOT_RUN until
 the exact source job reports the observations. Independent review remains
 OPEN; no Phase-C or real-music admission.
+
+
+### Discovery integration correction (8 December 2026)
+
+Previous native relation-replay qualification at
+`a24b47bae687d393affcff1ad907a186ece70afb`, run 48085072947 /
+job 147545642943, completed successfully: 48 paired original-host case
+receipts, 96 paired tracking views, 672 windows, 18 actual mutations rejected
+(including invented_noninteger_relation). Same synthetic exact BPM 5/8
+versus 4/8 and no wrong v3 automatic choices. No improvement in BPM accuracy
+is inferred from these validation changes.
+
+Discovery integration at `b9618a54a027fbe39a420b5bd1d10758cd991246` had two confirmed static
+preflight failures (source run 48087354910 and native run 48087335461):
+the existing pilot check assumed the RAW exclusion was first in the scoring
+guard; the workflow check rejected the branch name anywhere, including in
+a strictly PR46-only step condition. Neither run executed the new native
+discovery. Corrected guards verify the actual trigger block and mandatory
+unconditional original host steps, preserve the original RAW exclusions,
+and add discovery exclusion checks. The new generator contract runs before
+SDK download/build rather than after compilation.
+
+A further source-review finding: if the fixed positive Supplemental
+readmission ever succeeds, the original harness would subsequently invoke
+an oracle scorer for a coverage-only fixture without reference.json and
+fall into the unknown-cohort guard. Exclude that specific positive route
+from shadow scoring and give it an explicit coverage-only branch only
+after the unchanged strict native identity and positive comparison gate.
+No weakening of the actual positive gate, no frozen Legacy PR44 edit,
+no production changes. Native results for this correction remain pending.
