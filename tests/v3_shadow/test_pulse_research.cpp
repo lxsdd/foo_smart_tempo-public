@@ -58,6 +58,27 @@ int main(){unsigned n=0;
  check(rejected,"foreign observed section evidence rejected");
  cancelled=false;try{(void)section_preference(choices,fast.id,rate,[]{throw Cancelled{};});}catch(const Cancelled&){cancelled=true;}
  check(cancelled,"section arbitration cancellable");
+ auto switched=events;
+ for(auto& e:switched)if(e.frame>=span.end/2)e.rms=.1;
+ std::vector<SectionCandidate> changing{{fast.id,fast.bpm,section_profile(fast,switched,span,rate)},
+                                       {slow.id,slow.bpm,section_profile(slow,switched,span,rate)}};
+ auto transition=section_transition(changing,fast.id,fast.id,rate);
+ check(transition&&transition->early==slow.id&&transition->late==fast.id&&transition->boundary==span.end/2,
+       "two repeated section winners expose chronological octave conflict");
+ transition=section_transition(changing,slow.id,slow.id,rate);
+ check(transition&&transition->early==slow.id&&transition->late==fast.id,"conflict is direction and incumbent independent");
+ check(!section_transition(choices,fast.id,fast.id,rate),"consistent strong slower grid is not tempo change");
+ check(!section_transition(even,slow.id,slow.id,rate),"consistent strong faster grid is not tempo change");
+ auto one_bin=changing;
+ one_bin[0].bins[2]=dense[2];one_bin[1].bins[2]=profile[2];
+ check(!section_transition(one_bin,fast.id,fast.id,rate),"one isolated changed bin is not repeated change");
+ auto sparse_change=changing;sparse_change[0].bins[1].weighted_matched=2;
+ check(!section_transition(sparse_change,fast.id,fast.id,rate),"sparse evidence cannot assert tempo change");
+ auto tied_change=changing;auto same=tied_change[1];same.source.serial+=100;tied_change.push_back(same);
+ check(!section_transition(tied_change,fast.id,fast.id,rate),"ambiguous competitor cannot assert tempo change");
+ check(!section_transition(changing,fast.id,Identity{1,99},rate),"unrelated active source cannot be vetoed");
+ cancelled=false;try{(void)section_transition(changing,fast.id,fast.id,rate,[]{throw Cancelled{};});}catch(const Cancelled&){cancelled=true;}
+ check(cancelled,"transition analysis cancels");
  ShadowResult r;FeatureRun raw{span,{}};
  auto none=assess(r,raw);check(!none.preference&&!none.layers&&!none.unresolved_layers,"unrelated incomplete capture unchanged");
  check(!separate_regions(1,1)&&separate_regions(1,2)&&separate_regions(3,1)&&!separate_regions(0,7),"distinct observed region witnesses required");

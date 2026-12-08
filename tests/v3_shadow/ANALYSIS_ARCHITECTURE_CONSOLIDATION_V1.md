@@ -273,3 +273,37 @@ algorithm, threshold, hold, writer or native code changes. This is a new
 public development corpus frozen before its first measurement, not an
 independent reviewer or private blind acceptance. P5 actual results pending;
 performance NOT_MEASURED, independent second review OPEN.
+
+
+## P6 — chronological octave conflict research
+
+P5 exact 07f0ecad / run 48182743584: both compiler jobs fully PASS,
+48/48 sanitized suites, 10026 assertions each, 300 prospective rows exact
+digest 1e72682383d10803e0eb6fa26020d4897c200f502584a49d304897d30accf6a7,
+PCM manifest 357d2b8d1336c7537340b43519f3f83ccb4cef3629eb7c190f7a0cb28bcce494,
+no original overlap, zero artifacts. All 24 additional scalar octave errors
+corrected by P4; 109/180 -> 133/180 correct, 47 held unchanged, zero wrong
+and zero lost correct. Six of 30 true octave-switch cases still receive
+scalar recommendations: three original terminal and three strict pulse
+research (not new P4 errors). The other 90 non-scalar controls held.
+Syncope recovery remains low (2/30). Frozen Legacy diagnostic remains FAIL.
+
+P6 reuses the same scoped original section capture for terminal and actual
+nonterminal scalar sources (strict pulse or metric). No label or extra PCM
+analysis, no source synthesized. Preserve terminal SECTION rows and original
+P3/P4/P5 outcome/profile/PCM digests, separately admit complete original
+research-source boards; no profiles for unconditionally held inputs. Shared
+energy score and competition margin with P4; require one unique winner per
+section, exactly one chronological switch between actual octave candidates,
+at least two contiguous sections on both sides, active source one of the
+winners. Sparse, ambiguous, stable, isolated and unrelated alternatives
+cannot assert a conflict. Only the original-anchor octave competitor set is
+considered, even if P4 selected an alternative. This is a conservative
+exploratory veto, not proof of musical tempo change or a production Hold.
+Independent arithmetic/identity replay before reference evaluation; paired
+veto-only outcomes on both 1000 and 300 corpora, all losses and remaining
+wrong/non-scalar accepts visible. Regression controls for both directions,
+stationarity, missing observations, ties, source/chronology substitutions,
+no scalar profile, cancellation. Native host scoring not changed; existing
+receiver run 48183742928 remains undisturbed. Actual P6 results pending;
+independent review OPEN, performance NOT_MEASURED.

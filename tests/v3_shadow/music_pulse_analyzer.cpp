@@ -15,24 +15,31 @@ int main(){try{
  for(unsigned i=0;i<frames;++i){int q=int(bytes[2*i])+(int(bytes[2*i+1])<<8);if(q>=32768)q-=65536;pcm[i]=float(q)/32768;}
  smart_tempo::rhythm_pulse_research::Assessment pulse,strict;
  using smart_tempo::rhythm_pulse_research::SectionCandidate;
- std::vector<SectionCandidate> sections;
+ std::vector<SectionCandidate> sections,research_sections;
  std::optional<Identity> section_choice;
+ std::optional<smart_tempo::rhythm_pulse_research::SectionTransition> transition;
+ unsigned research_view=0,transition_view=0;
  ShadowSession session(rate,1,frames);session.push(0,pcm.data(),pcm.size());
  const auto r=session.finish([&](const ShadowResult& captured,const FeatureRun& raw,GlobalMeasurements& measured,const Checkpoint& checkpoint){
   pulse=smart_tempo::rhythm_pulse_research::assess(captured,raw,checkpoint,&measured);
   strict=smart_tempo::rhythm_pulse_research::qualify(pulse,captured,checkpoint,&measured);
   const auto& d=captured.decision;
+  using namespace smart_tempo::rhythm_pulse_research;
   if(d.source){
-   const auto& v=captured.views.at(d.view);
-   const auto span=v.global.observations.at(0).decoded;
-   if(span.begin!=raw.decoded.begin||span.end!=raw.decoded.end)throw std::logic_error("section extent");
-   const auto weights=smart_tempo::rhythm_pulse_research::weighted_events(v.global.onsets.at(0),raw,rate,checkpoint);
-   auto& board=measured.board(d.view,checkpoint);
-   for(const auto& p:v.global.pulses){
-    (void)board.get(p,checkpoint);
-    sections.push_back({p.id,p.bpm,smart_tempo::rhythm_pulse_research::section_profile(p,weights,span,rate,checkpoint)});
+   sections=collect_section_board(captured,raw,measured,d.view,checkpoint);
+   section_choice=section_preference(sections,*d.source,rate,checkpoint);
+   transition_view=d.view;
+   transition=section_transition(sections,*d.source,section_choice.value_or(*d.source),rate,checkpoint);
+  }else{
+   const auto pref=captured.tactus?captured.tactus->preference:std::nullopt;
+   std::optional<Identity> source;
+   if(strict.preference){source=strict.preference->source;research_view=4;}
+   else if(pref){source=pref->source;research_view=pref->view;}
+   if(source){
+    research_sections=collect_section_board(captured,raw,measured,research_view,checkpoint);
+    transition_view=research_view;
+    transition=section_transition(research_sections,*source,*source,rate,checkpoint);
    }
-   section_choice=smart_tempo::rhythm_pulse_research::section_preference(sections,*d.source,rate,checkpoint);
   }
  });
  if(!r.complete||r.decoded!=frames||r.views.size()!=8)throw std::logic_error("incomplete engine result");
@@ -73,10 +80,17 @@ int main(){try{
   if(!d.source||it==sections.end()||it->source==*d.source)throw std::logic_error("section preference provenance");
   std::cout<<"SECTION_PREFERENCE "<<d.view<<' '<<it->source.analysis<<' '<<it->source.serial<<' '<<it->bpm<<'\n';
  }else std::cout<<"SECTION_PREFERENCE NONE\n";
- for(const auto& entry:sections)for(const auto& b:entry.bins)
-  std::cout<<"SECTION "<<d.view<<' '<<entry.source.analysis<<' '<<entry.source.serial<<' '
-   <<b.span.begin<<' '<<b.span.end<<' '<<b.observed<<' '<<b.matched<<' '<<b.weighted_matched<<' '
-   <<b.total<<' '<<b.matched_energy<<' '<<b.peak<<' '<<b.first<<' '<<b.last<<'\n';
+ auto print_sections=[](const char* tag,unsigned view,const std::vector<SectionCandidate>& list){
+  for(const auto& entry:list)for(const auto& b:entry.bins)
+   std::cout<<tag<<' '<<view<<' '<<entry.source.analysis<<' '<<entry.source.serial<<' '
+    <<b.span.begin<<' '<<b.span.end<<' '<<b.observed<<' '<<b.matched<<' '<<b.weighted_matched<<' '
+    <<b.total<<' '<<b.matched_energy<<' '<<b.peak<<' '<<b.first<<' '<<b.last<<'\n';
+ };
+ print_sections("SECTION",d.view,sections);
+ print_sections("RESEARCH_SECTION",research_view,research_sections);
+ if(transition)std::cout<<"TRANSITION "<<transition_view<<' '<<transition->early.analysis<<' '<<transition->early.serial<<' '
+    <<transition->late.analysis<<' '<<transition->late.serial<<' '<<transition->boundary<<'\n';
+ else std::cout<<"TRANSITION NONE\n";
  std::cout<<"COMPLETE "<<frames<<'\n';
  return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

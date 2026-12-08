@@ -121,9 +121,9 @@ def run_case(binary, case, analyze_pcm):
     pcm=render(case)
     if len(pcm)!=matrix.FRAMES*2:
         raise ValueError("prospective PCM extent")
-    row,profile,section=analyze_pcm(binary,pcm,score_case(case))
+    row,profile,section,transition=analyze_pcm(binary,pcm,score_case(case))
     digest=hashlib.sha256(pcm).hexdigest()
-    if row["pcm_sha256"]!=digest or section["pcm_sha256"]!=digest:
+    if row["pcm_sha256"]!=digest or section["pcm_sha256"]!=digest or transition["pcm_sha256"]!=digest:
         raise ValueError("prospective PCM binding")
     cid,family,bpm,_=case
     pair=None
@@ -131,12 +131,14 @@ def run_case(binary, case, analyze_pcm):
         x,y=row["strict_layer_bpms"]
         pair="correct_pair" if any(abs(x-a)<=matrix.TOLERANCE and abs(y-b)<=matrix.TOLERANCE
             for a,b in ((bpm,bpm*2/3),(bpm*2/3,bpm))) else "unexpected_pair"
-    return {"case_id":cid,"family":family,"reference_kind":"non_scalar" if family in NON_SCALAR else "scalar",
+    result={"case_id":cid,"family":family,"reference_kind":"non_scalar" if family in NON_SCALAR else "scalar",
             "pcm_sha256":digest,"baseline":dict(row["baseline"],family=family),
             "before":dict(section["before"],family=family),"after":dict(section["after"],family=family),
             "section_source":section["source"],"strict_pair":pair,
             "strict_layer_sources":row["strict_layer_sources"],
             "selected_profile":profile is not None}
+    return result,dict(transition,family=family,before=dict(transition["before"],family=family),
+                       after=dict(transition["after"],family=family))
 
 def evaluate(binary, analyze_pcm, jobs):
     expected=cases()

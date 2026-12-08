@@ -105,6 +105,11 @@ def parse_sections(text):
             raise ValueError("held section profile")
         return (original,strict),None
     incumbent=tuple(map(int,head[1:4]))
+    return (original,strict),parse_profile(section_lines,board,incumbent)
+
+def parse_profile(section_lines,board,incumbent):
+    if incumbent not in board:
+        raise ValueError("section anchor not on original board")
     expected=[k for k in board if k[0]==incumbent[0]]
     profiles={}
     for fields in section_lines:
@@ -144,9 +149,9 @@ def parse_sections(text):
         ratio=board[key]/bpm
         if key==incumbent or abs(math.log(ratio/2))<=.008 or abs(math.log(ratio*2))<=.008:
             candidates.append({"source":list(key),"bpm":board[key],"bins":bins})
-    return (original,strict),{"incumbent":list(incumbent),"candidate_count":len(expected),"candidates":candidates}
+    return {"incumbent":list(incumbent),"candidate_count":len(expected),"candidates":candidates}
 
-def replay_section_preference(profile):
+def replay_section_scores(profile):
     """Independent arithmetic replay; no case identity, family or reference."""
     if profile is None or len(profile["candidates"])<2:
         return None
@@ -159,11 +164,40 @@ def replay_section_preference(profile):
             expected=(end-begin)*c["bpm"]/(60.*matrix.RATE)
             values.append((energy/total)*min(1.,energy/(expected*peak)))
         scores.append((c,values))
+    return scores
+
+def replay_section_preference(profile):
+    scores=replay_section_scores(profile)
+    if scores is None:
+        return None
     for c,values in scores:
         if all(v>0 and all(other is c or sv[i]<.92*v
                            for other,sv in scores) for i,v in enumerate(values)):
             return None if c["source"]==profile["incumbent"] else (tuple(c["source"]),c["bpm"])
     return None
+
+def replay_transition(profile,active):
+    """Reference-free replay of a unique sustained octave-winner change."""
+    scores=replay_section_scores(profile)
+    if scores is None:
+        return None
+    winners=[]
+    for i in range(len(scores[0][1])):
+        winning=[c for c,values in scores if values[i]>0 and
+                 all(other is c or other_values[i]<.92*values[i] for other,other_values in scores)]
+        if len(winning)!=1:
+            return None
+        winners.append(winning[0])
+    cuts=[i for i in range(1,len(winners)) if winners[i] is not winners[i-1]]
+    if len(cuts)!=1 or cuts[0]<2 or len(winners)-cuts[0]<2:
+        return None
+    first,last=winners[0],winners[-1]
+    if list(active) not in (first["source"],last["source"]):
+        return None
+    ratio=last["bpm"]/first["bpm"]
+    if abs(math.log(ratio/2))>.008 and abs(math.log(ratio*2))>.008:
+        return None
+    return tuple(first["source"]),tuple(last["source"]),first["bins"][cuts[0]][0]
 
 def parse_section_research(text):
     lines=text.splitlines()
@@ -186,6 +220,74 @@ def parse_section_research(text):
         raise ValueError("section recommendation source/score replay mismatch")
     return receipt,profile,actual
 
+def parse_transition_research(text):
+    lines=text.splitlines()
+    markers=[i for i,line in enumerate(lines) if line.startswith("TRANSITION ")]
+    if markers!=[len(lines)-2]:
+        raise ValueError("transition receipt chronology/cardinality")
+    marker=lines.pop(-2).split()
+    research_lines=[s.split() for s in lines if s.startswith("RESEARCH_SECTION ")]
+    receipt,profile,actual=parse_section_research("\n".join(s for s in lines if not s.startswith("RESEARCH_SECTION ")))
+    strict=receipt[1]
+    if profile is not None:
+        if research_lines:
+            raise ValueError("duplicate terminal research profile")
+        witness=profile
+        active=actual[0] if actual is not None else tuple(profile["incumbent"])
+    else:
+        pref=strict[2] if strict[2] is not None else strict[1]
+        if pref is None:
+            if research_lines:
+                raise ValueError("research profile without scalar source")
+            witness=None
+            active=None
+        else:
+            active=pref[0]
+            witness=parse_profile(research_lines,strict[0][2],active)
+    expected=replay_transition(witness,active)
+    if marker==["TRANSITION","NONE"]:
+        observed=None
+    elif len(marker)==7:
+        view,a,s,b,t,boundary=map(int,marker[1:])
+        observed=((view,a,s),(view,b,t),boundary)
+    else:
+        raise ValueError("transition receipt shape")
+    if observed!=expected:
+        raise ValueError("transition source/chronology replay mismatch")
+    return receipt,profile,actual,witness,observed
+
+def evaluate_transition(case,receipt,section,witness,observed):
+    before=section["after"]
+    after=before if observed is None else matrix.outcome(case,(None,"section_transition_conflict",receipt[0][0][2]))
+    if (witness is None)!=(before["bpm"] is None):
+        raise ValueError("transition scalar profile coverage")
+    return {"case_id":section["case_id"],"family":section["family"],"pcm_sha256":section["pcm_sha256"],
+            "before":before,"after":after,"profile":witness,
+            "transition":None if observed is None else {"early":list(observed[0]),"late":list(observed[1]),"boundary":observed[2]}}
+
+def summarize_transitions(corpus,rows,baseline_rows):
+    if [(r["case_id"],r["family"],r["pcm_sha256"],r["before"]) for r in rows]!=[
+            (r["case_id"],r["family"],r["pcm_sha256"],r["after"]) for r in baseline_rows]:
+        raise ValueError("transition paired baseline coverage")
+    counts=defaultdict(Counter)
+    for r in rows:
+        a,b=r["before"]["result"],r["after"]["result"]
+        c=counts[r["family"]]
+        c["cases"]+=1
+        c["before_"+a]+=1
+        c["after_"+b]+=1
+        c["conflicts"]+=int(r["transition"] is not None)
+        c["lost_correct"]+=int(a=="correct" and b!="correct")
+        c["removed_wrong"]+=int(a.startswith("wrong_") and not b.startswith("wrong_"))
+        c["removed_non_scalar_accept"]+=int(a=="non_scalar_accept" and b=="non_scalar_hold")
+        if r["transition"] is not None and (r["before"]["bpm"] is None or r["after"]["bpm"] is not None):
+            raise ValueError("transition is veto-only")
+        print(json.dumps({"schema":"v3_music_section_transition_row_v1","corpus":corpus,**r},sort_keys=True,allow_nan=False))
+    print(json.dumps({"schema":"v3_music_section_transition_v1","corpus":corpus,"cases":len(rows),
+                      "by_family":{k:dict(v) for k,v in counts.items()},
+                      "result_rows_sha256":hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False) for r in rows).encode("ascii")).hexdigest(),
+                      "product_change":"NONE","native":"NOT_RUN","acceptance":"NOT_ATTESTED"},sort_keys=True,allow_nan=False))
+
 def evaluate_section(case,receipt,row,actual):
     previous=row["strict_pulse_research"]
     candidate=previous
@@ -201,10 +303,11 @@ def analyze_pcm(binary,pcm,case):
     p=subprocess.run([str(binary)],input=pcm,capture_output=True,timeout=90)
     if p.returncode or p.stderr:
         raise RuntimeError(f"{case[0]} analyzer failed: {p.stderr[-500:]!r}")
-    receipt,profile,actual=parse_section_research(p.stdout.decode("ascii"))
+    receipt,profile,actual,witness,observed=parse_transition_research(p.stdout.decode("ascii"))
     row=evaluate_strict(case,receipt)
     row["pcm_sha256"]=hashlib.sha256(pcm).hexdigest()
-    return row,profile,evaluate_section(case,receipt,row,actual)
+    section=evaluate_section(case,receipt,row,actual)
+    return row,profile,section,evaluate_transition(case,receipt,section,witness,observed)
 
 def run_case(binary,case):
     return analyze_pcm(binary,matrix.render(case),case)
@@ -221,8 +324,9 @@ def main():
                         str(ROOT/"music_pulse_analyzer.cpp"),"-o",str(binary)],check=True,timeout=300)
         with ThreadPoolExecutor(max_workers=a.jobs) as pool:
             captures=list(pool.map(lambda c:run_case(binary,c),expected))
-        prospective_rows=prospective.evaluate(binary,analyze_pcm,a.jobs)
-    rows=[row for row,_,_ in captures]
+        prospective_captures=prospective.evaluate(binary,analyze_pcm,a.jobs)
+    prospective_rows=[row for row,_ in prospective_captures]
+    rows=[row for row,_,_,_ in captures]
     if [r["case_id"] for r in rows]!=[c[0] for c in expected]:
         raise ValueError("matrix coverage")
     digest=hashlib.sha256("\n".join(r["pcm_sha256"] for r in rows).encode("ascii")).hexdigest()
@@ -234,7 +338,7 @@ def main():
     if row_digest!="9ef15e85f1faa6c9f15ebcdb5a1ff715f9192bce7180f75fde29a4f04f225a60":
         raise ValueError("consolidation changed measured outcome rows: "+row_digest)
     diagnostics=[]
-    for row,profile,_ in captures:
+    for row,profile,_,_ in captures:
         if profile is not None:
             diagnostics.append(dict(profile,case_id=row["case_id"],family=row["family"],
                                     pcm_sha256=row["pcm_sha256"],baseline=row["baseline"]))
@@ -243,7 +347,7 @@ def main():
     profile_digest=hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False) for r in diagnostics).encode("ascii")).hexdigest()
     if profile_digest!="d1cc2e5ab09620a488c01a8ac5589ed8b622256a1374d58297395ced73d22f89":
         raise ValueError("original section profiles drift")
-    section_rows=[item for _,_,item in captures]
+    section_rows=[item for _,_,item,_ in captures]
     section_digest=hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False) for r in section_rows).encode("ascii")).hexdigest()
     if section_digest!="516a00a6131c44ace7988ad5757642c6a61e80397ac8719cb48a1606ed2883c0":
         raise ValueError("qualified P4 comparison drift")
@@ -268,6 +372,11 @@ def main():
                       "pcm_manifest_sha256":digest,"profile_sha256":profile_digest,
                       "product_change":"NONE","native":"NOT_RUN","acceptance":"NOT_ATTESTED"},sort_keys=True,allow_nan=False))
     prospective_report=prospective.summarize(prospective_rows,{r["pcm_sha256"] for r in rows})
+    if (prospective_report["pcm_manifest_sha256"]!="357d2b8d1336c7537340b43519f3f83ccb4cef3629eb7c190f7a0cb28bcce494" or
+        prospective_report["result_rows_sha256"]!="1e72682383d10803e0eb6fa26020d4897c200f502584a49d304897d30accf6a7"):
+        raise ValueError("qualified P5 corpus or comparison drift")
+    summarize_transitions("original",[item for _,_,_,item in captures],section_rows)
+    summarize_transitions("prospective",[item for _,item in prospective_captures],prospective_rows)
     for item in prospective_rows:
         print(json.dumps({"schema":"v3_music_prospective_stress_row_v1",**item},sort_keys=True,allow_nan=False))
     print(json.dumps(prospective_report,sort_keys=True,allow_nan=False))
