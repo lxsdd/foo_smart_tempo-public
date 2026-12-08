@@ -117,8 +117,12 @@ def audit_case(case, inp, frames, rate):
             "resources": runtime,
             "resource_scope": "isolated_original_host_start_through_receipt_observation_with_comparator_integrity_checks_before_shutdown"}
 
-def audit(manifest, run, run_id, attempt, architecture):
-    inputs=validate_inputs(manifest)
+def audit(manifest, run, run_id, attempt, architecture, *, music_shard=False):
+    if music_shard:
+        from music_matrix_native import validate_manifest
+        inputs=validate_manifest(manifest)
+    else:
+        inputs=validate_inputs(manifest)
     if (architecture not in ("x86","x64") or
             re.fullmatch(r"[1-9][0-9]*",run_id) is None or re.fullmatch(r"[1-9][0-9]*",attempt) is None):
         raise ReceiptError("invalid expected Legacy run identity")

@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Separate public music shard scorer using original native receipt auditors."""
+import argparse
+from collections import Counter, defaultdict
+import copy
+import hashlib
+import json
+from pathlib import Path
+import re
+import music_matrix_native as shard
+from audit_smart_tempo_v3_probe_receipts import audit_architecture_pair, audit as audit_v3
+from audit_smart_tempo_v3_legacy_probe_receipts import audit as audit_legacy
+from generate_smart_tempo_v3_corpus import normalized_float32_pcm_sha256
+
+def checked_manifest(path, expected):
+    raw=path.read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=expected:
+        raise ValueError("music shard manifest hash drift")
+    m=json.loads(raw)
+    ids=shard.validate_manifest(m)
+    for row in ids.values():
+        wav=(path.parent/"inputs"/row["file"]).read_bytes()
+        pcm=wav[44:]
+        if (len(wav)!=768044 or hashlib.sha256(wav).hexdigest()!=row["wav_sha256"] or
+                hashlib.sha256(pcm).hexdigest()!=row["pcm16_sha256"] or
+                normalized_float32_pcm_sha256(pcm)!=row["pcm_sha256"]):
+            raise ValueError("music shard actual carrier hash/extent mismatch")
+    return m
+
+def outcome(case,bpm):
+    ref=shard.matrix.reference(case)
+    if not ref:
+        return "non_scalar_hold" if bpm is None else "non_scalar_accept"
+    if bpm is None:
+        return "held"
+    return "correct" if any(abs(bpm-t)<=shard.matrix.TOLERANCE for t in ref) else "wrong"
+
+def admit(m,runs,run_id,attempt):
+    if len(runs)!=4:
+        raise ValueError("four native runs required")
+    w,x,lw,lx=runs
+    p=audit_architecture_pair(m,w,x,run_id=run_id,run_attempt=attempt,music_shard=True)
+    old=[audit_legacy(m,r,run_id,attempt,a,music_shard=True)
+         for r,a in zip((lw,lx),("x86","x64"))]
+    maps=[{c["case_id"]:c for c in r["cases"]} for r in old]
+    for cid in shard.validate_manifest(m):
+        a,b=maps[0][cid],maps[1][cid]
+        if a["held"]!=b["held"] or (not a["held"] and abs(a["bpm"]-b["bpm"])>.20):
+            raise ValueError("Legacy music shard terminal architecture mismatch")
+    return p,maps
+
+def reject_mutations(m,runs,run_id,attempt):
+    rejected=[]
+    def reject(name,fn):
+        try:
+            fn()
+        except (ValueError,TypeError,KeyError):
+            rejected.append(name)
+        else:
+            raise ValueError("music shard mutation accepted: "+name)
+    v=copy.deepcopy(runs[0]);v["fixtures"].pop()
+    reject("missing_v3_case",lambda:audit_v3(m,v,music_shard=True))
+    v=copy.deepcopy(runs[0]);v["fixtures"][0]["pcm_sha256"]="0"*64
+    reject("forged_v3_pcm",lambda:audit_v3(m,v,music_shard=True))
+    v=copy.deepcopy(runs[2]);v["fixtures"][0]["runtime"]["decode_frames"]+=1
+    reject("forged_legacy_frames",lambda:audit_legacy(m,v,run_id,attempt,"x86",music_shard=True))
+    v=copy.deepcopy(runs[2]);v["run_id"]+="-stale"
+    reject("stale_legacy_run",lambda:audit_legacy(m,v,run_id,attempt,"x86",music_shard=True))
+    reject("frozen_v3_gate_rejects_shard",lambda:audit_v3(m,runs[0]))
+    reject("frozen_legacy_gate_rejects_shard",lambda:audit_legacy(m,runs[2],run_id,attempt,"x86"))
+    return rejected
+
+def score(m,runs,run_id,attempt,qualification_sha):
+    ids=shard.validate_manifest(m)
+    if re.fullmatch(r"[0-9a-f]{40}",qualification_sha) is None:
+        raise ValueError("qualification SHA")
+    parity,old=admit(m,runs,run_id,attempt)
+    rejected=reject_mutations(m,runs,run_id,attempt)
+    reports=[]
+    # Only now use reference labels. Both engines have already completed.
+    for arch,raw,legacy in zip(("x86","x64"),runs[:2],old):
+        vm={r["case_id"]:r["result"] for r in raw["fixtures"]}
+        counts=defaultdict(Counter)
+        cases=[]
+        for case in shard.shard_cases(m["shard"]):
+            cid,family,_,_=case
+            v,l=vm[cid],legacy[cid]
+            a,b=outcome(case,v["bpm"]),outcome(case,l["bpm"])
+            ref=shard.matrix.reference(case)
+            candidates=[p["bpm"] for view in v["receipt"]["views"] for p in view["board"]]
+            recall=bool(ref) and any(abs(p-t)<=shard.matrix.TOLERANCE for p in candidates for t in ref)
+            row=counts[family]
+            row["cases"]+=1
+            row["v3_"+a]+=1
+            row["legacy_"+b]+=1
+            row["v3_candidate_present"]+=int(recall)
+            row["v3_only_correct"]+=int(a=="correct" and b!="correct")
+            row["legacy_only_correct"]+=int(b=="correct" and a!="correct")
+            cases.append({"case_id":cid,"family":family,"v3_bpm":v["bpm"],
+                          "legacy_bpm":l["bpm"],"v3_reason":v["reason"],
+                          "v3_outcome":a,"legacy_outcome":b,"v3_candidate_present":recall,
+                          "pcm16_sha256":ids[cid]["pcm16_sha256"]})
+        reports.append({"architecture":arch,"by_family":{k:dict(v) for k,v in counts.items()},"cases":cases})
+    return {"schema":"smart_tempo_v3_music_native_shard_v1","shard":m["shard"],
+            "cases_per_arch":len(ids),"host_observations":4*len(ids),"matrix_total":1000,
+            "full_matrix":False,"qualification_sha":qualification_sha,
+            "run_id":run_id,"attempt":attempt,"engine_sha":runs[0]["engine_sha"],
+            "legacy_sha":runs[2]["engine_sha"],"v3_architecture_parity":parity["paired_cases"],
+            "legacy_architecture_parity":len(ids),"reports":reports,
+            "actual_mutations_rejected":rejected,
+            "performance_comparison":"NOT_MEASURED","product_acceptance":"NOT_ATTESTED"}
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    sub=p.add_subparsers(dest="action",required=True)
+    for action in ("validate","score"):
+        a=sub.add_parser(action)
+        a.add_argument("--manifest",type=Path,required=True)
+        a.add_argument("--sha",required=True)
+        if action=="score":
+            for name in ("v3-win32","v3-x64","legacy-win32","legacy-x64"):
+                a.add_argument("--"+name,type=Path,required=True)
+            for name in ("run-id","attempt","qualification-sha"):
+                a.add_argument("--"+name,required=True)
+    a=p.parse_args()
+    m=checked_manifest(a.manifest,a.sha)
+    if a.action=="score":
+        runs=[json.loads(path.read_text(encoding="utf-8-sig")) for path in
+              (a.v3_win32,a.v3_x64,a.legacy_win32,a.legacy_x64)]
+        print(json.dumps(score(m,runs,a.run_id,a.attempt,a.qualification_sha),
+                         sort_keys=True,allow_nan=False))
+
+if __name__=="__main__":
+    main()

@@ -6,7 +6,8 @@ param(
   [Parameter(Mandatory)][string]$CorpusRoot,
   [Parameter(Mandatory)][string]$OutputPath,
   [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string]$EngineSha,
-  [ValidateSet('v3','legacy')][string]$Variant='v3'
+  [ValidateSet('v3','legacy')][string]$Variant='v3',
+  [ValidatePattern('^[0-9a-f]{64}$')][string]$MusicManifestSha
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -79,9 +80,16 @@ $outputFull=[IO.Path]::GetFullPath($OutputPath)
 if (-not $corpus.StartsWith($tempRoot,[StringComparison]::OrdinalIgnoreCase) -or -not $outputFull.StartsWith($tempRoot,[StringComparison]::OrdinalIgnoreCase)) { throw 'Corpus and receipt output must remain under RUNNER_TEMP' }
 $component=(Resolve-Path -LiteralPath $ComponentDll).Path
 $manifest=Get-Content -LiteralPath (Join-Path $corpus 'input_manifest.json') -Raw | ConvertFrom-Json
-if ($manifest.fixture_count -ne 12 -or $manifest.fixtures.Count -ne 12) { throw 'Frozen input manifest incomplete' }
+if ($MusicManifestSha) {
+  if (-not $env:V3_PYTHON_EXE) { throw 'Verified Python required for music shard admission' }
+  & $env:V3_PYTHON_EXE tools/score_smart_tempo_v3_music_shard.py validate --manifest (Join-Path $corpus 'input_manifest.json') --sha $MusicManifestSha
+  if ($LASTEXITCODE -ne 0 -or $manifest.schema -cne 'smart_tempo_v3_music_shard_inputs_v1') { throw 'Music shard manifest rejected' }
+} else {
+  if ($manifest.schema -cne 'smart_tempo_v3_native_inputs_v1' -or $manifest.fixture_count -ne 12 -or $manifest.fixtures.Count -ne 12) { throw 'Frozen input manifest incomplete' }
+}
 Assert-PE $component $spec[2]
 $hostBase=Join-Path $env:RUNNER_TEMP (('v3-host-'+$Architecture)+$(if ($Variant -ceq 'legacy') { '-legacy' } else { '' }))
+if ($MusicManifestSha) { $hostBase += '-music-shard' }
 if (Test-Path -LiteralPath $hostBase) { throw 'Isolated host directory not fresh' }
 $installer=Join-Path $env:RUNNER_TEMP ('foobar-'+$Architecture+'.exe')
 if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) { Invoke-WebRequest -Uri $spec[0] -OutFile $installer }

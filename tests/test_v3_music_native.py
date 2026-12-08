@@ -50,5 +50,24 @@ class MusicNativeTests(unittest.TestCase):
         self.assertEqual(len(wav),768044)
         self.assertNotEqual(hashlib.sha256(pcm).hexdigest(),normalized_float32_pcm_sha256(pcm))
 
+    def test_scoring_after_original_admission(self):
+        import score_smart_tempo_v3_music_shard as s
+        from unittest.mock import patch
+        with patch.object(s,"admit",side_effect=ValueError("native proof missing")) as gate:
+            with self.assertRaisesRegex(ValueError,"native proof missing"):
+                s.score(manifest(),[{}, {}, {}, {}],"123","1","a"*40)
+            gate.assert_called_once()
+        c=m.shard_cases(0)[0]
+        self.assertEqual(s.outcome(c,m.matrix.reference(c)[0]),"correct")
+        self.assertEqual(s.outcome(c,None),"held")
+        self.assertEqual(s.outcome(c,999),"wrong")
+
+    def test_original_auditors_default_to_frozen_protocol(self):
+        from audit_smart_tempo_v3_probe_receipts import audit
+        from audit_smart_tempo_v3_legacy_probe_receipts import audit as legacy
+        for fn in (lambda:audit(manifest(),{}),lambda:legacy(manifest(),{},"123","1","x86")):
+            with self.assertRaises(ValueError):
+                fn()
+
 if __name__=="__main__":
     unittest.main()

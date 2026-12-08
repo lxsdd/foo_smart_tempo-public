@@ -127,6 +127,13 @@ jobs:
           $music = Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-music-shard'
           & $env:V3_PYTHON_EXE tools/music_matrix_native.py --root $music --frozen (Join-Path $env:V3_CORPUS 'input_manifest.json') --header 'tests/v3_shadow/qualification_fixture_specs.hpp' --shard 0
           if ($LASTEXITCODE -ne 0) { throw 'Music shard input preparation failed' }
+          $combined = Join-Path $music 'qualification_fixture_specs.hpp'
+          $text = Get-Content -LiteralPath $combined -Raw
+          if ($text -match '(?i)bpm|reference|beat_grid|class|tempo_label') { throw 'Oracle leaked into combined carrier header' }
+          Copy-Item -LiteralPath $combined -Destination 'tests/v3_shadow/qualification_fixture_specs.hpp' -Force
+          if ((Get-FileHash -LiteralPath $combined).Hash -cne (Get-FileHash -LiteralPath 'tests/v3_shadow/qualification_fixture_specs.hpp').Hash) { throw 'Combined fixture header copy drift' }
+          "V3_MUSIC_CORPUS=$music" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "V3_MUSIC_SHA=$((Get-FileHash -LiteralPath (Join-Path $music 'input_manifest.json') -Algorithm SHA256).Hash.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Checkout pinned public foobar2000 SDK
         uses: actions/checkout@v4
@@ -317,6 +324,16 @@ jobs:
         run: |
           & $env:V3_PYTHON_EXE tools/score_smart_tempo_v3_native_matrix.py --manifest (Join-Path $env:V3_CORPUS 'input_manifest.json') --references (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-references.json') --manifest-sha256 $env:V3_MANIFEST_SHA256 --references-sha256 $env:V3_REFERENCES_SHA256 --v3-win32 (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-Win32.json') --v3-x64 (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-x64.json') --legacy-win32 (Join-Path $env:RUNNER_TEMP 'smart-tempo-legacy-Win32.json') --legacy-x64 (Join-Path $env:RUNNER_TEMP 'smart-tempo-legacy-x64.json') --projection (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-scorecard-projection.json') --ci-run-id $env:GITHUB_RUN_ID --ci-run-attempt $env:GITHUB_RUN_ATTEMPT --qualification-sha $env:GITHUB_SHA --output (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-native-scorecard.json')
           if ($LASTEXITCODE -ne 0) { throw 'Complete current-run native comparison rejected' }
+
+      - name: Run first balanced public musical shard through both original engines
+        shell: pwsh
+        run: |
+          foreach ($arch in @('Win32','x64')) {
+            ./tests/run_smart_tempo_v3_native_probe.ps1 -Architecture $arch -ComponentDll "build/v3-host/$arch/foo_smart_tempo.dll" -CorpusRoot $env:V3_MUSIC_CORPUS -OutputPath (Join-Path $env:RUNNER_TEMP "music-v3-$arch.json") -EngineSha $env:V3_ENGINE_SHA -MusicManifestSha $env:V3_MUSIC_SHA
+            ./tests/run_smart_tempo_v3_native_probe.ps1 -Architecture $arch -ComponentDll "build/legacy-comparator/$arch/foo_smart_tempo.dll" -CorpusRoot $env:V3_MUSIC_CORPUS -OutputPath (Join-Path $env:RUNNER_TEMP "music-legacy-$arch.json") -EngineSha '6b7c5445225707848b1fb42bd0bcb89bc04f4e33' -Variant legacy -MusicManifestSha $env:V3_MUSIC_SHA
+          }
+          & $env:V3_PYTHON_EXE tools/score_smart_tempo_v3_music_shard.py score --manifest (Join-Path $env:V3_MUSIC_CORPUS 'input_manifest.json') --sha $env:V3_MUSIC_SHA --run-id $env:GITHUB_RUN_ID --attempt $env:GITHUB_RUN_ATTEMPT --qualification-sha $env:GITHUB_SHA --v3-win32 (Join-Path $env:RUNNER_TEMP 'music-v3-Win32.json') --v3-x64 (Join-Path $env:RUNNER_TEMP 'music-v3-x64.json') --legacy-win32 (Join-Path $env:RUNNER_TEMP 'music-legacy-Win32.json') --legacy-x64 (Join-Path $env:RUNNER_TEMP 'music-legacy-x64.json')
+          if ($LASTEXITCODE -ne 0) { throw 'Music shard original-host comparison rejected' }
 
       - name: Assert source-only and no uploaded-artifact boundary
         shell: pwsh

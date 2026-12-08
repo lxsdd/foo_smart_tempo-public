@@ -1174,26 +1174,31 @@ def validate_case(case, input_row, manifest, label):
             "beat_count": sum(map(len, segments)), "decoded_frames": manifest["frames"]}
 
 
-def audit(manifest, run):
-    if not isinstance(manifest, dict) or manifest.get("schema") != "smart_tempo_v3_native_inputs_v1":
-        raise ReceiptError("invalid frozen input manifest")
-    if (manifest.get("sample_rate"), manifest.get("channels"), manifest.get("bits_per_sample"), manifest.get("frames")) != (16000, 1, 16, 384000):
-        raise ReceiptError("input manifest PCM format differs from frozen protocol")
-    fixtures = manifest.get("fixtures")
-    if not isinstance(fixtures, list) or len(fixtures) != 12 or manifest.get("fixture_count") != 12:
-        raise ReceiptError("input fixture inventory incomplete")
-    if set(manifest) != {"schema", "seed", "sample_rate", "channels", "bits_per_sample", "frames", "fixture_count", "fixtures"}:
-        raise ReceiptError("input manifest contains non-input or oracle fields")
-    expected_cases = {f"v3f_{i:04d}" for i in range(1, 13)}
-    if {row.get("case_id") for row in fixtures} != expected_cases:
-        raise ReceiptError("input case identities differ from frozen fixture cohort")
-    for index, row in enumerate(fixtures):
-        if (set(row) != {"index", "case_id", "cohort", "file", "wav_sha256", "pcm_sha256"} or
-                row.get("index") != index or
-                row.get("cohort") != ("development" if index < 6 else "prospective") or
-                not isinstance(row.get("wav_sha256"), str) or len(row["wav_sha256"]) != 64 or
-                not isinstance(row.get("pcm_sha256"), str) or len(row["pcm_sha256"]) != 64):
-            raise ReceiptError("input fixture metadata/hash malformed")
+def audit(manifest, run, *, music_shard=False):
+    if music_shard:
+        from music_matrix_native import validate_manifest
+        validate_manifest(manifest)
+        fixtures = manifest["fixtures"]
+    else:
+        if not isinstance(manifest, dict) or manifest.get("schema") != "smart_tempo_v3_native_inputs_v1":
+            raise ReceiptError("invalid frozen input manifest")
+        if (manifest.get("sample_rate"), manifest.get("channels"), manifest.get("bits_per_sample"), manifest.get("frames")) != (16000, 1, 16, 384000):
+            raise ReceiptError("input manifest PCM format differs from frozen protocol")
+        fixtures = manifest.get("fixtures")
+        if not isinstance(fixtures, list) or len(fixtures) != 12 or manifest.get("fixture_count") != 12:
+            raise ReceiptError("input fixture inventory incomplete")
+        if set(manifest) != {"schema", "seed", "sample_rate", "channels", "bits_per_sample", "frames", "fixture_count", "fixtures"}:
+            raise ReceiptError("input manifest contains non-input or oracle fields")
+        expected_cases = {f"v3f_{i:04d}" for i in range(1, 13)}
+        if {row.get("case_id") for row in fixtures} != expected_cases:
+            raise ReceiptError("input case identities differ from frozen fixture cohort")
+        for index, row in enumerate(fixtures):
+            if (set(row) != {"index", "case_id", "cohort", "file", "wav_sha256", "pcm_sha256"} or
+                    row.get("index") != index or
+                    row.get("cohort") != ("development" if index < 6 else "prospective") or
+                    not isinstance(row.get("wav_sha256"), str) or len(row["wav_sha256"]) != 64 or
+                    not isinstance(row.get("pcm_sha256"), str) or len(row["pcm_sha256"]) != 64):
+                raise ReceiptError("input fixture metadata/hash malformed")
     if not isinstance(run, dict) or run.get("schema") != "smart_tempo_v3_probe_run_v1" or set(run) != {
             "schema", "run_id", "engine_sha", "architecture", "variant", "fixtures"}:
         raise ReceiptError("invalid native probe run schema")
@@ -1266,7 +1271,7 @@ def _audit_tracking_pair(left, right, label):
     return views, windows
 
 
-def audit_architecture_pair(manifest, win32, x64, *, run_id, run_attempt):
+def audit_architecture_pair(manifest, win32, x64, *, run_id, run_attempt, music_shard=False):
     """Compare only independently admitted original-host results, without labels.
 
     Decoder chunk partition and resource use may differ. The measured terminal
@@ -1277,7 +1282,7 @@ def audit_architecture_pair(manifest, win32, x64, *, run_id, run_attempt):
     for name, value in (("run_id", run_id), ("run_attempt", run_attempt)):
         if not isinstance(value, str) or re.fullmatch(r"[1-9][0-9]*", value) is None:
             raise ReceiptError(f"invalid expected CI {name}")
-    reports = [audit(manifest, run) for run in (win32, x64)]
+    reports = [audit(manifest, run, music_shard=music_shard) for run in (win32, x64)]
     for report, architecture in zip(reports, ("x86", "x64")):
         if (report["architecture"] != architecture or
                 report["run_id"] != f"gha-{run_id}-{run_attempt}-{architecture}"):
