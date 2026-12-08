@@ -351,4 +351,40 @@ inline Assessment qualify(const Assessment& original,const ShadowResult& r,const
  }
  poll.check();return out;
 }
+// One value-owned observation from the original capture. The portable and
+// native research consumers share this function; neither can select a BPM
+// for the terminal Fusion or keep references to the transient feature run.
+struct ResearchEvidence {
+ Assessment pulse,strict;
+ std::vector<SectionCandidate> sections,research_sections;
+ std::optional<Identity> section_choice;
+ std::optional<SectionTransition> transition;
+ unsigned research_view=0,transition_view=0;
+};
+inline ResearchEvidence collect_research(const ShadowResult& r,const FeatureRun& raw,
+ GlobalMeasurements& measured,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
+ if(!r.complete||!r.rate||!measured.bound(r.views,r.rate))throw std::invalid_argument("research capture scope");
+ ResearchEvidence out;
+ out.pulse=assess(r,raw,checkpoint,&measured);
+ out.strict=qualify(out.pulse,r,checkpoint,&measured);
+ const auto& d=r.decision;
+ if(d.source){
+  out.sections=collect_section_board(r,raw,measured,d.view,checkpoint);
+  out.section_choice=section_preference(out.sections,*d.source,r.rate,checkpoint);
+  out.transition_view=d.view;
+  out.transition=section_transition(out.sections,*d.source,out.section_choice.value_or(*d.source),r.rate,checkpoint);
+ }else{
+  const auto pref=r.tactus?r.tactus->preference:std::nullopt;
+  std::optional<Identity> source;
+  if(out.strict.preference){source=out.strict.preference->source;out.research_view=4;}
+  else if(pref){source=pref->source;out.research_view=pref->view;}
+  if(source){
+   out.research_sections=collect_section_board(r,raw,measured,out.research_view,checkpoint);
+   out.transition_view=out.research_view;
+   out.transition=section_transition(out.research_sections,*source,*source,r.rate,checkpoint);
+  }
+ }
+ poll.check();return out;
+}
 } // namespace

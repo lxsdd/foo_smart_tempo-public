@@ -16,11 +16,40 @@ unsigned passed=0,failed=0;
 void check(bool ok,const char* name){std::cout<<(ok?"PASS ":"FAIL ")<<name<<'\n';ok?++passed:++failed;}
 template<class F> void reject(F fn,const char* name){bool caught=false;try{fn();}catch(const std::invalid_argument&){caught=true;}check(caught,name);}
 std::vector<float> signal(unsigned rate,unsigned seconds,bool accented){std::vector<float> pcm(rate*seconds);if(accented)for(unsigned n=0;n<seconds*4;++n){auto at=rate/10+n*rate/4;double amp=n%2?.25:.75;for(unsigned j=0;j<100&&at+j<pcm.size();++j)pcm[at+j]=float(amp*std::exp(-double(j)/40)*std::sin(2*pi*730*j/rate));}return pcm;}
-CapturedShadow run(const std::vector<float>& pcm,unsigned rate){Sha256 hash;update_pcm(hash,pcm.data(),pcm.size());CaptureContract c{{rate,1,4},pcm.size(),hash.finish()};bool sent=false;return capture([&]()->Block<float>{if(sent)return {PullKind::eof,{},nullptr,0};sent=true;return {PullKind::data,c.format,pcm.data(),pcm.size()};},c);}
+CapturedShadow run(const std::vector<float>& pcm,unsigned rate,ResearchCapture research=ResearchCapture::disabled,std::size_t chunk=0){
+ Sha256 hash;update_pcm(hash,pcm.data(),pcm.size());CaptureContract c{{rate,1,4},pcm.size(),hash.finish()};std::size_t pos=0;
+ return capture([&]()->Block<float>{if(pos==pcm.size())return {PullKind::eof,{},nullptr,0};const auto n=std::min(chunk?chunk:pcm.size(),pcm.size()-pos);auto p=pcm.data()+pos;pos+=n;return {PullKind::data,c.format,p,n};},c,{},360000,research);
+}
 int main(){try{
  constexpr unsigned rate=8000;
  auto original=run(signal(rate,20,true),rate);const auto& data=original.data();const auto record=host_result_json(original);
  check(data.eof_observed&&data.rhythm.complete&&data.rhythm.decision.source&&data.rhythm.slower.size()==2&&!data.rhythm.sections.empty(),"actual accented PCM has complete original acoustic evidence");
+ check(!data.pulse_research&&record.find("\"pulse_research_evidence\"")==std::string::npos,"default native capture remains byte-compatible and research disabled");
+ auto pcm_research=signal(rate,20,true);
+ auto researched=run(pcm_research,rate,ResearchCapture::enabled),chunked=run(pcm_research,rate,ResearchCapture::enabled,997);
+ const auto& re=researched.data();const auto& ch=chunked.data();
+ check(re.pulse_research&&ch.pulse_research&&re.pcm_sha256==ch.pcm_sha256&&re.rhythm.decision.source==data.rhythm.decision.source&&re.rhythm.decision.bpm==data.rhythm.decision.bpm,
+       "opt-in research preserves exact original terminal decision");
+ check(re.pulse_research&&!re.pulse_research->sections.empty(),"actual selected PCM retains complete section board");
+ std::ostringstream a,b,raw_json;
+ smart_tempo::rhythm_pulse_research::write_research_rows(a,re.rhythm,*re.pulse_research);
+ smart_tempo::rhythm_pulse_research::write_research_rows(b,ch.rhythm,*ch.pulse_research);
+ smart_tempo::rhythm_pulse_research::write_research_rows(raw_json,re.rhythm,*re.pulse_research,true);
+ check(a.str()==b.str()&&a.str().find("SECTION ")!=std::string::npos,"research canonical rows chunk invariant");
+ auto new_record=host_result_json(researched);
+ check(new_record.find("\"pulse_research_evidence\":{\"schema\":\"rhythm-pulse-research-rows-v1\",\"rows\":"+raw_json.str()+"}")!=std::string::npos,
+       "native JSON emits exact shared research rows");
+ auto stripped=new_record;const auto where=stripped.find(",\"pulse_research_evidence\":");
+ if(where!=std::string::npos)stripped.erase(where,stripped.size()-where-2);
+ check(where!=std::string::npos&&stripped==record,"opt-in adds only research evidence without altering original receipt");
+ auto corrupted=re;corrupted.pulse_research->sections[0].source.serial+=100000;
+ reject([&]{(void)detail::host_result_data_json(corrupted);},"foreign research board identity rejected");
+ corrupted=re;corrupted.pulse_research->sections[0].bins[0].matched++;
+ reject([&]{(void)detail::host_result_data_json(corrupted);},"forged research matched count rejected");
+ corrupted=re;corrupted.pulse_research.reset();check(host_result_json(researched)==new_record,"detached research edits cannot alter sealed native receipt");
+ auto silence=run(signal(rate,1,false),rate,ResearchCapture::enabled);
+ check(silence.data().pulse_research&&silence.data().pulse_research->sections.empty()&&silence.data().pulse_research->research_sections.empty(),
+       "complete unconditionally held capture records explicit no research source");
  const auto* address=&data;const auto* rows=data.rhythm.sections.data();const auto* slower=data.rhythm.slower.data();
  // Deliberate edits to an untrusted, detached research copy. A structurally
  // plausible score change cannot be authenticated by replay after raw feature

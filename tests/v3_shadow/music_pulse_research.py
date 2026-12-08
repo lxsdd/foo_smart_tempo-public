@@ -283,9 +283,14 @@ def summarize_transitions(corpus,rows,baseline_rows):
         if r["transition"] is not None and (r["before"]["bpm"] is None or r["after"]["bpm"] is not None):
             raise ValueError("transition is veto-only")
         print(json.dumps({"schema":"v3_music_section_transition_row_v1","corpus":corpus,**r},sort_keys=True,allow_nan=False))
+    digest=hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False) for r in rows).encode("ascii")).hexdigest()
+    frozen={"original":"930382dacacffd6629b5637d1929ede4ae6ce2cca7109a0d4c189b70531f4e2e",
+            "prospective":"865938bebe38c173921fce278e740f094de970323518ee24508bf4cb6a25f513"}
+    if digest!=frozen.get(corpus):
+        raise ValueError("qualified P6 transition evidence drift: "+digest)
     print(json.dumps({"schema":"v3_music_section_transition_v1","corpus":corpus,"cases":len(rows),
                       "by_family":{k:dict(v) for k,v in counts.items()},
-                      "result_rows_sha256":hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False) for r in rows).encode("ascii")).hexdigest(),
+                      "result_rows_sha256":digest,
                       "product_change":"NONE","native":"NOT_RUN","acceptance":"NOT_ATTESTED"},sort_keys=True,allow_nan=False))
 
 def evaluate_section(case,receipt,row,actual):

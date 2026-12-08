@@ -307,3 +307,48 @@ stationarity, missing observations, ties, source/chronology substitutions,
 no scalar profile, cancellation. Native host scoring not changed; existing
 receiver run 48183742928 remains undisturbed. Actual P6 results pending;
 independent review OPEN, performance NOT_MEASURED.
+
+
+## P7a — single capture-owned pulse research contract (prepared)
+
+P6 source 8ab807a2, CI 48185122453 still running at preparation. Native
+P4 receiver 9e136157, CI 48183742928 still running; its original MSVC
+research regression and frozen host gates already completed successfully.
+Do not interrupt either run. P7a shares the exact portable P6 research
+collector with an explicit opt-in immutable decoder capture. The original
+normal capture remains default-off; no new native host activation or
+algorithm/terminal/write changes. The canonical ASCII rows are emitted by
+one bounded streaming serializer as either portable lines or JSON strings;
+no second analysis, duplicated selection policy or raw feature lifetime
+extension. The native JSON adds only an optional separately versioned field.
+Validate original source order, BPM, section geometry and matched frames,
+strict projection and section/transition replay before publication. Raw RMS
+energy remains capture-owned descriptive evidence, not independently
+re-extracted. Tests use actual PCM, different decoder chunking, unchanged
+original receipt bytes, sealed ownership, invalid identity and matched count,
+and explicit held/silence evidence. Existing P3/P4/P5 digests remain hard
+gates. Next: receiver-side independent Python receipt admission, native
+SDK opt-in only on reviewed exact donor, architecture paired replay and
+separate comparative scorecard. No native P4/P6 research result claimed;
+independent review OPEN, performance NOT_MEASURED.
+
+Receiver adapter for the fixed 24-second mono 16-kHz public musical cohort:
+reconstruct portable rows exclusively from already admitted native board and
+exact source/index objects. Verify full original matched-frame counts and
+endpoints, onset membership and observed count bounds for every section
+row, even rivals outside the projected octave set. Then reuse independent
+P4/P6 arithmetic/chronology replay. Contract regressions include missing
+research field, stale index, foreign source, changed matched/observed
+frames, forged counts, omitted candidate rows, wrong transition and
+wrong extent. This is not a substitute for the full receiver host audit
+or independent acoustic RMS extraction. Native SDK opt-in and actual
+paired native comparison still pending.
+
+P6 actual exact 8ab807a2 portable CI 48185122453: both GCC and Clang
+48/48, 10035 assertions each. Original 1000 transition digest
+930382dacacffd6629b5637d1929ede4ae6ce2cca7109a0d4c189b70531f4e2e
+(no conflicts, no changed outcomes); prospective 300 digest
+865938bebe38c173921fce278e740f094de970323518ee24508bf4cb6a25f513
+(two of six octave-switch accepts removed, zero lost correct, four remain).
+Both complete evidence digests now hard gates for the P7 behavior-preserving
+consolidation. No analytical superiority, native P6 or real music claim.
