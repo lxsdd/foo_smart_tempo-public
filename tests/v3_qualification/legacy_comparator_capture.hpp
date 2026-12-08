@@ -14,7 +14,7 @@ inline std::string capture(rhythm_r8b::FixtureLease& lease,const rhythm_r8c::Pro
  const double bpm=analyzer.analyze(metadb_handle_ptr{},status,abort,0.0,0.0,"synthetic",nullptr,true);
  ctx.stage("legacy_trace_capture");
  const auto& d=analyzer.get_diagnostics();
- if(!ctx.finished||ctx.reject_line||ctx.trace.empty()||abort.is_aborting()||
+ if(!ctx.finished||!ctx.policy_observed||ctx.reject_line||ctx.trace.empty()||abort.is_aborting()||
     !std::isfinite(bpm)||bpm<0||bpm>220||!std::isfinite(d.confidence)||d.confidence<0||d.confidence>100)
   throw std::invalid_argument("legacy original trace or terminal result missing");
  const bool held=d.suppress_write||bpm<=0;
@@ -32,7 +32,8 @@ inline std::string capture(rhythm_r8b::FixtureLease& lease,const rhythm_r8c::Pro
  bool first_window=true;
  for(const auto& w:ctx.windows){ctx.check();if(!first_window)o<<',';first_window=false;
   o<<"{\"start_frame\":"<<w.start_frame<<",\"returned_frames\":"<<w.returned_frames<<",\"blocks\":"<<w.blocks<<'}';}
- o<<"],\"trace\":[";
+ o<<"],\"terminal_policy_pointer\":{\"kind\":"<<ctx.policy_kind<<",\"index\":"<<ctx.policy_index
+  <<",\"bpm\":"<<ctx.policy_bpm<<"},\"trace\":[";
  std::istringstream lines(ctx.trace);std::string line;bool first=true;
  while(std::getline(lines,line)){ctx.check();if(line.empty())throw std::invalid_argument("legacy empty trace row");if(!first)o<<',';o<<line;first=false;}
  if(first)throw std::invalid_argument("legacy empty trace");

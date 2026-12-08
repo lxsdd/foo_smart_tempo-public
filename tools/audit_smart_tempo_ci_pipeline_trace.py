@@ -295,7 +295,8 @@ def validate(rows: list[dict], *, require_windows: bool = False,
              require_cross_stage_fate: bool = False,
              require_policy_stage_path: bool = False,
              require_policy_branch: bool = False,
-             require_ingress: bool = False) -> dict:
+             require_ingress: bool = False,
+             qualification_policy_pointer: dict | None = None) -> dict:
     # Library callers may test legacy minimal traces. The real host CLI
     # always requires both actual windows and actual native MIR segments.
     if require_segments and not require_windows:
@@ -692,24 +693,51 @@ def validate(rows: list[dict], *, require_windows: bool = False,
                 raise TraceError("initial FullBoard source pointer lacks exact index/BPM")
             initial_id = (board[int(fullboard_index)]["candidate_id"]
                           if fullboard_index >= 0 else None)
-            selected_parent_count = int(fullboard_pointer or supplemental_pointer)
-            expected_parents = []
-            if fullboard_pointer:
-                if initial_id is None:
-                    raise TraceError("selected FullBoard pointer lacks pre-override source")
-                expected_parents = [initial_id]
-            elif supplemental_pointer:
-                if not parents or ids[parents[0]] != "supplemental_candidate":
-                    raise TraceError("selected supplemental pointer lacks its object ID")
-                expected_parents = [parents[0]]
-                if initial_id is not None:
-                    expected_parents.append(initial_id)
-            elif initial_id is not None:
-                expected_parents = [initial_id]
-            if (parents != expected_parents or
-                    (selected_parent_count and
-                     abs(candidate_bpm[parents[0]] - bpm) > .001)):
-                raise TraceError("policy pointer identity not verified")
+            if qualification_policy_pointer is not None:
+                # The initial FullBoard reference is a comparison operand, not
+                # necessarily the final selected object. The isolated native
+                # comparator captures the final pointer independently at the
+                # original recorder's object-identity boundary. The original
+                # initial index/BPM check above and all downstream checks remain.
+                observed = qualification_policy_pointer
+                if (type(observed) is not dict or set(observed) != {"kind", "index", "bpm"} or
+                        type(observed["kind"]) is not int or type(observed["index"]) is not int or
+                        type(observed["bpm"]) not in (int, float) or
+                        not math.isfinite(observed["bpm"])):
+                    raise TraceError("invalid qualification terminal pointer observation")
+                kind, index, measured = (observed[k] for k in ("kind", "index", "bpm"))
+                expected_kind = 1 if fullboard_pointer else 2 if supplemental_pointer else 0
+                if kind != expected_kind:
+                    raise TraceError("qualification terminal pointer kind mismatch")
+                if kind == 0:
+                    if index != -1 or measured != 0 or parents:
+                        raise TraceError("unselected Policy fabricated terminal object")
+                else:
+                    selected_board = board if kind == 1 else stage_indices["supplemental_candidate"]
+                    if (not 0 <= index < len(selected_board) or len(parents) != 1 or
+                            parents[0] != selected_board[index]["candidate_id"] or
+                            abs(candidate_bpm[parents[0]] - measured) > 0.0000011 or
+                            abs(measured - bpm) > .001001):
+                        raise TraceError("qualification terminal Policy object index/BPM mismatch")
+            else:
+                selected_parent_count = int(fullboard_pointer or supplemental_pointer)
+                expected_parents = []
+                if fullboard_pointer:
+                    if initial_id is None:
+                        raise TraceError("selected FullBoard pointer lacks pre-override source")
+                    expected_parents = [initial_id]
+                elif supplemental_pointer:
+                    if not parents or ids[parents[0]] != "supplemental_candidate":
+                        raise TraceError("selected supplemental pointer lacks its object ID")
+                    expected_parents = [parents[0]]
+                    if initial_id is not None:
+                        expected_parents.append(initial_id)
+                elif initial_id is not None:
+                    expected_parents = [initial_id]
+                if (parents != expected_parents or
+                        (selected_parent_count and
+                         abs(candidate_bpm[parents[0]] - bpm) > .001)):
+                    raise TraceError("policy pointer identity not verified")
         elif stage == "policy_terminal":
             if (candidate_id is not None or len(parents) > 1 or
                     any(ids[p] not in ("policy_eligibility", "supplemental_candidate")

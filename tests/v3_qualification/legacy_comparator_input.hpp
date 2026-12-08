@@ -24,6 +24,9 @@ struct Context {
  std::uint64_t decoded=0, seeks=0;
  std::vector<SdkWindow> windows;
  unsigned reject_line=0;
+ int policy_kind=0,policy_index=-1;
+ double policy_bpm=0;
+ bool policy_observed=false;
  bool opened=false,finished=false;
  void check()const{if(checkpoint)checkpoint();}
  void stage(const char* code)const{if(diagnostic)diagnostic(code);check();}
@@ -57,6 +60,13 @@ inline std::wstring permitted_fixture(){
 inline bool reject_trace(const std::wstring& path,unsigned line){
  if(active&&path==active->lease.path()){active->reject_line=line;active->trace.clear();}
  return false;
+}
+inline void observe_terminal_policy(int kind,int index,double bpm){
+ auto& ctx=current();ctx.check();
+ if(ctx.policy_observed||kind<0||kind>2||!std::isfinite(bpm)||
+    (kind==0?(index!=-1||bpm!=0):(index<0||bpm<=0)))
+  throw std::invalid_argument("legacy terminal Policy observation");
+ ctx.policy_kind=kind;ctx.policy_index=index;ctx.policy_bpm=bpm;ctx.policy_observed=true;
 }
 inline bool store_trace(const std::wstring& path,std::string data){
  if(!active||path!=active->lease.path()||active->reject_line||!active->trace.empty()||

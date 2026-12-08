@@ -1936,6 +1936,44 @@ class NativePipelineTraceTests(unittest.TestCase):
                 with self.assertRaises(TraceError):
                     validate(bad)
 
+    def test_qualification_terminal_pointer_separates_initial_reference(self):
+        rows = trace()
+        pointer = rows[6]
+        pointer["metrics"].update(initial_fullboard_source_index=0., initial_fullboard_bpm=127.99)
+        # Native recorder retains the initial index/BPM, but no selected
+        # object when the final pointer was not observed.
+        with self.assertRaisesRegex(TraceError, "policy pointer identity not verified"):
+            validate(rows)
+        absent = {"kind": 0, "index": -1, "bpm": 0.}
+        proof = validate(rows, qualification_policy_pointer=absent)
+        self.assertEqual(proof["policy_pointer_identity_complete"], 0)
+        for key, value in (("index", 0), ("bpm", 127.99), ("kind", True)):
+            bad = dict(absent, **{key: value})
+            with self.assertRaises(TraceError):
+                validate(rows, qualification_policy_pointer=bad)
+        forged = copy.deepcopy(rows)
+        forged[6]["parent_candidate_ids"] = ["c2"]
+        forged[7]["parent_candidate_ids"] = ["c2"]
+        with self.assertRaisesRegex(TraceError, "fabricated terminal object"):
+            validate(forged, qualification_policy_pointer=absent)
+        broken_initial = copy.deepcopy(rows)
+        broken_initial[6]["metrics"]["initial_fullboard_bpm"] = 120.
+        with self.assertRaisesRegex(TraceError, "initial FullBoard"):
+            validate(broken_initial, qualification_policy_pointer=absent)
+
+        # A true final FullBoard selection independently binds its real
+        # terminal board index and BPM; initial reference may be absent.
+        pointer["reason_code"] = "pointer_native_fullboard_consistent"
+        pointer["parent_candidate_ids"] = ["c2"]
+        pointer["metrics"].update(score=1., support=1.,
+                                  initial_fullboard_source_index=-1., initial_fullboard_bpm=0.)
+        rows[7]["parent_candidate_ids"] = ["c2"]
+        observed = {"kind": 1, "index": 0, "bpm": 127.99}
+        self.assertEqual(validate(rows, qualification_policy_pointer=observed)["policy_pointer_identity_complete"], 1)
+        for key, value in (("index", 1), ("bpm", 128.), ("kind", 2), ("index", False)):
+            with self.assertRaises(TraceError):
+                validate(rows, qualification_policy_pointer=dict(observed, **{key: value}))
+
     def test_unobserved_supplemental_policy_cannot_invent_fullboard_pointer(self):
         rows = trace()
         rows[6]["reason_code"] = "pointer_supplemental_or_changed"
@@ -2109,6 +2147,11 @@ class NativePipelineTraceTests(unittest.TestCase):
         self.assertEqual(result["policy_supplemental_pointer_identity_complete"], 1)
         self.assertEqual(result["supplemental_selected_sources"], 1)
         self.assertEqual(result["indexed_supplemental_final_witness"], 1)
+        # Same-BPM FullBoard and supplemental objects are not interchangeable.
+        observed = {"kind": 2, "index": 0, "bpm": 127.99}
+        self.assertEqual(validate(rows, qualification_policy_pointer=observed)["policy_supplemental_pointer_identity_complete"], 1)
+        with self.assertRaises(TraceError):
+            validate(rows, qualification_policy_pointer=dict(observed, kind=1))
         for key in ("wrong_id", "same_bpm_wrong_object", "lost_source", "wrong_board_flag",
                     "nonpositive_diagnostic",
                     "wrong_bpm", "foreign_kind", "duplicate",

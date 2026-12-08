@@ -32,7 +32,7 @@ def audit_case(case, inp, frames, rate):
         raise ReceiptError("Legacy case/physical carrier identity mismatch")
     result = case["result"]
     if (set(result) != {"schema", "decoded", "seek_count", "carrier_pcm_sha256", "wav_sha256",
-                       "write_enabled", "held", "bpm", "confidence", "sdk_windows", "trace"} or
+                       "write_enabled", "held", "bpm", "confidence", "sdk_windows", "terminal_policy_pointer", "trace"} or
             result["schema"] != "smart_tempo_v3_legacy_probe_receipt_v1" or
             result["write_enabled"] is not False or type(result["held"]) is not bool or
             result["carrier_pcm_sha256"] != inp["pcm_sha256"] or result["wav_sha256"] != inp["wav_sha256"]):
@@ -54,10 +54,13 @@ def audit_case(case, inp, frames, rate):
     rows = result["trace"]
     if not isinstance(rows, list) or not 0 < len(rows) <= 16500:
         raise ReceiptError("Legacy native trace inventory")
+    if type(result["terminal_policy_pointer"]) is not dict:
+        raise ReceiptError("missing native terminal Policy observation")
     proof = validate(rows, require_windows=True, require_seek=True, require_segments=True,
                      require_native_comparator=True, require_policy_filter=True,
                      require_writer_resolution=True, require_cross_stage_fate=True,
-                     require_policy_stage_path=True, require_policy_branch=True, require_ingress=True)
+                     require_policy_stage_path=True, require_policy_branch=True, require_ingress=True,
+                     qualification_policy_pointer=result["terminal_policy_pointer"])
     resource = single(rows, "resource_usage")
     if resource.get("fixture_sha256") != inp["wav_sha256"]:
         raise ReceiptError("original Legacy trace carrier hash mismatch")
@@ -133,7 +136,12 @@ def audit(manifest, run, run_id, attempt, architecture):
     by_id={row["case_id"]:row for row in run["fixtures"]}
     if len(by_id)!=len(inputs) or set(by_id)!=set(inputs):
         raise ReceiptError("Legacy duplicate/foreign case")
-    cases=[audit_case(by_id[cid],inp,manifest["frames"],manifest["sample_rate"]) for cid,inp in inputs.items()]
+    cases = []
+    for cid, inp in inputs.items():
+        try:
+            cases.append(audit_case(by_id[cid],inp,manifest["frames"],manifest["sample_rate"]))
+        except (ValueError, TypeError, KeyError) as exc:
+            raise ReceiptError(f"fixture index {inp['index']}: {exc}") from exc
     return {"schema":"smart_tempo_v3_legacy_observation_audit_v1","engine_sha":FROZEN_LEGACY_SHA,
             "architecture":architecture,"run_id":run["run_id"],"cases":cases,
             "comparison":"NOT_SCORED","performance_comparison":"NOT_MEASURED"}
@@ -160,6 +168,8 @@ def reject_actual_mutations(manifest, run, report):
         x["result"]["decoded"] += 1
         x["runtime"]["decode_frames"] += 1
     reject("sdk_total_forgery", first, forged_total)
+    reject("terminal_policy_observation_missing", first, lambda x: x["result"].update(terminal_policy_pointer=None))
+    reject("terminal_policy_index_forgery", first, lambda x: x["result"]["terminal_policy_pointer"].update(index=999999))
     reject("trace_carrier_swap", first, lambda x: single(x["result"]["trace"], "resource_usage").update(fixture_sha256="0"*64))
     selected = next((case for case in run["fixtures"] if not case["result"]["held"]), None)
     if selected is not None:

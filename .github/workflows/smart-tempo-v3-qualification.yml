@@ -100,6 +100,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Native receipt positive/negative contract failed' }
           & $pythonExe -m unittest discover -s tests -p 'test_v3_native_workflow_contract.py' -v
           if ($LASTEXITCODE -ne 0) { throw 'Exact-branch push workflow/no-artifact safety contract failed' }
+          & $pythonExe -m unittest discover -s tests -p 'test_smart_tempo_ci_pipeline_trace.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Original Legacy trace and terminal pointer regression contracts failed' }
 
       - name: Generate labels-separated synthetic inputs and input-only C++ header
         shell: pwsh
