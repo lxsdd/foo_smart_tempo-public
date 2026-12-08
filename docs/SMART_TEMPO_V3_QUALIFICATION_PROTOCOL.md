@@ -703,3 +703,31 @@ that additional observed coverage yields exact musical boundaries.
 Receiver tests/native execution pending, independent second context
 review OPEN, real-music accuracy NOT_MEASURED. No change to frozen
 corpus, scalar selection, Legacy, production writer or safety gates.
+
+
+### Native edge support gain; spectral relation audit and transfer
+
+Receiver e19d5353789d77bef80339aa81207cad757c2696, native run 48121797772 job 147674085009: all
+mandatory steps success, zero artifacts, 30 actual mutations rejected.
+Original 21.066/24 seconds, additional observed edge support 22.491/24
+seconds (93.7125%), +1.425 seconds, both architectures. Boundary/BPM
+matches still 0/2. Scalar Hold and frozen scorecard unchanged.
+
+Engine donor 72ac8fa5b490582b5f4497db765f495d2894f32b: run 48125112547, GCC 147685888604 and Clang
+147685888728 each 46/46 suites, 9939 assertions, exact SHA, ASan/UBSan,
+123 relation-time and 15 standalone spectral assertions. Separate
+inherited source job in progress at initial observation. Transfer five
+non-documentation blobs only; receiver subtree 2ea9aa42680305c43b86e15f1962b15276128f1e. Validate mandatory
+v2 raw relation receipt for views 4..7, complete candidate pair ledger
+including first covering source and observed six-second windows, exact
+spectral-event frame equality against original raw full-view event board,
+finite nonnegative flux. Replay exclusive normalized spectra, chronological
+half centroids, opposing-half recall, joint time support and class. Shared
+events excluded. No FFT reconstruction claim. Architecture parity
+includes flux observations, identities, counts, classifications and
+narrow float tolerance. Negative actual development omissions, foreign
+frame/source and forged classification. Preserve earlier pair mutations
+and scalar tracking gate. Report aggregate class inventory, accuracy
+NOT_MEASURED, no new holdout labels or tuning. Receiver tests and native
+execution pending; independent second context review OPEN. No Legacy,
+writer, frozen corpus or scorecard changes except engine pin. No release.

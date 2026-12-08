@@ -12,7 +12,7 @@ import math
 import re
 from pathlib import Path
 
-PINNED_ENGINE_SHA = "cff412c7f04a9c880f4c011039f123b90941825b"
+PINNED_ENGINE_SHA = "72ac8fa5b490582b5f4497db765f495d2894f32b"
 ARCHITECTURES = {"x86", "x64"}
 STATUSES = {"stable_research", "variable_research", "ambiguous", "partial", "insufficient"}
 
@@ -565,7 +565,7 @@ def _replay_interval_stats(segments, frames, rate):
             "supported_frames": duration, "interval_count": len(intervals)}
 
 
-def _replay_noninteger_relations(board, events, frames, rate):
+def _replay_noninteger_relations(board, events, frames, rate, *, full_ledger=False):
     """Reconstruct the original noninteger pulse relation guard.
 
     Called only after the earlier tracking gates have passed. A pair
@@ -595,15 +595,155 @@ def _replay_noninteger_relations(board, events, frames, rate):
             if fraction is None:
                 continue
             union = ma | mb
-            if any(row is not a and row is not b and len(mc) >= max(len(ma), len(mb))
-                   and len(union & mc) / len(union) >= .90 for row, mc in eligible):
+            covering = next(((row["id"],len(union & mc)/len(union)) for row,mc in eligible
+                             if row is not a and row is not b and len(mc)>=max(len(ma),len(mb))
+                             and len(union & mc)/len(union)>=.90),None)
+            if covering is not None and not full_ledger:
                 continue
             common = len(ma & mb)
             ea, eb = 1. - common / len(ma), 1. - common / len(mb)
             if ea >= .35 and eb >= .35:
-                relations.append({"a": a["id"], "b": b["id"], "numerator": fraction[0],
-                                  "denominator": fraction[1], "exclusive_a": ea, "exclusive_b": eb})
+                if full_ledger:
+                    relations.append({"source_a":a["id"],"source_b":b["id"],"numerator":fraction[0],
+                                      "denominator":fraction[1],"exclusive_a":ea,"exclusive_b":eb,
+                                      "covering_source":covering[0] if covering else None,
+                                      "covering_fraction":covering[1] if covering else None})
+                else:
+                    relations.append({"a": a["id"], "b": b["id"], "numerator": fraction[0],
+                                      "denominator": fraction[1], "exclusive_a": ea, "exclusive_b": eb})
     return relations
+
+
+
+def _replay_layer_spectrum(a,b,spectral,frames):
+    """Class-balanced cross-half spectral test, independent of engine code.
+    Inputs are admitted observed flux vectors, not reconstructed FFTs."""
+    groups=[[[],[]],[[],[]]]
+    ma,mb=set(a["matched"]),set(b["matched"])
+    for frame,*flux in spectral:
+        if (frame in ma)==(frame in mb):
+            continue
+        peak=max(flux)
+        if peak<=1e-12:
+            continue
+        scaled=[f/peak for f in flux]
+        total=sum(scaled)
+        groups[int(frame>=frames//2)][int(frame in mb)].append([x/total for x in scaled])
+    counts=[[len(g) for g in half] for half in groups]
+    halves=[{"exclusive_counts":c,"centroid_distance":None,"opposite_half_recall":None} for c in counts]
+    measured=all(n>=4 for c in counts for n in c)
+    distinct=False
+    if measured:
+        means=[[[sum(col)/len(g) for col in zip(*g)] for g in half] for half in groups]
+        def distance(x,y):
+            return .5*sum(abs(i-j) for i,j in zip(x,y))
+        for h in (0,1):
+            halves[h]["centroid_distance"]=distance(*means[h])
+            halves[h]["opposite_half_recall"]=[
+                sum(distance(x,means[1-h][c])+1e-12<distance(x,means[1-h][1-c]) for x in groups[h][c])/counts[h][c]
+                for c in (0,1)]
+        distinct=all(h["centroid_distance"]>=.20 and min(h["opposite_half_recall"])>=.80 for h in halves)
+    return measured,distinct,halves
+
+
+def _replay_relation_windows(a,b,frames,rate):
+    ma,mb=set(a["matched"]),set(b["matched"])
+    out=[]
+    start=0
+    while start<frames:
+        end=frames if frames-start<9*rate else start+6*rate
+        aa={t for t in ma if start<=t<end}
+        bb={t for t in mb if start<=t<end}
+        shared=len(aa&bb)
+        def supports(n,bpm):
+            return n>=3 and n>=.65*(end-start)*bpm/(60.*rate) and 1.-shared/n>=.35
+        out.append({"span":[start,end],"matched_a":len(aa),"matched_b":len(bb),"shared":shared,
+                    "supported_a":supports(len(aa),a["bpm"]),"supported_b":supports(len(bb),b["bpm"])})
+        start=end
+    return out
+
+
+def _replay_raw_relation_view(board,events,frames,rate,view,spectral=None):
+    rows=_replay_noninteger_relations(board,events,frames,rate,full_ledger=True)
+    by_id={tuple(p["id"]):p for p in board}
+    for row in rows:
+        a,b=(by_id[tuple(row[k])] for k in ("source_a","source_b"))
+        windows=_replay_relation_windows(a,b,frames,rate)
+        row["windows"]=windows
+        if view==4:
+            measured,distinct,halves=_replay_layer_spectrum(a,b,spectral,frames)
+            support=sum(w["span"][1]-w["span"][0] for w in windows if w["supported_a"] and w["supported_b"])
+            covered=row["covering_source"] is not None
+            sustained=support>=.65*frames
+            name=("covered_grid_distinct_spectral_layers" if covered else "sustained_distinct_spectral_layers") if sustained and distinct else (
+                "covered_grid" if covered else "joint_pulses_unresolved_spectrum" if sustained else "localized_or_unresolved")
+            row["spectral_layer"]={"classification":name,"co_supported_frames":support,"measured":measured,"halves":halves}
+    out={"view":view,"pairs":rows}
+    if view==4:
+        out["spectral_events"]=spectral
+    return out
+
+
+def _relation_equal(actual,expected):
+    # Exact types for booleans, counts and frame/source indices; a narrow
+    # floating tolerance for original numeric library computations only.
+    if isinstance(expected,dict):
+        return isinstance(actual,dict) and set(actual)==set(expected) and all(_relation_equal(actual[k],v) for k,v in expected.items())
+    if isinstance(expected,list):
+        return isinstance(actual,list) and len(actual)==len(expected) and all(_relation_equal(a,b) for a,b in zip(actual,expected))
+    if type(expected) is float:
+        return type(actual) in (float,int) and math.isfinite(actual) and _tracking_close(actual,expected)
+    return type(actual) is type(expected) and actual==expected
+
+
+def _validate_raw_relations(result,frames,rate,label):
+    receipt=result.get("noninteger_relation_evidence")
+    if (not isinstance(receipt,dict) or set(receipt)!={"schema","views"} or
+        receipt["schema"]!="rhythm-noninteger-relations-v2" or
+        not isinstance(receipt["views"],list) or len(receipt["views"])!=4):
+        raise ReceiptError(f"{label}: required raw relation v2 receipt")
+    for vi,row in enumerate(receipt["views"],4):
+        if not isinstance(row,dict) or type(row.get("view")) is not int or row["view"]!=vi:
+            raise ReceiptError(f"{label}: raw relation view order mismatch")
+        events=result["decision_evidence"]["views"][vi]["events"]
+        board=result["receipt"]["views"][vi]["board"]
+        spectral=None
+        if vi==4:
+            spectral=row.get("spectral_events")
+            if not isinstance(spectral,list) or len(spectral)!=len(events):
+                raise ReceiptError(f"{label}: spectral event count mismatch")
+            for s,e in zip(spectral,events):
+                if not isinstance(s,list) or len(s)!=7 or type(s[0]) is not int or s[0]!=e[0]:
+                    raise ReceiptError(f"{label}: spectral event frame mismatch")
+                for f in s[1:]:
+                    _number(f,label+".spectral_flux")
+        expected=_replay_raw_relation_view(board,events,frames,rate,vi,spectral)
+        if not _relation_equal(row,expected):
+            raise ReceiptError(f"{label}: raw relation or spectral layer replay mismatch")
+
+
+def _audit_raw_relation_pair(left,right,label):
+    a,b=(x["noninteger_relation_evidence"] for x in (left,right))
+    # Includes the original six-band flux observations as well as classifier
+    # outputs. Exact frame/identity parity, numeric library tolerance only.
+    def normalize(row):
+        import copy
+        row=copy.deepcopy(row)
+        for v in row["views"]:
+            if v["view"]==4:
+                v["spectral_events"]=[[s[0],*(float(f) for f in s[1:])] for s in v["spectral_events"]]
+            for p in v["pairs"]:
+                for k in ("exclusive_a","exclusive_b","covering_fraction"):
+                    if p[k] is not None:
+                        p[k]=float(p[k])
+                if v["view"]==4:
+                    for h in p["spectral_layer"]["halves"]:
+                        if h["centroid_distance"] is not None:
+                            h["centroid_distance"]=float(h["centroid_distance"])
+                            h["opposite_half_recall"]=list(map(float,h["opposite_half_recall"]))
+        return row
+    if not _relation_equal(normalize(a),normalize(b)):
+        raise ReceiptError(f"{label}: cross-architecture raw relation or spectral layer mismatch")
 
 
 def _replay_path_objectives(windows, measures, rate):
@@ -1012,6 +1152,7 @@ def validate_case(case, input_row, manifest, label):
             _validate_tempo_regions(result, reconstructed, manifest["sample_rate"], label)
             _validate_subdivision(result, manifest["frames"], manifest["sample_rate"], label)
         coverage_by_view.append(covered)
+    _validate_raw_relations(result,manifest["frames"],manifest["sample_rate"],label)
     coverage = _number(raw.get("coverage"), label + ".coverage")
     if coverage != coverage_by_view[terminal_view] / manifest["frames"]:
         raise ReceiptError(f"{label}: terminal coverage differs from selected owned windows")
@@ -1182,6 +1323,7 @@ def audit_architecture_pair(manifest, win32, x64, *, run_id, run_attempt):
         view_count, window_count = _audit_tracking_pair(left, right, f"fixture[{index}]")
         _audit_region_pair(left, right, f"fixture[{index}]")
         _audit_subdivision_pair(left, right, f"fixture[{index}]")
+        _audit_raw_relation_pair(left,right,f"fixture[{index}]")
         tracking_views += view_count
         tracking_windows += window_count
         paired.append({"case_id": row["case_id"], "terminal_view": a["terminal_view"],

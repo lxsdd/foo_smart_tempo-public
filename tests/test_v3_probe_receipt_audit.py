@@ -91,6 +91,10 @@ def make_fixture(index=0):
                       "shape": "unresolved",
                       "halves": [{"eligible": n, "observed": 0, "multiple": 0,
                                   "median_phase": None, "prediction_error": None} for n in (24,23)]}]}
+    result["noninteger_relation_evidence"]={
+        "schema":"rhythm-noninteger-relations-v2",
+        "views":[{"view":4,"pairs":[],"spectral_events":[[f,1.,0.,0.,0.,0.,0.] for f in global_matches]},
+                 *[{"view":v,"pairs":[]} for v in (5,6,7)]]}
     case = {"index": index, "case_id": case_id,
             "source_path": f"fixture-{index:03d}.wav", "wav_sha256": wav_hash,
             "pcm_sha256": pcm_hash,
@@ -667,6 +671,12 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         d.update(gate="noninteger_relations", relations=[relation], considered_global=None)
         ev["status"] = "ambiguous"
         view["selected_index"] = None
+        result["noninteger_relation_evidence"]["views"][3]["pairs"]=[{
+            "source_a":candidate["id"],"source_b":view["board"][0]["id"],
+            "numerator":3,"denominator":2,"exclusive_a":1.-24/72,"exclusive_b":.5,
+            "covering_source":None,"covering_fraction":None,
+            "windows":[{"span":[i*96000,(i+1)*96000],"matched_a":18,"matched_b":12,
+                        "shared":6,"supported_a":True,"supported_b":True} for i in range(4)]}]
         audit_module.audit(manifest, run)
         for key, value in (("numerator", 5), ("exclusive_a", .7)):
             bad = copy.deepcopy(run)
@@ -694,6 +704,47 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         events = [[f, 1.] for f in covering["matched"]]
         self.assertEqual(len(audit_module._replay_noninteger_relations(board, events, 384000, 16000)), 1)
         self.assertEqual(audit_module._replay_noninteger_relations(board + [covering], events, 384000, 16000), [])
+
+    def test_spectral_layer_replay_and_original_receipt_mutations(self):
+        a={"id":[1,2],"index":0,"bpm":180.,"matched":list(range(100,28800,400))}
+        b={"id":[1,3],"index":1,"bpm":120.,"matched":list(range(100,28800,600))}
+        ma,mb=set(a["matched"]),set(b["matched"])
+        spectral=[[f,float(f in ma-mb),0.,0.,float(f in mb-ma),0.,0.] for f in sorted(ma|mb)]
+        events=[[f,1.] for f in sorted(ma|mb)]
+        row=audit_module._replay_raw_relation_view([a,b],events,28800,1200,4,spectral)
+        self.assertEqual(len(row["pairs"]),1)
+        p=row["pairs"][0]
+        self.assertEqual(p["source_a"],a["id"])
+        self.assertEqual(p["source_b"],b["id"])
+        self.assertEqual(p["spectral_layer"]["classification"],"sustained_distinct_spectral_layers")
+        self.assertEqual(p["spectral_layer"]["co_supported_frames"],28800)
+        for h in p["spectral_layer"]["halves"]:
+            self.assertEqual(h["exclusive_counts"],[24,12])
+            self.assertEqual(h["centroid_distance"],1.)
+            self.assertEqual(h["opposite_half_recall"],[1.,1.])
+        uniform=[[f,1.,0.,0.,0.,0.,0.] for f in sorted(ma|mb)]
+        layer=audit_module._replay_raw_relation_view([a,b],events,28800,1200,4,uniform)["pairs"][0]["spectral_layer"]
+        self.assertEqual(layer["classification"],"joint_pulses_unresolved_spectrum")
+        c={"id":[1,4],"index":2,"bpm":360.,"matched":list(range(100,28800,200))}
+        covered=[[f,float(f in ma-mb),0.,0.,float(f in mb-ma),0.,0.] for f in c["matched"]]
+        layer=audit_module._replay_raw_relation_view([a,b,c],[[f,1.] for f in c["matched"]],28800,1200,4,covered)["pairs"][0]
+        self.assertEqual(layer["covering_source"],c["id"])
+        self.assertEqual(layer["spectral_layer"]["classification"],"covered_grid_distinct_spectral_layers")
+        manifest,run=manifest_and_run()
+        audit_module.audit(manifest,run)
+        for value in (True,8001):
+            bad=copy.deepcopy(run)
+            bad["fixtures"][0]["result"]["noninteger_relation_evidence"]["views"][0]["spectral_events"][1][0]=value
+            with self.assertRaisesRegex(audit_module.ReceiptError,"spectral event frame"):
+                audit_module.audit(manifest,bad)
+        bad=copy.deepcopy(run)
+        bad["fixtures"][0]["result"]["noninteger_relation_evidence"]["views"][0]["spectral_events"][0][1]=-1.
+        with self.assertRaisesRegex(audit_module.ReceiptError,"spectral_flux"):
+            audit_module.audit(manifest,bad)
+        bad=copy.deepcopy(run)
+        bad["fixtures"][0]["result"]["noninteger_relation_evidence"]["views"][0]["pairs"].append(p)
+        with self.assertRaisesRegex(audit_module.ReceiptError,"raw relation or spectral layer replay"):
+            audit_module.audit(manifest,bad)
 
     def test_selected_path_replay_rejects_consistent_but_suboptimal_all_gap(self):
         manifest, run = manifest_and_run()

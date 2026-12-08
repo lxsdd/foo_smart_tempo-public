@@ -247,6 +247,11 @@ def reject_mutations(manifest, v3w, v3x, lw, lx, projection, kwargs):
             elif profile["index"] == other:
                 profile["index"] = ix
         profiles.sort(key=lambda row: row["index"])
+    if vi>=4:
+        from audit_smart_tempo_v3_probe_receipts import _replay_raw_relation_view
+        rows=result["noninteger_relation_evidence"]["views"]
+        rows[vi-4]=_replay_raw_relation_view(board,result["decision_evidence"]["views"][vi]["events"],
+            manifest["frames"],manifest["sample_rate"],vi,rows[vi-4].get("spectral_events"))
     reject_pair("same_bpm_terminal_index_swap", bad, "cross-architecture terminal_index")
     # The current stable development view has already passed the original
     # relation gate. Invent a noninteger relation between two real indexed
@@ -337,6 +342,28 @@ def reject_mutations(manifest, v3w, v3x, lw, lx, projection, kwargs):
     bad=copy.deepcopy(v3w)
     bad["fixtures"][witness]["result"]["section_context_evidence"]["region_edge_support"].pop()
     reject_raw("omitted_region_edge_row",bad,"region edge count mismatch")
+    witness=next((ci for ci,case in enumerate(v3w["fixtures"]) if case["case_id"] in dev
+                  and case["result"]["noninteger_relation_evidence"]["views"][0]["spectral_events"]),None)
+    if witness is None:
+        raise ReceiptError("missing actual development spectral event witness")
+    bad=copy.deepcopy(v3w)
+    bad["fixtures"][witness]["result"]["noninteger_relation_evidence"]["views"][0]["spectral_events"].pop()
+    reject_raw("omitted_spectral_event",bad,"spectral event count mismatch")
+    bad=copy.deepcopy(v3w)
+    bad["fixtures"][witness]["result"]["noninteger_relation_evidence"]["views"][0]["spectral_events"][0][0]=manifest["frames"]
+    reject_raw("foreign_spectral_event_frame",bad,"spectral event frame mismatch")
+    pair_witness=next((ci for ci,case in enumerate(v3w["fixtures"]) if case["case_id"] in dev
+                       and case["result"]["noninteger_relation_evidence"]["views"][0]["pairs"]),None)
+    if pair_witness is None:
+        raise ReceiptError("missing actual development spectral relation witness")
+    for name,key,value in (("foreign_spectral_relation_source","source_a",[4294967295,4294967295]),
+                           ("forged_spectral_layer_classification","spectral_layer",{})):
+        bad=copy.deepcopy(v3w)
+        bad["fixtures"][pair_witness]["result"]["noninteger_relation_evidence"]["views"][0]["pairs"][0][key]=value
+        reject_raw(name,bad,"raw relation or spectral layer replay mismatch")
+    bad=copy.deepcopy(v3w)
+    bad["fixtures"][pair_witness]["result"]["noninteger_relation_evidence"]["views"][0]["pairs"].pop()
+    reject_raw("omitted_measured_spectral_relation",bad,"raw relation or spectral layer replay mismatch")
     return rejected
 
 
@@ -510,6 +537,13 @@ def main():
          "profile_counts":{shape:sum(p["shape"]==shape for case in run["fixtures"]
                            for p in case["result"]["subdivision_evidence"]["profiles"])
                            for shape in ("unresolved","straight_binary","late_binary","early_binary")},
+         "accuracy":"NOT_MEASURED"} for run in raw[:2]]
+    classes=("sustained_distinct_spectral_layers","covered_grid_distinct_spectral_layers",
+             "covered_grid","joint_pulses_unresolved_spectrum","localized_or_unresolved")
+    summary["v3_spectral_relation_observations"]=[
+        {"architecture":run["architecture"],
+         "classification_counts":{name:sum(p["spectral_layer"]["classification"]==name for case in run["fixtures"]
+             for p in case["result"]["noninteger_relation_evidence"]["views"][0]["pairs"]) for name in classes},
          "accuracy":"NOT_MEASURED"} for run in raw[:2]]
     with a.output.open("x", encoding="utf-8") as out:
         json.dump({"summary": summary, "scorecard": report, "development_diagnostics": development}, out, sort_keys=True, indent=2, allow_nan=False)
