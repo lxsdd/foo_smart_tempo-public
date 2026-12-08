@@ -16,6 +16,7 @@ RUNNER = (ROOT / "tests/run_smart_tempo_v3_native_probe.ps1").read_text(encoding
 SCORECARD = (ROOT / "tools/audit_smart_tempo_v3_scorecard.py").read_text(encoding="utf-8")
 RECEIPT_AUDIT = (ROOT / "tools/audit_smart_tempo_v3_probe_receipts.py").read_text(encoding="utf-8")
 GUARDED_RECEIPT_DIAGNOSTICS = (ROOT / "tests/v3_qualification/fixture_guarded_capture.hpp").read_text(encoding="utf-8")
+LEASED_CANDIDATE_DIAGNOSTICS = (ROOT / "tests/v3_qualification/foobar_leased_shadow_candidate.hpp").read_text(encoding="utf-8")
 ADMISSION_DIAGNOSTICS = (ROOT / "tests/v3_qualification/fixture_admission.hpp").read_text(encoding="utf-8")
 
 
@@ -183,6 +184,15 @@ class V3NativeWorkflowContract(unittest.TestCase):
             self.assertIn(f'stage("{code}")', GUARDED_RECEIPT_DIAGNOSTICS + ADMISSION_DIAGNOSTICS)
         self.assertIn("Copy-Item -LiteralPath $source -Destination $target -Force", WORKFLOW)
         self.assertIn("if ($sourceHash -cne $targetHash)", WORKFLOW)
+
+    def test_sdk_path_diagnostic_stages_preserve_fail_closed_comparison(self):
+        for code in ("sdk_path_parse", "sdk_path_compare", "sdk_path_admission_complete"):
+            self.assertIn(code, PROBE_SOURCE + PROBE_RUNNER)
+            self.assertIn(f'stage("{code}")', LEASED_CANDIDATE_DIAGNOSTICS)
+        self.assertIn(
+            'if(!equal_path(lease.path(),sdk_local))throw std::invalid_argument("SDK canonical path mismatch");',
+            LEASED_CANDIDATE_DIAGNOSTICS,
+        )
 
     def test_native_probe_failure_receipt_is_sanitized_temp_only_and_fail_closed(self):
         for token in (

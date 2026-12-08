@@ -23,7 +23,9 @@ inline std::string capture_leased_fixture(FixtureLease& lease,const rhythm_r8c::
   stage("sdk_path_canonicalize");filesystem::g_get_canonical_path(path.get_ptr(),canonical);
   // Reject redirects, virtual carriers, aliases and foreign paths before
   // opening the SDK decoder. The leased expected file remains pinned.
-  stage("sdk_path_admission");if(!equal_path(lease.path(),sdk_local_path(canonical.get_ptr())))throw std::invalid_argument("SDK canonical path mismatch");
+  stage("sdk_path_parse");const auto sdk_local=sdk_local_path(canonical.get_ptr());
+  stage("sdk_path_compare");if(!equal_path(lease.path(),sdk_local))throw std::invalid_argument("SDK canonical path mismatch");
+  stage("sdk_path_admission_complete");
   stage("lease_verify_before_decoder");lease.verify_current(stage);stage("lease_verify_before_decoder_complete");stage("receipt_guard_before_decoder");guard();
   return rhythm_r6b::capture_synthetic_host_path(canonical.get_ptr(),c,abort,
    [&](const char* sdk_path,std::size_t actual_count,unsigned actual_subsong){
