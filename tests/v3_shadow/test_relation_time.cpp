@@ -1,4 +1,5 @@
 #include "rhythm_relation_receipt.hpp"
+#include "rhythm_fusion.hpp"
 #include <iostream>
 #include <sstream>
 #include <locale>
@@ -59,6 +60,30 @@ int main(int argc,char** argv){try{
  Pulse c{{1,4},{1,1},360,1,1,1,{}};for(Frame t=100;t<span.end;t+=200)c.matched.push_back(t);board.pulses.push_back(c);board.onsets[0].clear();for(auto t:c.matched)board.onsets[0].push_back({t,1.,{}});rel=relations(board,0,rate);ledger=relation_evidence(board,0,rate);check(rel.empty()&&ledger.size()==1&&ledger[0].covering_source==std::optional<Identity>{c.id}&&ledger[0].covering_fraction==1.,"measured covering source explains union without erasing diagnostic");exact_counts(ledger.at(0),board);
  auto spectra=board;for(auto& e:spectra.onsets[0]){const bool in_a=std::binary_search(a.matched.begin(),a.matched.end(),e.frame),in_b=std::binary_search(b.matched.begin(),b.matched.end(),e.frame);e.flux={};if(in_a&&!in_b)e.flux[0]=1;if(in_b&&!in_a)e.flux[3]=1;}
  auto covered_layer=layer_relation(spectra,0,ledger[0]);check(covered_layer.sustained&&covered_layer.spectrum.distinct&&std::string(layer_relation_name(covered_layer,true))=="covered_grid_distinct_spectral_layers","distinct exclusive spectra do not erase original covering grid");
+ // Structural decision regression with actual original relation engine,
+ // not a manufactured class or a mocked decision boolean.
+ using namespace smart_tempo::rhythm_r5c;
+ Fusion verdict;verdict.status=Track::Status::stable;verdict.source=c.id;verdict.bpm=c.bpm;
+ check(apply_covering_layer_conflict(verdict,c,0,spectra,rate)&&verdict.status==Track::Status::ambiguous&&
+       !verdict.source&&verdict.bpm==0&&verdict.reason=="spectral_cover_grid_conflict"&&verdict.conflicts.size()==1&&
+       verdict.spectral_cover_conflict&&verdict.spectral_cover_conflict->covering==c.id&&
+       verdict.spectral_cover_conflict->a==a.id&&verdict.spectral_cover_conflict->b==b.id&&
+       verdict.spectral_cover_conflict->proposed_source==c.id,
+       "distinct measured layers veto actual common-grid scalar");
+ Fusion recovery;check(apply_covering_layer_conflict(recovery,c,3,spectra,rate)&&recovery.spectral_cover_conflict->proposed_view==3&&
+       recovery.status==Track::Status::ambiguous&&!recovery.source,"same actual veto for recovery proposal");
+ Fusion plain;plain.status=Track::Status::stable;plain.source=c.id;plain.bpm=c.bpm;
+ auto uniform=spectra;for(auto& e:uniform.onsets[0])e.flux={1,0,0,0,0,0};
+ check(!apply_covering_layer_conflict(plain,c,0,uniform,rate)&&plain.source==c.id&&plain.bpm==c.bpm&&plain.conflicts.empty(),
+       "same spectral layer retains original common-grid candidate");
+ check(!covering_layer_conflict(a,0,spectra,rate)&&!covering_layer_conflict(b,0,spectra,rate),"constituent pulse not vetoed as a common grid");
+ auto phase=c;for(auto& frame:phase.matched)frame+=50;
+ check(!covering_layer_conflict(phase,0,spectra,rate),"same BPM but different phase not substituted for covering source");
+ auto changed_spectra=spectra;for(auto& e:changed_spectra.onsets[0])if(e.frame>=span.end/2)std::swap(e.flux[0],e.flux[3]);
+ check(!covering_layer_conflict(c,0,changed_spectra,rate),"cross-half unstable spectra do not veto");
+ auto shifted=c;shifted.bpm=355.;check(!covering_layer_conflict(shifted,0,spectra,rate),"nearby but nonmatching BPM not substituted");
+ auto no_cover=spectra;no_cover.pulses.pop_back();check(!covering_layer_conflict(c,0,no_cover,rate),"no observed common grid cannot trigger new veto");
+ reject([&]{(void)apply_covering_layer_conflict(verdict,c,0,spectra,rate);},"earlier conflict retains precedence");
  std::vector<RelationEvidence> direct;check(analyze_relations(board,0,rate,&direct).empty()&&direct.size()==1&&direct[0].covering_source==ledger[0].covering_source,"optional ledger does not change relation output");
  auto bad=board;bad.pulses[1].id=bad.pulses[0].id;reject([&]{relation_evidence(bad,0,rate);},"duplicate source identity rejected");bad=board;bad.pulses[1].id.analysis=2;reject([&]{relation_evidence(bad,0,rate);},"foreign source identity rejected");bad=board;bad.pulses[1].matched[1]++;reject([&]{relation_evidence(bad,0,rate);},"unobserved matched frame rejected");bad=board;bad.onsets.clear();reject([&]{relation_evidence(bad,0,rate);},"missing observation events rejected");
  for(unsigned sr:{8000u,16000u})for(unsigned mode=0;mode<4;++mode){
@@ -83,6 +108,8 @@ int main(int argc,char** argv){try{
  // four raw views, regardless of the tracker status or selected source.
  for(unsigned mode:{0u,1u}){constexpr unsigned sr=8000;auto pcm=signal(sr,mode);Extractor e(sr,1);e.push(0,pcm.data(),pcm.size());auto raw=e.finish();auto robust=smart_tempo::rhythm_r5::suppress_background(raw);std::vector<smart_tempo::rhythm_r5b::View> views;for(unsigned i=0;i<8;++i)views.push_back(smart_tempo::rhythm_r5b::analyze_view(i<4?robust.features:raw,i));
   std::ostringstream o;o.imbue(std::locale::classic());relation_raw_views_json(o,views,sr);auto text=o.str();check(text.find("\"schema\":\"rhythm-noninteger-relations-v2\"")!=std::string::npos&&text.find("\"view\":4")!=std::string::npos&&text.find("\"view\":7")!=std::string::npos&&text.find("\"view\":0")==std::string::npos,"actual eight-view serializer reads raw perspectives only");
+  auto fused=fuse(views,sr);validate_fusion(fused,views,sr);
+  check(!fused.spectral_cover_conflict,"original un-covered dual-pulse and single-pulse PCM are not new covering-grid vetoes");
   auto rows=relation_evidence(views[4].global,0,sr);check(!rows.empty()&&(mode==0?std::any_of(rows.begin(),rows.end(),[](auto& q){return !q.covering_source;}):std::all_of(rows.begin(),rows.end(),[](auto& q){return q.covering_source.has_value();})),"raw full view preserves positive and negative controls");
   auto changed=views;changed.pop_back();reject([&]{relation_raw_views_json(o,changed,sr);},"incomplete view list rejected");changed=views;changed[5].index=4;reject([&]{relation_raw_views_json(o,changed,sr);},"duplicate raw view rejected");changed=views;changed[6].global.observations[0].id.analysis++;reject([&]{relation_raw_views_json(o,changed,sr);},"foreign view analysis rejected");changed=views;changed[7].global.observations[0].decoded.end--;reject([&]{relation_raw_views_json(o,changed,sr);},"mixed view clock rejected");
   if(argc>1)std::cerr<<text<<'\n';

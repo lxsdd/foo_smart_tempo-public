@@ -1,5 +1,6 @@
 #pragma once
 #include "rhythm_multiview.hpp"
+#include "rhythm_layer_relation.hpp"
 #include <array>
 #include <tuple>
 #include <string>
@@ -11,7 +12,16 @@ using namespace rhythm_r5b;
 struct Member {unsigned view; Identity id; double bpm, score; bool selected; std::vector<Frame> matched;};
 struct Family {Member anchor; std::vector<Member> members;};
 struct Conflict {Identity a,b; unsigned view;};
-struct Fusion {Track::Status status=Track::Status::insufficient; std::optional<Identity> source; unsigned view=0; double bpm=0; std::string reason="base_unchanged"; std::vector<Family> families; std::vector<Conflict> conflicts; std::vector<Identity> decision_witnesses;};
+// Source-linked decision veto, not a second candidate or a synthetic BPM.
+struct SpectralCoverConflict {
+ unsigned proposed_view;
+ Identity proposed_source,a,b,covering;
+ bool operator==(const SpectralCoverConflict& other)const{
+  return proposed_view==other.proposed_view&&proposed_source==other.proposed_source&&
+         a==other.a&&b==other.b&&covering==other.covering;
+ }
+};
+struct Fusion {Track::Status status=Track::Status::insufficient; std::optional<Identity> source; unsigned view=0; double bpm=0; std::string reason="base_unchanged"; std::vector<Family> families; std::vector<Conflict> conflicts; std::vector<Identity> decision_witnesses;std::optional<SpectralCoverConflict> spectral_cover_conflict{};};
 template<class A,class B> inline bool aligned(const A& a,const B& b,unsigned rate,const Checkpoint& checkpoint={}){
  if(!tempo_log_near(a.bpm,b.bpm,.008)||a.matched.empty()||b.matched.empty())return false;
  const auto tol=Frame(std::min(.025*rate,.10*60.*rate/std::max(a.bpm,b.bpm)));
@@ -24,6 +34,52 @@ inline bool repeated(const Pulse& p,Span span,unsigned rate){
  auto n=std::lower_bound(p.matched.begin(),p.matched.end(),mid)-p.matched.begin();
  double expected=double(span.end-span.begin)*p.bpm/(120.*rate);
  return n>=.65*expected&&p.matched.size()-n>=.65*expected;
+}
+// Conservative v3-only selection change. The original covering-grid rule
+// still suppresses a noninteger relation for ordinary subdivision. A faster
+// common grid cannot erase independently repeated acoustic layers when that
+// exact grid is proposed as the scalar. Do not select either layer by timbre.
+template<class Candidate> inline std::optional<SpectralCoverConflict> covering_layer_conflict(
+ const Candidate& proposed,unsigned proposed_view,const ResearchResult& raw,unsigned rate,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
+ if(!rate||proposed_view>=8||raw.observations.size()!=1||raw.onsets.size()!=1||
+    !proposed.id.analysis||!proposed.id.serial||!std::isfinite(proposed.bpm)||proposed.bpm<30||proposed.bpm>360)
+  throw std::invalid_argument("spectral covering conflict clock or source");
+ const auto span=raw.observations[0].decoded;
+ if(span.begin>=span.end)throw std::invalid_argument("spectral covering conflict extent");
+ // A 3:2, 4:3 etc. pair needs a common grid at least three times its
+ // slower member. Cheap feasibility check before the complete raw ledger.
+ // Candidates are restricted to the engine's measured >=30 BPM range.
+ if(proposed.bpm<90.*std::exp(-.015-.008))return std::nullopt;
+ const auto tol=Frame(std::min(.025*rate,.10*60.*rate/proposed.bpm));
+ for(const auto& row:relation_evidence(raw,0,rate,checkpoint)){
+  poll.tick();if(!row.covering_source)continue;
+  auto source=[&](Identity id)->const Pulse&{
+   auto it=std::find_if(raw.pulses.begin(),raw.pulses.end(),[&](const auto& p){poll.tick();return p.id==id;});
+   if(it==raw.pulses.end())throw std::invalid_argument("spectral covering source identity");
+   return *it;
+  };
+  const auto& a=source(row.pair.a);const auto& b=source(row.pair.b);const auto& cover=source(*row.covering_source);
+  if(!tempo_log_near(cover.bpm/a.bpm,double(row.pair.denominator),.015)||
+     !tempo_log_near(cover.bpm/b.bpm,double(row.pair.numerator),.015)||
+     !aligned(proposed,cover,rate,checkpoint)||
+     matching(proposed.matched,cover.matched,tol,checkpoint)<.85*std::max(proposed.matched.size(),cover.matched.size())||
+     !repeated(a,span,rate)||!repeated(b,span,rate)||!repeated(cover,span,rate))continue;
+  const auto layer=layer_relation(raw,0,row,checkpoint);
+  if(layer.sustained&&layer.spectrum.distinct){poll.check();return SpectralCoverConflict{proposed_view,proposed.id,a.id,b.id,cover.id};}
+ }
+ poll.check();return std::nullopt;
+}
+template<class Candidate> inline bool apply_covering_layer_conflict(Fusion& f,const Candidate& proposed,
+ unsigned proposed_view,const ResearchResult& raw,unsigned rate,const Checkpoint& checkpoint={}){
+ if(!f.conflicts.empty()||f.spectral_cover_conflict)throw std::invalid_argument("spectral covering conflict precedence");
+ const auto conflict=covering_layer_conflict(proposed,proposed_view,raw,rate,checkpoint);
+ if(!conflict)return false;
+ f.conflicts.push_back({conflict->a,conflict->b,4});
+ f.spectral_cover_conflict=conflict;
+ f.status=Track::Status::ambiguous;f.source.reset();f.bpm=0;
+ f.reason="spectral_cover_grid_conflict";
+ return true;
 }
 inline Fusion fuse(const std::vector<View>& vs,unsigned rate,const Checkpoint& checkpoint={}){
  WorkPoll poll(checkpoint);poll.check();
@@ -47,6 +103,7 @@ inline Fusion fuse(const std::vector<View>& vs,unsigned rate,const Checkpoint& c
  if(a&&b&&(aligned(*a,candidate,rate,checkpoint)||aligned(*b,candidate,rate,checkpoint)))out.conflicts.push_back({q.a,q.b,i});}
  return !out.conflicts.empty();};
  if(base){if(find_conflicts(*base)){out.status=Track::Status::ambiguous;out.source.reset();out.bpm=0;out.reason="coexisting_noninteger_pulses";out.decision_witnesses={base->id};return done();}
+ if(apply_covering_layer_conflict(out,*base,0,vs[4].global,rate,checkpoint)){out.decision_witnesses={base->id};return done();}
  // A fourfold spread with a measured intermediate subdivision is ambiguous;
  // do not mechanically choose the middle of the hierarchy.
  for(auto& f:out.families)for(auto& m:f.members)if((poll.tick(),m.selected)&&m.view!=0&&tempo_log_near(m.bpm/base->bpm,4.,.015)){
@@ -65,10 +122,11 @@ inline Fusion fuse(const std::vector<View>& vs,unsigned rate,const Checkpoint& c
  const auto& proposal=proposals.front();const auto& w=*proposal.candidate; // preserve exact measured source, no averaging
  if(find_conflicts(w)){out.reason="recovery_conflict";out.decision_witnesses={w.id,proposal.raw,proposal.other};return done();}
  for(auto& f:out.families)for(auto& m:f.members)if((poll.tick(),m.selected)&&!tempo_log_near(m.bpm,w.bpm,.008))return done();
+ if(apply_covering_layer_conflict(out,w,w.view,vs[4].global,rate,checkpoint)){out.decision_witnesses={w.id,proposal.raw,proposal.other};return done();}
  out.status=Track::Status::stable;out.source=w.id;out.view=w.view;out.bpm=w.bpm;out.reason="phase_corroborated_view";out.decision_witnesses={w.id,proposal.raw,proposal.other};return done();
 }
 inline void validate_fusion(const Fusion& x,const std::vector<View>& vs,unsigned rate,const Checkpoint& checkpoint={}){
- WorkPoll poll(checkpoint);poll.check();auto y=fuse(vs,rate,checkpoint);if(x.status!=y.status||!(x.source==y.source)||x.view!=y.view||x.bpm!=y.bpm||std::string(x.reason)!=y.reason||x.families.size()!=y.families.size()||x.conflicts.size()!=y.conflicts.size()||x.decision_witnesses!=y.decision_witnesses)throw std::invalid_argument("fusion terminal mismatch");
+ WorkPoll poll(checkpoint);poll.check();auto y=fuse(vs,rate,checkpoint);if(x.status!=y.status||!(x.source==y.source)||x.view!=y.view||x.bpm!=y.bpm||std::string(x.reason)!=y.reason||x.families.size()!=y.families.size()||x.conflicts.size()!=y.conflicts.size()||x.decision_witnesses!=y.decision_witnesses||x.spectral_cover_conflict!=y.spectral_cover_conflict)throw std::invalid_argument("fusion terminal mismatch");
  auto equal=[&](const Member& a,const Member& b){poll.tick();return a.id==b.id&&a.view==b.view&&a.bpm==b.bpm&&a.score==b.score&&a.selected==b.selected&&a.matched.size()==b.matched.size()&&std::equal(a.matched.begin(),a.matched.end(),b.matched.begin(),[&](Frame x,Frame y){poll.tick();return x==y;});};
  for(std::size_t i=0;i<x.families.size();++i){auto& a=x.families[i];auto& b=y.families[i];if(!equal(a.anchor,b.anchor)||a.members.size()!=b.members.size())throw std::invalid_argument("family mismatch");for(std::size_t j=0;j<a.members.size();++j)if(!equal(a.members[j],b.members[j]))throw std::invalid_argument("member mismatch");}
  for(std::size_t i=0;i<x.conflicts.size();++i){poll.tick();if(!(x.conflicts[i].a==y.conflicts[i].a)||!(x.conflicts[i].b==y.conflicts[i].b)||x.conflicts[i].view!=y.conflicts[i].view)throw std::invalid_argument("conflict mismatch");}

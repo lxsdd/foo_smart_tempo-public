@@ -1751,3 +1751,45 @@ Full 46-suite portable CI and actual PCM assertions PENDING. Independent
 review, native relation audit, comparative musical accuracy and performance
 NOT_MEASURED. No frozen corpus, Legacy, workflow, qualification branch,
 production writer or release changes.
+
+
+## v3 actual scalar arbitration: spectral common-grid veto
+
+Portable parent 72ac8fa5b490582b5f4497db765f495d2894f32b, run 48125112547: both GCC and Clang
+46/46, 9939 assertions, 123 relation assertions, exact SHA ASan/UBSan.
+Native receiver d4e5148ff24122b393e117c2092e4d08ecbec4cc run 48126601833
+in progress at preparation; keep its pin and do not interrupt it.
+
+First scoped terminal v3 decision change using the new layer model:
+retain the original noninteger relation and hierarchy/recovery gates.
+After the original relation conflict gate, a proposed measured common
+grid may now be held when raw view 4 contains an original rational
+pair with the first observed covering source, its rate is consistent
+with the measured common integer subdivision of both pulses, the
+proposed grid aligns in BPM and phase to that exact covering source
+(including >=85% matching against the larger event count), all three
+raw pulses span both chronological halves, and the original sustained
+joint support and cross-half spectral separation pass. Same path for
+base and otherwise admissible recovery; no overriding earlier relation
+conflicts. Preserve constituent candidates; do not mechanically choose
+one of two layers, and do not treat lack of separation as proof of
+single rhythm. This is a conservative accuracy/abstention experiment,
+not an objective tactus claim. No source or BPM is manufactured.
+Move the existing spectral relation helper into shared source header,
+reuse the same classifier in the decision and original serializer,
+no duplicated algorithm. New terminal reason spectral_cover_grid_conflict,
+exact proposed view/ID, raw pair IDs and covering ID witness or null.
+Original complete fusion validation replays the new witness.
+Structural regression uses exact original candidate and spectral boards
+through actual relation and arbitration functions; positive common-grid
+Hold, recovery Hold, uniform spectrum, alternating timbre, different
+phase, nearby wrong tempo, constituent source, missing cover and
+precedence. Actual PCM un-covered and single-pulse controls retain
+original decision path; original positive dual-timbre PCM evidence
+retained. Structural injected grids are not native BPM accuracy evidence.
+Full portable execution and actual PCM controls PENDING; subsequent
+receiver must audit the new decision reason and witness from original
+raw relation ledger, preserve paired frozen scoring and measure both
+recall and new Hold regressions. Independent second review OPEN,
+accuracy/performance NOT_MEASURED. No Legacy, writer, frozen inputs
+or release changes.
