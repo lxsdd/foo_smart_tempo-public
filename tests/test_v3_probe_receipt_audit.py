@@ -109,6 +109,8 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         result = self._audit_pair(manifest, win32, x64)
         self.assertEqual(result["paired_cases"], 12)
         self.assertEqual(result["selected_cases"], 12)
+        self.assertEqual(result["tracking_parity"]["views"], 96)
+        self.assertEqual(result["tracking_parity"]["windows"], 672)
         self.assertEqual(result["legacy_comparison"], "NOT_RUN")
         for wrong in ("gha-41-1-x64", "gha-42-2-x64", "gha-42-1-x86"):
             bad = copy.deepcopy(x64)
@@ -136,6 +138,40 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         result["decision_evidence"]["views"][0]["tracking_diagnostics"]["considered_global"]["id"] = [900, 1]
         self.assertTrue(audit_module.audit(manifest, x64)["cases"][0]["selected"])
         with self.assertRaisesRegex(audit_module.ReceiptError, "cross-architecture source"):
+            self._audit_pair(manifest, win32, x64)
+
+    def test_nonterminal_local_same_bpm_source_substitution_fails_pair(self):
+        manifest, win32, x64 = self._architecture_pair()
+        result = x64["fixtures"][0]["result"]
+        window = result["decision_evidence"]["views"][7]["windows"][1]
+        # All original measured BPM and frames remain identical. Only the
+        # nonterminal candidate identity changes, with no affected flat ledger.
+        window["board"][window["selected_index"]]["id"] = [999999, 2]
+        audit_module.audit(manifest, x64)
+        with self.assertRaisesRegex(audit_module.ReceiptError, "tracking window source mismatch"):
+            self._audit_pair(manifest, win32, x64)
+
+    def test_same_bpm_reindexed_terminal_source_fails_pair(self):
+        manifest, win32, x64 = self._architecture_pair()
+        for run in (win32, x64):
+            r = run["fixtures"][0]["result"]
+            r["receipt"]["views"][0]["board"].append(
+                {"index": 1, "id": [999999, 3], "bpm": 120.0, "matched": [0, 8000, 16000]})
+            r["sources"].append({"view": 0, "id": [999999, 3], "bpm": 120.0,
+                                 "matched": [0, 8000, 16000]})
+        self._audit_pair(manifest, win32, x64)
+        r = x64["fixtures"][0]["result"]
+        board = r["receipt"]["views"][0]["board"]
+        board[0], board[1] = board[1], board[0]
+        for i, row in enumerate(board):
+            row["index"] = i
+        r["receipt"]["terminal_index"] = 1
+        r["receipt"]["views"][0]["selected_index"] = 1
+        r["decision_evidence"]["views"][0]["tracking_diagnostics"]["considered_global"]["index"] = 1
+        # The individual receipt is coherent, including the exact BPM,
+        # source identity and independent score; the original index changed.
+        audit_module.audit(manifest, x64)
+        with self.assertRaisesRegex(audit_module.ReceiptError, "cross-architecture terminal_index"):
             self._audit_pair(manifest, win32, x64)
 
     def test_architecture_pair_rejects_truncated_observed_beats(self):

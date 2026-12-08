@@ -6,7 +6,8 @@ import copy
 import hashlib
 import json
 from pathlib import Path
-from audit_smart_tempo_v3_probe_receipts import project_scorecard_pair, ReceiptError, audit as audit_v3
+from audit_smart_tempo_v3_probe_receipts import (project_scorecard_pair, ReceiptError,
+                                                audit as audit_v3, audit_architecture_pair)
 from audit_smart_tempo_v3_legacy_probe_receipts import audit as audit_legacy, single
 from audit_smart_tempo_v3_scorecard import audit as score, validate_inputs, validate_references, ScorecardError
 
@@ -191,6 +192,52 @@ def reject_mutations(manifest, v3w, v3x, lw, lx, projection, kwargs):
                  if view["tracking_diagnostics"]["stats"] is not None)
     stats["interval_count"] += 1
     reject_raw("forged_observed_interval_count", bad, "interval stats differ from selected beat replay")
+    # Prove the pair check itself rejects internally consistent mutations
+    # before any comparison to a stored projection. Preserve BPM and frames.
+    def reject_pair(name, bad, expected):
+        audit_v3(manifest, bad)
+        try:
+            audit_architecture_pair(manifest, v3w, bad,
+                                    run_id=kwargs["run_id"], run_attempt=kwargs["attempt"])
+        except ReceiptError as exc:
+            if expected not in str(exc):
+                raise ReceiptError("unexpected architecture mutation rejection: " + name) from exc
+            rejected.append(name)
+        else:
+            raise ReceiptError("architecture mutation accepted: " + name)
+    witness = next(((ci, vi, wi) for ci, case in enumerate(v3x["fixtures"])
+                    if case["case_id"] in dev
+                    for vi, view in enumerate(case["result"]["decision_evidence"]["views"])
+                    if vi != case["result"]["receipt"]["terminal_view"]
+                    for wi, window in enumerate(view["windows"])
+                    if window["selected_index"] is not None
+                    and not view["tracking_diagnostics"]["alternative_sources"]), None)
+    if witness is None:
+        raise ReceiptError("missing actual development nonterminal selected-source witness")
+    ci, vi, wi = witness
+    bad = copy.deepcopy(v3x)
+    window = bad["fixtures"][ci]["result"]["decision_evidence"]["views"][vi]["windows"][wi]
+    window["board"][window["selected_index"]]["id"] = [4294967295, 4294967295]
+    reject_pair("nonterminal_same_bpm_source_substitution", bad, "tracking window source mismatch")
+    witness = next((ci for ci, case in enumerate(v3x["fixtures"])
+                    if case["case_id"] in dev and case["result"]["source"] is not None
+                    and len(case["result"]["receipt"]["views"][
+                        case["result"]["receipt"]["terminal_view"]]["board"]) > 1), None)
+    if witness is None:
+        raise ReceiptError("missing actual development terminal reindex witness")
+    bad = copy.deepcopy(v3x)
+    result = bad["fixtures"][witness]["result"]
+    receipt = result["receipt"]
+    vi, ix = receipt["terminal_view"], receipt["terminal_index"]
+    view = receipt["views"][vi]
+    other = 1 if ix == 0 else 0
+    board = view["board"]
+    board[ix], board[other] = board[other], board[ix]
+    for i, row in enumerate(board):
+        row["index"] = i
+    receipt["terminal_index"] = view["selected_index"] = other
+    result["decision_evidence"]["views"][vi]["tracking_diagnostics"]["considered_global"]["index"] = other
+    reject_pair("same_bpm_terminal_index_swap", bad, "cross-architecture terminal_index")
     return rejected
 
 def development_diagnostics(manifest, win32, x64):
@@ -304,6 +351,7 @@ def main():
         raise ReceiptError("reference/input seed mismatch")
     report = score(manifest, refs, matrix, audited_legacy_frames=ledger)
     summary = summarize(report, observations, refs, manifest, rejected=rejected, **kwargs)
+    summary["v3_tracking_parity"] = raw[4]["architecture_audit"]["tracking_parity"]
     with a.output.open("x", encoding="utf-8") as out:
         json.dump({"summary": summary, "scorecard": report, "development_diagnostics": development}, out, sort_keys=True, indent=2, allow_nan=False)
         out.write("\n")

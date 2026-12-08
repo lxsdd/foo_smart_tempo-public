@@ -694,6 +694,47 @@ def audit(manifest, run):
             "variant": "v3", "fixture_count": len(out), "cases": out}
 
 
+def _audit_tracking_pair(left, right, label):
+    """Compare discrete decisions in all admitted views, including Hold.
+
+    Floating-point evidence is replayed separately in each architecture.
+    Do not require bitwise equality of scores or unselected candidate boards.
+    """
+    views = windows = 0
+    for a, b in zip(left["decision_evidence"]["views"], right["decision_evidence"]["views"]):
+        at = f"{label}.view[{a['view']}]"
+        da, db = a["tracking_diagnostics"], b["tracking_diagnostics"]
+        if a["status"] != b["status"] or da["gate"] != db["gate"]:
+            raise ReceiptError(f"{at}: cross-architecture first tracking gate/status mismatch")
+        if da["alternative_sources"] != db["alternative_sources"]:
+            raise ReceiptError(f"{at}: cross-architecture alternative source ledger mismatch")
+        def relations(d):
+            return [(row["a"], row["b"], row["numerator"], row["denominator"])
+                    for row in d["relations"]]
+        if relations(da) != relations(db):
+            raise ReceiptError(f"{at}: cross-architecture relation source mismatch")
+        def considered(d):
+            row = d["considered_global"]
+            return None if row is None else (row["index"], row["id"])
+        if considered(da) != considered(db):
+            raise ReceiptError(f"{at}: cross-architecture considered global source/index mismatch")
+        if len(a["windows"]) != len(b["windows"]):
+            raise ReceiptError(f"{at}: cross-architecture tracking window count mismatch")
+        for wi, (wa, wb) in enumerate(zip(a["windows"], b["windows"])):
+            ia, ib = wa["selected_index"], wb["selected_index"]
+            if wa["support"] != wb["support"] or wa["owned"] != wb["owned"] or ia != ib:
+                raise ReceiptError(f"{at}.window[{wi}]: cross-architecture tracking window geometry/index mismatch")
+            if ia is not None:
+                ca, cb = wa["board"][ia], wb["board"][ib]
+                if ca["id"] != cb["id"]:
+                    raise ReceiptError(f"{at}.window[{wi}]: cross-architecture tracking window source mismatch")
+                if ca["matched"] != cb["matched"]:
+                    raise ReceiptError(f"{at}.window[{wi}]: cross-architecture tracking window matched frames mismatch")
+            windows += 1
+        views += 1
+    return views, windows
+
+
 def audit_architecture_pair(manifest, win32, x64, *, run_id, run_attempt):
     """Compare only independently admitted original-host results, without labels.
 
@@ -712,6 +753,7 @@ def audit_architecture_pair(manifest, win32, x64, *, run_id, run_attempt):
             raise ReceiptError("architecture pair must belong to this exact CI run/attempt")
     by_index = [{case["index"]: case for case in run["fixtures"]} for run in (win32, x64)]
     paired = []
+    tracking_views = tracking_windows = 0
     for row in manifest["fixtures"]:
         index = row["index"]
         left, right = (mapping[index]["result"] for mapping in by_index)
@@ -747,6 +789,9 @@ def audit_architecture_pair(manifest, win32, x64, *, run_id, run_attempt):
             wi = wa["selected_index"]
             if wi is not None and wa["board"][wi]["matched"] != wb["board"][wi]["matched"]:
                 raise ReceiptError(f"fixture[{index}]: cross-architecture window matched frames mismatch")
+        view_count, window_count = _audit_tracking_pair(left, right, f"fixture[{index}]")
+        tracking_views += view_count
+        tracking_windows += window_count
         paired.append({"case_id": row["case_id"], "terminal_view": a["terminal_view"],
                        "terminal_source": left["source"], "terminal_index": a["terminal_index"],
                        "selected": left["source"] is not None, "terminal_bpm_delta": bpm_delta,
@@ -756,6 +801,8 @@ def audit_architecture_pair(manifest, win32, x64, *, run_id, run_attempt):
             "run_id": run_id, "run_attempt": run_attempt, "architectures": ["x86", "x64"],
             "paired_cases": len(paired), "selected_cases": sum(x["selected"] for x in paired),
             "held_cases": sum(not x["selected"] for x in paired), "cases": paired,
+            "tracking_parity": {"views": tracking_views, "windows": tracking_windows,
+                                "scope": "all admitted views and selected local sources"},
             "legacy_comparison": "NOT_RUN", "product_acceptance": "NOT_ATTESTED"}
 
 
