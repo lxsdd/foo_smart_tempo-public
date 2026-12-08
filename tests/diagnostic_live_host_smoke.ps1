@@ -374,8 +374,16 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
       $traceOutput | ForEach-Object { Write-Host $_ }
       # Each SYNTHETIC case launches its own original foobar process.
       # Read one native resource event and bind its analysis_id to this case.
-      if ($label -cmatch '^SYNTHETIC_(pulse_60|pulse_128|pulse_120_sparse|silence|probe_72_regular|probe_104_offbeat|probe_132_swing|probe_156_half_pulse|probe_90_polyrhythm|probe_150_sparse|exact_half_2to1_rational_grid)$') {
+      $resourceCase=$null
+      if ($RequireSupplementalPolicyReadmission) {
+        if ($label -cne 'SYNTHETIC_supplemental_policy_exact_half_2to1_rational_grid') {
+          throw 'Unexpected fixed Supplemental resource case label'
+        }
+        $resourceCase='exact_half_2to1_rational_grid'
+      } elseif ($label -cmatch '^SYNTHETIC_(pulse_60|pulse_128|pulse_120_sparse|silence|probe_72_regular|probe_104_offbeat|probe_132_swing|probe_156_half_pulse|probe_90_polyrhythm|probe_150_sparse)$') {
         $resourceCase=$Matches[1]
+      }
+      if ($null -ne $resourceCase) {
         $resourceSha=((& git rev-parse HEAD) | Out-String).Trim().ToLowerInvariant()
         $fixtureHash=(Get-FileHash -LiteralPath $inputFile -Algorithm SHA256).Hash.ToLowerInvariant()
         $resourceOutput=@(python ./tools/audit_smart_tempo_b_resources.py --trace $trace --case $resourceCase --architecture $Architecture --source-sha $resourceSha --expected-fixture-sha256 $fixtureHash 2>&1)
@@ -938,7 +946,8 @@ try {
       }
       foreach ($route in @(
         @{Name='unmatched';Genre='Acapella';File='supplemental_policy_unmatched.cue'},
-        @{Name='matched';Genre='Chill';File='supplemental_policy_chill.cue'})) {
+        @{Name='matched';Genre='Chill';File='supplemental_policy_chill.cue'},
+        @{Name='high';Genre='Hardcore';File='supplemental_policy_high.cue'})) {
         $routeCue=Join-Path $caseRoot $route.File
         if (Test-Path -LiteralPath $routeCue) { throw 'Stale discovery CUE' }
         [IO.File]::WriteAllLines($routeCue,@(
@@ -952,8 +961,8 @@ try {
         $observedCount++
       }
     }
-    if ($observedCount -ne 6) { throw 'Incomplete discovery case observations' }
-    Write-Host ("SUPPLEMENTAL_DISCOVERY_OBSERVATIONS_COMPLETE_{0}=6;PHASE_B=NOT_ATTESTED" -f $Architecture)
+    if ($observedCount -ne 9) { throw 'Incomplete discovery case observations' }
+    Write-Host ("SUPPLEMENTAL_DISCOVERY_OBSERVATIONS_COMPLETE_{0}=9;PHASE_B=NOT_ATTESTED" -f $Architecture)
     return
   }
   $wav=Join-Path $root 'rhythm.wav'
@@ -1216,11 +1225,24 @@ try {
   # prospective cohort schemas and consumers remain unchanged.
   $resourceReport=Join-Path $env:RUNNER_TEMP ("smart-tempo-b-resources-"+$Architecture+".json")
   if (Test-Path -LiteralPath $resourceReport) { throw 'Stale resource report' }
+  # Preserve the existing v1 schema order independently of execution order.
+  $resourceOrder=@($pilotCases)+@($script:prospectiveCases)+@('exact_half_2to1_rational_grid')
+  $resourceByCase=@{}
+  foreach ($resourceRow in $script:resourceEvidence) {
+    if ($resourceRow.case -cnotin $resourceOrder -or $resourceByCase.ContainsKey($resourceRow.case)) {
+      throw 'Unknown or duplicate native resource case'
+    }
+    $resourceByCase[$resourceRow.case]=$resourceRow
+  }
+  $orderedResourceRows=@(foreach ($resourceId in $resourceOrder) {
+    if (-not $resourceByCase.ContainsKey($resourceId)) { throw "Missing native resource case: $resourceId" }
+    $resourceByCase[$resourceId]
+  })
   $resourcePayload=[ordered]@{
     schema='smart_tempo_b_original_host_resources_v1'
     architecture=$Architecture
     source_sha=$sourceSha
-    cases=@($script:resourceEvidence.ToArray())
+    cases=$orderedResourceRows
   }
   [IO.File]::WriteAllText($resourceReport,($resourcePayload | ConvertTo-Json -Depth 6 -Compress),[Text.UTF8Encoding]::new($false))
   python ./tools/audit_smart_tempo_b_resources.py --report $resourceReport --expected-source-sha $sourceSha --architecture $Architecture

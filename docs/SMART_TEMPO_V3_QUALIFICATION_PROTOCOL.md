@@ -379,3 +379,42 @@ from shadow scoring and give it an explicit coverage-only branch only
 after the unchanged strict native identity and positive comparison gate.
 No weakening of the actual positive gate, no frozen Legacy PR44 edit,
 no production changes. Native results for this correction remain pending.
+
+
+### Completed first discovery and controlled high-context follow-up
+
+Native inherited source run 48088496382 / job 147555395010 on
+`fd15ad5cd05cae2e5c2d64700bf12ebc26350252`, 8 December 2026: all twelve separate discovery
+observations completed, zero uploaded artifacts. Six per architecture, with
+identical WAV hashes between routes and architectures. No selected
+Supplemental, no Supplemental pointer, and no indexed Supplemental final
+witness in any observation. In the matched Chill context:
+- reach_a: current 119.97, partial-bar 90, FullBoard/final 90, gain 0.444867.
+- reach_b: current/final 95.98, partial-bar 113.25, gain -0.767502.
+- reach_c: current 112.34, partial-bar 105, FullBoard/final 105.25, gain 0.728509.
+All six paired route outcomes agree by final BPM and indexed writer lineage;
+some diagnostic runner-up ratios differ across architectures (reach_b
+0.903307 versus 0.831183; reach_c 0.254395 versus 0.225405). Do not claim
+bitwise numeric equality. The original fixed positive gate still failed
+on Win32 and the mandatory x64 gate was skipped, so Phase B is NOT_ACCEPTED.
+
+All measured incumbents were below the unchanged exact-half minimum 168.
+Stronger fast attacks alone did not reach that branch. Keep these observed
+negative results; instead of adding arbitrary waveform variants, extend the
+same three deterministic PCM inputs with the existing normal Hardcore
+genre route (center 180, spread 16) as a controlled development-only
+context comparison. The new CI-only allowlisted CUE name is exact and
+temporary; the old routes, original fixed positive/negative hard gates,
+accuracy cohort, production source and immutable Legacy comparator stay
+unchanged. All nine cases per architecture are required, not just favorable
+outcomes. This tests reachability, not musical accuracy or a claim that
+metadata may determine a BPM.
+
+Also integrate the prepared resource correction: the fixed positive
+execution label is explicitly bound to its existing canonical resource
+case only under its existing positive flag. Collected rows are reordered
+to the unchanged v1 report schema with missing/foreign/duplicate rejection;
+actual native process ID, media hash and no-write evidence remain mandatory.
+No resource data are manufactured. Additional negative controls check
+reordered, duplicate and foreign records. Native qualification of this
+combined follow-up is pending. Independent review remains OPEN.

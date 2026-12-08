@@ -190,6 +190,9 @@ def self_test():
     report = dict(schema=SCHEMA, architecture=arch, source_sha=sha, cases=rows)
     validate_report(report, arch, sha)
     for change in (lambda r: r["cases"].pop(),
+                   lambda r: r["cases"].insert(4, r["cases"].pop()),
+                   lambda r: r["cases"][4].update(case=r["cases"][3]["case"]),
+                   lambda r: r["cases"][4].update(case="reach_a"),
                    lambda r: r["cases"][1].update(analysis_id=r["cases"][0]["analysis_id"]),
                    lambda r: r["cases"][0].update(source_sha="b"*40),
                    lambda r: r["cases"][0].update(media_no_write=False),

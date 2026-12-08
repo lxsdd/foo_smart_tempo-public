@@ -18,7 +18,8 @@ class PilotContract(unittest.TestCase):
         self.assertEqual(header.count(".wav"), len(CASES) + len(PROSPECTIVE) + 5)
         self.assertEqual(header.count("raw_route_multitempo.wav"), 1)
         self.assertEqual(header.count("pulse_60_chill.cue"), 1)
-        self.assertEqual(header.count(".cue"), 10)
+        self.assertEqual(header.count(".cue"), 11)
+        self.assertEqual(header.count("supplemental_policy_high.cue"), 1)
         self.assertEqual(header.count("raw_route_multitempo_chill_acapella.cue"), 1)
 
         self.assertIn("runner_temp", header)
@@ -130,7 +131,7 @@ class PilotContract(unittest.TestCase):
         self.assertIn("Run-Case $installer $root $negativeCue", script)
         self.assertLess(script.index("Run-Case $installer $root $rawCue"),
                         script.index("Run-Case $installer $root $negativeCue"))
-        self.assertEqual(guard.count(".cue"), 10)
+        self.assertEqual(guard.count(".cue"), 11)
         self.assertEqual(guard.count("raw_route_readmission_chill_acapella.cue"), 1)
         self.assertIn("'SYNTHETIC_raw_route_readmission' -RequireRawSelectorCoverage -RequireRawReadmission", script)
 
