@@ -1,6 +1,7 @@
 #pragma once
 #include "rhythm_section_evidence.hpp"
 #include "rhythm_tempo_regions.hpp"
+#include "rhythm_region_edges.hpp"
 #include <ostream>
 #include <iomanip>
 namespace smart_tempo::rhythm_r5e {
@@ -84,7 +85,7 @@ inline void section_context_json(std::ostream& o,const std::vector<SectionEviden
  const auto intervals=section_intervals(v,rate,checkpoint);Frame previous=0;bool first=true;
  // One interval board, with half-open index ranges per context. Do not
  // duplicate the same source witnesses across overlapping analysis rows.
- o<<std::setprecision(17)<<"{\"schema\":\"rhythm-section-context-v2\",\"view\":4,\"track_status\":\""<<status_name(v.track.status)<<"\",\"intervals\":[";
+ o<<std::setprecision(17)<<"{\"schema\":\"rhythm-section-context-v3\",\"view\":4,\"track_status\":\""<<status_name(v.track.status)<<"\",\"intervals\":[";
  bool sep=false;for(const auto& x:intervals){poll.tick();if(sep)o<<',';sep=true;o<<"{\"first_source\":["<<x.first_source.analysis<<','<<x.first_source.serial<<"],\"last_source\":["<<x.last_source.analysis<<','<<x.last_source.serial<<"],\"first_candidate_bpm\":"<<x.first_bpm<<",\"last_candidate_bpm\":"<<x.last_bpm<<",\"frames\":["<<x.first<<','<<x.last<<"]}";}
  o<<"],\"sections\":[";
  auto span=[&](Span s){o<<'['<<s.begin<<','<<s.end<<']';};
@@ -111,6 +112,16 @@ inline void section_context_json(std::ostream& o,const std::vector<SectionEviden
    <<"],\"source_interval\":"<<region.source_interval<<",\"source_endpoint\":\""<<(region.source_last_endpoint?"last":"first")
    <<"\",\"source\":["<<id.analysis<<','<<id.serial<<"],\"candidate_bpm\":"<<region.candidate_bpm<<",\"observed_rate_bpm\":"<<region.observed_rate_bpm
    <<",\"candidate_range\":["<<region.min_bpm<<','<<region.max_bpm<<"]}";
+ }
+ // Additional support is distinct from the original selected interval spans.
+ // Raw global onsets need not coincide with local anchors; missing anchors
+ // remain unresolved rather than manufacturing a new beat.
+ const auto edges=smart_tempo::rhythm_regions::region_edges(regions,v.global.onsets.at(0),rate,checkpoint);
+ o<<"],\"region_edge_support\":[";
+ for(std::size_t i=0;i<edges.size();++i){poll.tick();if(i)o<<',';
+  const auto& edge=edges[i];o<<"{\"region_index\":"<<i<<",\"left_frames\":[";
+  bool comma=false;for(auto frame:edge.left){if(comma)o<<',';comma=true;o<<frame;}
+  o<<"],\"right_frames\":[";comma=false;for(auto frame:edge.right){if(comma)o<<',';comma=true;o<<frame;}o<<"]}";
  }
  poll.check();o<<"]}";
 }

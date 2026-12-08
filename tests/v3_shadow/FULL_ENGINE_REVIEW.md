@@ -1657,3 +1657,49 @@ Full 44-suite portable execution, PCM integration, overhead, independent
 review and native recipient qualification PENDING. No accuracy or
 superiority inferred. No Legacy, workflow, frozen corpus, tag writer,
 qualification branch or release changes.
+
+
+## v3 additional observed tempo-region edge support — 8 December 2026
+
+Native previous engine baa17c288002c8b81e5813e462ec63d7ea25eb1a,
+receiver 07ddf223914dcf515e9e4a535cce82bec850fed5, run 48113317061
+success both architectures: two observed regions on the frozen piecewise
+fixture, 21.066/24 seconds at correct local BPM (87.775%), zero joint
+boundary/tempo matches. Scalar Hold remains. These aggregate results
+motivate improved boundary support, not tuning against prospective
+labels or precise per-fixture errors. No extrapolation to the annotated
+song edges. Current subdivision engine 4716dd4b3a6c249ff39ba9bd574b2ac0dc23070d portable
+48115283815, 44/44 and 9882 assertions per compiler with ASan/UBSan.
+Native receiver e268d0ca3f8a38e92f2516fa5ee280db23b8d583 / 48118507117
+still running at preparation. Do not interrupt or transfer unqualified code.
+
+Preserve original selected-path region spans and source identity. Additional
+raw full-view onset support: exact existing region endpoint must be present
+in the original raw global event ledger; walk at most two immediately
+adjacent observed intervals per edge, using original measured candidate
+period and existing 10% interval support. No skipped event, no inferred
+beat, no extension across another original region. Same-rate and integer-
+related internal gaps remain unresolved; the distinct-rate criterion
+uses existing .15 log distance and integer ratio .015 rules. Reject
+both extensions if they claim overlapping positive-duration support,
+allow an actually observed shared endpoint. Separate left/right observed
+frame lists indexed to the original region. No change to the original
+candidate, scalar selection, Hold, confidence, writer or region spans.
+Local raw and global event clocks may not agree at an anchor; then no
+extension. Experimental bound of two intervals is a conservative
+development choice, not calibrated transition segmentation. No claim
+of recovered coverage until native score measured.
+
+Section context subreceipt v3 adds region_edge_support; raw full-view
+events and original region witnesses permit independent reconstruction.
+Receiver must preserve old score and report additional observed support
+separately. Full PCM integration includes original changing-rate,
+stationary, intensity and instrument-change signals and silence, checks
+raw exact endpoints and nonoverlap. Standalone original core and regression
+executed locally under GCC/Clang, ASan/UBSan, -Wall -Wextra -Werror -pedantic:
+15/15 each. Exact blobs 951b220d9154e6b555fbf58f974b90217ae6c716 and
+2f2d1e3a7050703ca91360efc628501e06dce824; original dependency blob
+aa384685f5059904407996712c06ec7fefb8b338 verified. Full 45-suite
+portable gate, native qualification, measured gain and independent
+review PENDING. No Legacy, frozen corpus, production writer or release
+change.
