@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
   [Parameter(Mandatory)][ValidateSet('Win32','x64')][string]$Architecture,
-  [Parameter(Mandatory)][string]$ComponentDll
+  [Parameter(Mandatory)][string]$ComponentDll,
+  [switch]$SupplementalDiscoveryOnly
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -137,7 +138,12 @@ $script:pilotScoreKeys=@('EVALUATED','REFERENCE_RHYTHMIC','ACCEPTED_RHYTHMIC',
   'HELD_RHYTHMIC','ACCEPTED_WITHIN_0_05_BPM','ACCEPTED_WITHIN_0_20_BPM',
   'ACCEPTED_OUTSIDE_0_20_BPM','NEGATIVE_TOTAL','NEGATIVE_FALSEACCEPTS',
   'HALF_DOUBLE_ALIAS','CORRECT_ABSTENTION')
-function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]$files,[int]$minimum,[string]$label,[switch]$RequireLowPulseCoverage,[switch]$RequireNoLowContinuousCoverage,[switch]$RequireLowUpperPreemptsContinuousCoverage,[switch]$RequireLowContinuousUnreachedCoverage,[switch]$RequireLowContinuousJitteredUnreachedCoverage,[switch]$RequireDecodedPolicySourceIdentity,[switch]$RequireSupplementalPolicyReadmission,[switch]$RequireNoSupplementalPolicyReadmission,[switch]$RequireRawSelectorCoverage,[switch]$RequireNoRawSelectorCoverage,[switch]$RequireRawReadmission) {
+function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]$files,[int]$minimum,[string]$label,[switch]$RequireLowPulseCoverage,[switch]$RequireNoLowContinuousCoverage,[switch]$RequireLowUpperPreemptsContinuousCoverage,[switch]$RequireLowContinuousUnreachedCoverage,[switch]$RequireLowContinuousJitteredUnreachedCoverage,[switch]$RequireDecodedPolicySourceIdentity,[switch]$RequireSupplementalPolicyReadmission,[switch]$RequireNoSupplementalPolicyReadmission,[switch]$RequireRawSelectorCoverage,[switch]$RequireNoRawSelectorCoverage,[switch]$RequireRawReadmission,[switch]$DiscoverSupplemental) {
+  if ($DiscoverSupplemental -and (-not $SupplementalDiscoveryOnly -or
+      $RequireSupplementalPolicyReadmission -or $RequireDecodedPolicySourceIdentity -or
+      $RequireNoSupplementalPolicyReadmission)) {
+    throw 'Discovery requires its own separate invocation and no positive/negative hard-gate switch'
+  }
   if ($RequireSupplementalPolicyReadmission -and
       ($RequireDecodedPolicySourceIdentity -or $RequireNoSupplementalPolicyReadmission)) {
     throw 'Positive supplemental readmission cannot be combined with a negative gate'
@@ -305,7 +311,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
         throw 'Real foobar numeric BPM oracle observer is not available'
       }
       $scoreEvidence=@{}
-      if (-not ($RequireRawSelectorCoverage -or $RequireNoRawSelectorCoverage -or
+      if (-not ($DiscoverSupplemental -or $RequireRawSelectorCoverage -or $RequireNoRawSelectorCoverage -or
                 $RequireLowUpperPreemptsContinuousCoverage -or
                 $RequireLowContinuousUnreachedCoverage -or
                 $RequireLowContinuousJitteredUnreachedCoverage -or
@@ -414,7 +420,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
       # read only by this Python scorer AFTER the native worker has exited.
       # Crucially, neither MIR, Policy nor the host component sees the oracle.
       $recallSeen=@{}
-      if (-not ($RequireLowPulseCoverage -or
+      if (-not ($DiscoverSupplemental -or $RequireLowPulseCoverage -or
                 $RequireLowUpperPreemptsContinuousCoverage -or
                 $RequireNoLowContinuousCoverage -or $RequireRawSelectorCoverage -or
                 $RequireNoRawSelectorCoverage -or $RequireLowContinuousUnreachedCoverage -or
@@ -497,7 +503,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
           $traceEvidence['FINAL_ACCEPT']) {
         throw 'Applied writer identity conservation failed'
       }
-      if ($RequireDecodedPolicySourceIdentity -or
+      if ($DiscoverSupplemental -or $RequireDecodedPolicySourceIdentity -or
           $RequireSupplementalPolicyReadmission -or
           $RequireNoSupplementalPolicyReadmission) {
         foreach ($key in @('SUPPLEMENTAL_SELECTED_SOURCES',
@@ -631,6 +637,35 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
       }
       Write-Host ("SMART_TEMPO_NATIVE_READMITTED_FINAL_{0}_{1}={2}" -f $Architecture,$label,$fateCounts['READMITTED_FINAL_SELECTED'])
       Write-Host ("SMART_TEMPO_NATIVE_READMITTED_WINNER_SELECTED_{0}_{1}={2}" -f $Architecture,$label,$fateCounts['READMITTED_WINNER_SELECTED'])
+      if ($DiscoverSupplemental) {
+        # The original full trace, mutation and source-fate audits above
+        # are required on every discovery case. Report observed branch
+        # evidence, never credit it as the fixed positive gate.
+        $nativeRows=@(Get-Content -LiteralPath $trace | ForEach-Object { $_ | ConvertFrom-Json })
+        $resource=@($nativeRows | Where-Object stage -CEQ 'resource_usage')
+        $cueHash=(Get-FileHash -LiteralPath $inputFile -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($resource.Count -ne 1 -or $resource[0].fixture_sha256 -cne $cueHash) {
+          throw 'Discovery trace does not match the actual generated CUE'
+        }
+        $lineage=@($nativeRows | Where-Object {
+          $_.stage -cin @('supplemental_candidate','supplemental_diagnostic',
+            'policy_pointer','policy_terminal','writer_resolution','measured_witness')
+        } | Select-Object stage,candidate_id,parent_candidate_ids,reason_code,metrics)
+        $payload=[ordered]@{
+          schema='supplemental_reachability_observation_v1'
+          architecture=$Architecture
+          case=$label
+          source_sha=((& git rev-parse HEAD) | Out-String).Trim().ToLowerInvariant()
+          cue_sha256=$cueHash
+          wav_sha256=(Get-FileHash -LiteralPath $files[0] -Algorithm SHA256).Hash.ToLowerInvariant()
+          observed=$traceEvidence
+          lineage=$lineage
+          original_hard_gate='UNCHANGED_NOT_RUN_IN_DISCOVERY'
+        }
+        Write-Host ('SUPPLEMENTAL_DISCOVERY_OBSERVATION='+($payload | ConvertTo-Json -Depth 10 -Compress))
+        Write-Host ("MEDIA_WRITE_SAFETY_{0}_{1}=PASS" -f $Architecture,$label)
+        return
+      }
       $shadowEvidence=@{}
       if (-not ($RequireLowPulseCoverage -or
                 $RequireLowUpperPreemptsContinuousCoverage -or
@@ -875,6 +910,46 @@ try {
   $installer=Join-Path $root 'official.exe'
   Invoke-WebRequest -Uri $spec[0] -OutFile $installer
   if ((Get-FileHash $installer -Algorithm SHA256).Hash -ine $spec[1]) { throw 'Official host hash mismatch' }
+  if ($SupplementalDiscoveryOnly) {
+    $discovery=Join-Path $root 'reachability'
+    python ./tools/generate_supplemental_reachability.py --output $discovery
+    if ($LASTEXITCODE -ne 0) { throw 'Discovery stimulus generation failed' }
+    $manifestPath=Join-Path $discovery 'manifest.json'
+    $manifest=Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    if ($manifest.schema -cne 'supplemental_reachability_development_v1' -or
+        $null -ne $manifest.selection_oracle -or $manifest.accuracy_cohort -ne $false -or
+        ($manifest.cases.id -join ',') -cne 'reach_a,reach_b,reach_c') {
+      throw 'Unexpected development-only stimulus manifest'
+    }
+    Write-Host ('SUPPLEMENTAL_DISCOVERY_MANIFEST_SHA256='+(Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash.ToLowerInvariant())
+    $observedCount=0
+    foreach ($case in $manifest.cases) {
+      $caseRoot=Join-Path (Join-Path $discovery $case.id) 'synthetic-oracle'
+      $wave=Join-Path $caseRoot 'supplemental_policy_pair.wav'
+      if ($null -ne $case.reference_bpm -or
+          (Get-FileHash -LiteralPath $wave -Algorithm SHA256).Hash.ToLowerInvariant() -cne $case.wav_sha256) {
+        throw 'Discovery waveform identity or oracle boundary failed'
+      }
+      foreach ($route in @(
+        @{Name='unmatched';Genre='Acapella';File='supplemental_policy_unmatched.cue'},
+        @{Name='matched';Genre='Chill';File='supplemental_policy_chill.cue'})) {
+        $routeCue=Join-Path $caseRoot $route.File
+        if (Test-Path -LiteralPath $routeCue) { throw 'Stale discovery CUE' }
+        [IO.File]::WriteAllLines($routeCue,@(
+          ('REM GENRE "'+$route.Genre+'"'),
+          'FILE "supplemental_policy_pair.wav" WAVE',
+          '  TRACK 01 AUDIO',
+          '    INDEX 01 00:00:00'
+        ),[Text.Encoding]::ASCII)
+        Run-Case $installer $root $routeCue @($wave,$routeCue) 1 `
+          ('SYNTHETIC_supplemental_discovery_'+$case.id+'_'+$route.Name) -DiscoverSupplemental
+        $observedCount++
+      }
+    }
+    if ($observedCount -ne 6) { throw 'Incomplete discovery case observations' }
+    Write-Host ("SUPPLEMENTAL_DISCOVERY_OBSERVATIONS_COMPLETE_{0}=6;PHASE_B=NOT_ATTESTED" -f $Architecture)
+    return
+  }
   $wav=Join-Path $root 'rhythm.wav'
   $cue=Join-Path $root 'rhythm.cue'
   [byte[]]$audio=[byte[]]::new(16000*40*2)

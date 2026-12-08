@@ -267,6 +267,18 @@ jobs:
             Write-Host "CI_PROBE_BUILD_$arch=PASS"
           }
 
+      # Separate development-only reachability observations on PR46.
+      # Never substitute these for either unchanged original hard gate.
+      - name: Development-only Supplemental reachability observations
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'work/smart-tempo-v3-qualification' && github.event.pull_request.head.repo.full_name == github.repository
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p 'test_supplemental_reachability.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Development-only discovery contract failed' }
+          foreach ($arch in @('Win32','x64')) {
+            & ./tests/diagnostic_live_host_smoke.ps1 -Architecture $arch -ComponentDll ("build/ci-probe/"+$arch+"/foo_smart_tempo.dll") -SupplementalDiscoveryOnly
+          }
+
       # Product-specific runtime qualification: unlike shared host-load smoke,
       # exercise the real diagnostic context action on disposable WAV/CUE.
       # The two checks must pass independently. No artifacts are uploaded.

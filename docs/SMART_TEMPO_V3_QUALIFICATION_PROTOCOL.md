@@ -325,3 +325,27 @@ controls and a self-consistent all-gap mutation of actual nonterminal
 development measurements exercise the check. Engine and scorecard metrics
 remain unchanged. New exact native qualification pending; independent
 Phase-B acceptance remains OPEN. This is not permission to enter Phase C.
+
+
+### Separate development-only Supplemental reachability search
+
+The failed fixed Exact-Half probe and both mandatory original host gates
+remain unchanged. This PR46-only source-job addition predeclares three new
+24-second rational high-pulse construction variants (reach_a/b/c), each
+with a stronger fast attack and a distinct energy/grid combination. Each
+uses the existing allowlisted disposable WAV/CUE names in separate temp
+directories and runs matched Chill and unmatched Acapella on identical PCM.
+No reference BPM or selector override is supplied. All six observations per
+architecture are collected, not selected by favorable output. This is branch
+discovery only, not the frozen accuracy cohort.
+
+The original host must complete its diagnostic/no-write checks, actual
+native trace audit, mutation gate and candidate-fate audit for every case.
+The discovery record binds source SHA, WAV/CUE SHA, architecture, counters
+and actual selected Supplemental/diagnostic/Policy/writer/witness lineage.
+It is explicitly NOT a positive hard-gate qualification. Existing original
+Win32/x64 hard gates still execute separately with the old fixture; their
+failure is not converted into success. No Legacy PR44 or production source
+change. Native discovery and any actual reachability gain are NOT_RUN until
+the exact source job reports the observations. Independent review remains
+OPEN; no Phase-C or real-music admission.
