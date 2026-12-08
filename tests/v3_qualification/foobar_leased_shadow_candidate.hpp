@@ -30,7 +30,7 @@ inline std::string capture_leased_fixture(FixtureLease& lease,const rhythm_r8c::
     stage("decoder_source_identity");lease.verify_sdk(sdk_path,actual_count,actual_subsong);
     resolved=true;count=actual_count;subsong=actual_subsong;
    },guard,diagnostic_stage);
- },check);
+ },check,diagnostic_stage);
  stage("receipt_source_revalidation");check();if(!resolved)throw std::runtime_error("missing decoder source");
  stage("receipt_final_source_verification");lease.verify_sdk(canonical.get_ptr(),count,subsong);stage("receipt_final_source_verified");check();return receipt;
 }

@@ -15,6 +15,8 @@ HOST_RECEIPT = (ROOT / "tests/v3_shadow/rhythm_host_receipt.hpp").read_text(enco
 RUNNER = (ROOT / "tests/run_smart_tempo_v3_native_probe.ps1").read_text(encoding="utf-8")
 SCORECARD = (ROOT / "tools/audit_smart_tempo_v3_scorecard.py").read_text(encoding="utf-8")
 RECEIPT_AUDIT = (ROOT / "tools/audit_smart_tempo_v3_probe_receipts.py").read_text(encoding="utf-8")
+GUARDED_RECEIPT_DIAGNOSTICS = (ROOT / "tests/v3_qualification/fixture_guarded_capture.hpp").read_text(encoding="utf-8")
+ADMISSION_DIAGNOSTICS = (ROOT / "tests/v3_qualification/fixture_admission.hpp").read_text(encoding="utf-8")
 
 
 class V3NativeWorkflowContract(unittest.TestCase):
@@ -170,6 +172,17 @@ class V3NativeWorkflowContract(unittest.TestCase):
             "if ($sourceHash -cne $targetHash)",
         ):
             self.assertIn(token, WORKFLOW)
+
+    def test_guarded_receipt_and_admission_overlays_are_allowlisted_and_hash_checked(self):
+        for path in ("tests/v3_qualification/fixture_guarded_capture.hpp", "tests/v3_shadow/fixture_guarded_capture.hpp",
+                     "tests/v3_qualification/fixture_admission.hpp", "tests/v3_shadow/fixture_admission.hpp"):
+            self.assertIn(path, WORKFLOW)
+        for code in ("admission_spec_validation", "admission_initial_checkpoint", "admission_header_read", "admission_header_validation", "admission_payload_read", "admission_trailing_data_check", "admission_digest_check", "receipt_spec_validation", "receipt_initial_checkpoint", "receipt_channel_mask", "receipt_contract_validation", "receipt_rewind_before_admission", "receipt_admission_before", "receipt_admission_before_complete", "receipt_capture_callback", "receipt_capture_completed", "receipt_snapshot", "receipt_rewind_after_capture", "receipt_admission_after", "receipt_admission_after_complete", "receipt_identity_check", "receipt_fixture_stability_check", "receipt_serialize", "receipt_serialize_complete"):
+            self.assertIn(code, PROBE_SOURCE + PROBE_RUNNER)
+        for code in ("admission_spec_validation", "admission_initial_checkpoint", "admission_header_read", "admission_header_validation", "admission_payload_read", "admission_trailing_data_check", "admission_digest_check", "receipt_spec_validation", "receipt_initial_checkpoint", "receipt_channel_mask", "receipt_contract_validation", "receipt_rewind_before_admission", "receipt_admission_before", "receipt_admission_before_complete", "receipt_capture_callback", "receipt_capture_completed", "receipt_snapshot", "receipt_rewind_after_capture", "receipt_admission_after", "receipt_admission_after_complete", "receipt_identity_check", "receipt_fixture_stability_check", "receipt_serialize", "receipt_serialize_complete"):
+            self.assertIn(f'diagnostic("{code}")', GUARDED_RECEIPT_DIAGNOSTICS + ADMISSION_DIAGNOSTICS)
+        self.assertIn("Copy-Item -LiteralPath $source -Destination $target -Force", WORKFLOW)
+        self.assertIn("if ($sourceHash -cne $targetHash)", WORKFLOW)
 
     def test_native_probe_failure_receipt_is_sanitized_temp_only_and_fail_closed(self):
         for token in (

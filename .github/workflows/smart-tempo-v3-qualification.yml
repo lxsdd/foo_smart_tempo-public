@@ -47,6 +47,8 @@ jobs:
             @{ source = 'tests/v3_qualification/foobar_leased_shadow_candidate.hpp'; target = 'tests/v3_shadow/foobar_leased_shadow_candidate.hpp' },
             @{ source = 'tests/v3_qualification/foobar_shadow_capture_candidate.hpp'; target = 'tests/v3_shadow/foobar_shadow_capture_candidate.hpp' }
             @{ source = 'tests/v3_qualification/windows_fixture_lease.hpp'; target = 'tests/v3_shadow/windows_fixture_lease.hpp' }
+            @{ source = 'tests/v3_qualification/fixture_admission.hpp'; target = 'tests/v3_shadow/fixture_admission.hpp' }
+            @{ source = 'tests/v3_qualification/fixture_guarded_capture.hpp'; target = 'tests/v3_shadow/fixture_guarded_capture.hpp' }
           )
           foreach ($overlay in $overlays) {
             $source = (Resolve-Path $overlay.source).Path
