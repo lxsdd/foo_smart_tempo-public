@@ -175,11 +175,16 @@ def _beat_f1(predicted, grids):
 def _validate_receipt_case(row, cid, input_row):
     if row.get("case_id") != cid or row.get("input_pcm_sha256") != input_row["pcm_sha256"]:
         raise ScorecardError(f"{cid}: receipt does not match exact input PCM")
-    decoded = _source(row.get("decoded_source"), f"{cid}.decoded_source")
     bpm = row.get("bpm")
     held = row.get("held")
     if not isinstance(held, bool):
         raise ScorecardError(f"{cid}: held must be boolean")
+    # A true Hold has no terminal source; do not force a fabricated witness.
+    # Retain compatibility with a genuine decoded candidate on a held row.
+    if held and "decoded_source" in row and row["decoded_source"] is None:
+        decoded = None
+    else:
+        decoded = _source(row.get("decoded_source"), f"{cid}.decoded_source")
     if held:
         if bpm is not None or row.get("selected_source") is not None:
             raise ScorecardError(f"{cid}: held result contains a selected source/BPM")
@@ -199,11 +204,13 @@ def _validate_receipt_case(row, cid, input_row):
     if set(row) != expected_keys:
         raise ScorecardError(f"{cid}: receipt contains missing or unrecognized fields")
     beats = row.get("beat_times")
-    if not isinstance(beats, list):
-        raise ScorecardError(f"{cid}: invalid beat list")
-    beats = [_finite(x, f"{cid}.beat") for x in beats]
-    if any(x < 0 or x > 24 for x in beats) or beats != sorted(set(beats)):
-        raise ScorecardError(f"{cid}: beat list must be ordered, unique and in range")
+    # Explicit null means unavailable measurement, not an observed empty list.
+    if beats is not None:
+        if not isinstance(beats, list):
+            raise ScorecardError(f"{cid}: invalid beat list")
+        beats = [_finite(x, f"{cid}.beat") for x in beats]
+        if any(x < 0 or x > 24 for x in beats) or beats != sorted(set(beats)):
+            raise ScorecardError(f"{cid}: beat list must be ordered, unique and in range")
     confidence = row.get("confidence")
     if confidence is not None and not 0 <= _finite(confidence, f"{cid}.confidence") <= 1:
         raise ScorecardError(f"{cid}: confidence out of range")
@@ -247,6 +254,7 @@ def _score_run(run, inputs, references):
     row_scores = {}
     by_class = {}
     expected_segments = observed_segments = 0
+    segment_measurement_unavailable = beat_measurement_unavailable = beat_f1_eligible = 0
     segment_boundary_ok = segment_tempo_ok = segment_joint_ok = 0
     for cid, inp in inputs.items():
         row = by_id[cid]
@@ -269,7 +277,7 @@ def _score_run(run, inputs, references):
             class_score["confidence_values"].append(row["confidence"])
         if row.get("tsi") is not None:
             class_score["tsi_values"].append(row["tsi"])
-        if classification != "piecewise" and "segments" in row:
+        if classification != "piecewise" and row.get("segments") is not None:
             raise ScorecardError(f"{cid}: unexpected segment report for non-piecewise fixture")
         if classification in ("fixed", "fixed_meter_5", "polyrhythm_3_2", "structural"):
             eligible += 1
@@ -301,7 +309,10 @@ def _score_run(run, inputs, references):
             class_score["false_accepts"] += int(not held)
         if not held:
             accepted += 1
-        f1 = _beat_f1(beats, ref.get("beat_grids", []))
+        grids = ref.get("beat_grids", [])
+        beat_f1_eligible += int(bool(grids))
+        beat_measurement_unavailable += int(bool(grids) and beats is None)
+        f1 = None if beats is None else _beat_f1(beats, grids)
         if f1 is not None:
             beat_scores.append(f1)
         if classification == "piecewise":
@@ -311,6 +322,11 @@ def _score_run(run, inputs, references):
             if held:
                 if found is not None:
                     raise ScorecardError(f"{cid}: held piecewise result must not contain segments")
+                found = []
+            elif found is None and "segments" in row:
+                # Explicit unavailable interval/tempo measurement earns zero
+                # coverage; do not turn a scalar BPM into a tempo segment.
+                segment_measurement_unavailable += 1
                 found = []
             elif not isinstance(found, list) or len(found) != len(expected):
                 raise ScorecardError(f"{cid}: accepted piecewise run lacks matching segment count")
@@ -359,10 +375,13 @@ def _score_run(run, inputs, references):
             "no_tempo_false_accepts": false_accepts,
             "case_classes": by_class,
             "beat_f1_mean": sum(beat_scores) / len(beat_scores) if beat_scores else None,
+            "beat_measurement_coverage": {"eligible": beat_f1_eligible, "observed": len(beat_scores),
+                                          "unavailable": beat_measurement_unavailable},
             "piecewise_segment_errors": segment_errors,
             "piecewise_segment_metrics": {
                 "expected_segments": expected_segments,
                 "observed_segments": observed_segments,
+                "accepted_cases_without_segment_measurement": segment_measurement_unavailable,
                 "within_boundary_tolerance": segment_boundary_ok,
                 "within_bpm_tolerance": segment_tempo_ok,
                 "within_both_tolerances": segment_joint_ok,

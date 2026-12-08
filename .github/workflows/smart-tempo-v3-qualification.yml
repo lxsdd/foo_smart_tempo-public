@@ -250,8 +250,11 @@ jobs:
       - name: Audit paired Win32 x64 terminal source and observed-frame parity
         shell: pwsh
         run: |
-          & $env:V3_PYTHON_EXE tools/audit_smart_tempo_v3_probe_receipts.py --manifest (Join-Path $env:V3_CORPUS 'input_manifest.json') --run (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-Win32.json') --paired-x64 (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-x64.json') --ci-run-id $env:GITHUB_RUN_ID --ci-run-attempt $env:GITHUB_RUN_ATTEMPT
+          & $env:V3_PYTHON_EXE tools/audit_smart_tempo_v3_probe_receipts.py --manifest (Join-Path $env:V3_CORPUS 'input_manifest.json') --run (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-Win32.json') --paired-x64 (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-x64.json') --ci-run-id $env:GITHUB_RUN_ID --ci-run-attempt $env:GITHUB_RUN_ATTEMPT --qualification-sha $env:GITHUB_SHA --scorecard-projection-output (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-scorecard-projection.json')
           if ($LASTEXITCODE -ne 0) { throw 'Win32/x64 paired v3 source/decision parity failed' }
+          $projection = Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-scorecard-projection.json'
+          if (-not (Test-Path -LiteralPath $projection -PathType Leaf)) { throw 'Audited scorecard projection missing' }
+          Write-Host 'SMART_TEMPO_V3_SCORECARD_PROJECTION=V3_PAIR_ONLY'
 
       - name: Assert source-only and no uploaded-artifact boundary
         shell: pwsh

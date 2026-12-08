@@ -62,6 +62,8 @@ class V3NativeWorkflowContract(unittest.TestCase):
         step = WORKFLOW[pos:WORKFLOW.index("Assert source-only and no uploaded-artifact boundary")]
         for token in ("--paired-x64", "smart-tempo-v3-Win32.json", "smart-tempo-v3-x64.json",
                       "--ci-run-id $env:GITHUB_RUN_ID", "--ci-run-attempt $env:GITHUB_RUN_ATTEMPT",
+                      "--qualification-sha $env:GITHUB_SHA", "--scorecard-projection-output",
+                      "SMART_TEMPO_V3_SCORECARD_PROJECTION=V3_PAIR_ONLY",
                       "if ($LASTEXITCODE -ne 0)"):
             self.assertIn(token, step)
         self.assertNotIn("references.json", step)

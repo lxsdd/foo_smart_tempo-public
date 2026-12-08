@@ -136,6 +136,39 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(audit_module.ReceiptError, "view source/index mismatch"):
             self._audit_pair(manifest, win32, x64)
 
+    def test_scorecard_projection_uses_only_admitted_native_objects(self):
+        manifest, win32, x64 = self._architecture_pair()
+        for run in (win32, x64):
+            r = run["fixtures"][0]["result"]
+            r.update(status="ambiguous", source=None, bpm=None, reason="coexisting_noninteger_pulses")
+            r["receipt"].update(status="ambiguous", terminal_source=None, terminal_index=None, terminal_bpm=None)
+        projection = audit_module.project_scorecard_pair(manifest, win32, x64, run_id="42",
+                                                         run_attempt="1", qualification_sha="a"*40)
+        self.assertEqual(projection["schema"], "smart_tempo_v3_scorecard_projection_v1")
+        self.assertEqual(projection["legacy_comparison"], "NOT_RUN")
+        self.assertEqual(len(projection["runs"]), 2)
+        held, selected = projection["runs"][0]["cases"][:2]
+        self.assertTrue(held["held"])
+        self.assertIsNone(held["decoded_source"])
+        self.assertIsNone(held["selected_source"])
+        self.assertIsNone(held["bpm"])
+        self.assertEqual(held["beat_times"], [0.0, 0.5, 1.0])
+        self.assertIsNone(held["segments"])
+        self.assertIsNone(held["tsi"])
+        self.assertEqual(selected["decoded_source"], {"source_id": "v0:101:1", "index": 0})
+        self.assertEqual(selected["selected_source"], selected["decoded_source"])
+        self.assertEqual(selected["bpm"], win32["fixtures"][1]["result"]["bpm"])
+        self.assertEqual(selected["resources"], win32["fixtures"][1]["runtime"])
+        self.assertEqual(selected["input_pcm_sha256"], manifest["fixtures"][1]["pcm_sha256"])
+        bad = copy.deepcopy(x64)
+        bad["fixtures"][1]["result"]["bpm"] = 121.0
+        with self.assertRaises(audit_module.ReceiptError):
+            audit_module.project_scorecard_pair(manifest, win32, bad, run_id="42",
+                                                run_attempt="1", qualification_sha="a"*40)
+        with self.assertRaisesRegex(audit_module.ReceiptError, "qualification SHA"):
+            audit_module.project_scorecard_pair(manifest, win32, x64, run_id="42",
+                                                run_attempt="1", qualification_sha="not-a-sha")
+
     def test_complete_native_receipt_with_object_provenance_passes(self):
         manifest, run = manifest_and_run()
         report = audit_module.audit(manifest, run)

@@ -400,6 +400,46 @@ def audit_architecture_pair(manifest, win32, x64, *, run_id, run_attempt):
             "legacy_comparison": "NOT_RUN", "product_acceptance": "NOT_ATTESTED"}
 
 
+def project_scorecard_pair(manifest, win32, x64, *, run_id, run_attempt, qualification_sha):
+    """Project audited raw native measurements only; no reference input.
+
+    Candidate identity comes from the actual indexed board, independently of
+    the outer decision source. Hold has no terminal candidate. Beat frames are
+    observed evidence, not segment boundaries or a measured segment tempo.
+    This two-run projection is intentionally not a complete comparison matrix.
+    """
+    if not isinstance(qualification_sha, str) or re.fullmatch(r"[0-9a-f]{40}", qualification_sha) is None:
+        raise ReceiptError("exact qualification SHA required")
+    pair = audit_architecture_pair(manifest, win32, x64, run_id=run_id, run_attempt=run_attempt)
+    runs = []
+    for run in (win32, x64):
+        cases = []
+        for case in sorted(run["fixtures"], key=lambda item: item["index"]):
+            result = case["result"]
+            raw = result["receipt"]
+            held = result["source"] is None
+            decoded = selected = None
+            if not held:
+                view, index = raw["terminal_view"], raw["terminal_index"]
+                candidate = raw["views"][view]["board"][index]
+                def source_id(identity, candidate_index):
+                    return {"source_id": f"v{view}:{identity[0]}:{identity[1]}", "index": candidate_index}
+                decoded = source_id(candidate["id"], candidate["index"])
+                selected = source_id(result["source"], index)
+            frames = sorted(frame for segment in raw["segments"] for frame in segment)
+            cases.append({"case_id": case["case_id"], "input_pcm_sha256": result["pcm_sha256"],
+                          "decoded_source": decoded, "selected_source": selected, "held": held,
+                          "bpm": result["bpm"], "beat_times": [frame / result["rate"] for frame in frames],
+                          "confidence": result["confidence"], "tsi": None, "segments": None,
+                          "resources": dict(case["runtime"])})
+        runs.append({"run_id": run["run_id"], "architecture": run["architecture"],
+                     "variant": run["variant"], "engine_sha": run["engine_sha"], "cases": cases})
+    return {"schema": "smart_tempo_v3_scorecard_projection_v1", "qualification_sha": qualification_sha,
+            "architecture_audit": pair, "runs": runs, "legacy_comparison": "NOT_RUN",
+            "unavailable_measurements": ["segment_intervals_and_tempos", "tsi"],
+            "resource_scope": "isolated_original_host_process"}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", required=True, type=Path)
@@ -407,6 +447,8 @@ def main():
     parser.add_argument("--paired-x64", type=Path)
     parser.add_argument("--ci-run-id")
     parser.add_argument("--ci-run-attempt")
+    parser.add_argument("--qualification-sha")
+    parser.add_argument("--scorecard-projection-output", type=Path)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     try:
@@ -414,11 +456,23 @@ def main():
         run = json.loads(args.run.read_text(encoding="utf-8"))
         if args.paired_x64 is not None:
             other = json.loads(args.paired_x64.read_text(encoding="utf-8"))
-            report = audit_architecture_pair(manifest, run, other, run_id=args.ci_run_id,
-                                             run_attempt=args.ci_run_attempt)
+            if args.scorecard_projection_output is not None:
+                projection = project_scorecard_pair(manifest, run, other, run_id=args.ci_run_id,
+                                                    run_attempt=args.ci_run_attempt,
+                                                    qualification_sha=args.qualification_sha)
+                report = projection["architecture_audit"]
+                with args.scorecard_projection_output.open("x", encoding="utf-8") as output:
+                    json.dump(projection, output, sort_keys=True, indent=2, allow_nan=False)
+                    output.write("\n")
+            else:
+                if args.qualification_sha is not None:
+                    raise ReceiptError("qualification SHA requires scorecard projection")
+                report = audit_architecture_pair(manifest, run, other, run_id=args.ci_run_id,
+                                                 run_attempt=args.ci_run_attempt)
         else:
-            if args.ci_run_id is not None or args.ci_run_attempt is not None:
-                raise ReceiptError("CI run identity requires architecture pair")
+            if any(value is not None for value in (args.ci_run_id, args.ci_run_attempt,
+                                                   args.qualification_sha, args.scorecard_projection_output)):
+                raise ReceiptError("CI run identity/projection requires architecture pair")
             report = audit(manifest, run)
     except (OSError, json.JSONDecodeError, ReceiptError) as exc:
         raise SystemExit(f"v3 native receipt rejected: {exc}") from exc

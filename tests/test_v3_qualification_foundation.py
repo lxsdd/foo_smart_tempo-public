@@ -145,6 +145,44 @@ class QualificationFoundationTests(unittest.TestCase):
         with self.assertRaisesRegex(score.ScorecardError, "matrix"):
             score.audit(self.inputs, self.refs, bad)
 
+    def test_unavailable_measurements_and_real_hold_have_no_fabricated_values(self):
+        matrix = complete_matrix(self.inputs, self.refs)
+        for run in matrix["runs"]:
+            negative = next(x for x in run["cases"] if x["case_id"] == "v3f_0011")
+            negative["decoded_source"] = None
+            piecewise = next(x for x in run["cases"] if x["case_id"] == "v3f_0008")
+            piecewise["segments"] = None
+            piecewise["beat_times"] = None
+        report = score.audit(self.inputs, self.refs, matrix)
+        for run in report["scores"]:
+            self.assertIsNone(run["rows"]["v3f_0011"]["decoded_source"])
+            self.assertIsNone(run["rows"]["v3f_0008"]["beat_f1"])
+            self.assertEqual(run["beat_measurement_coverage"]["unavailable"], 1)
+            self.assertEqual(run["piecewise_segment_metrics"]["expected_segments"], 2)
+            self.assertEqual(run["piecewise_segment_metrics"]["observed_segments"], 0)
+            self.assertEqual(run["piecewise_segment_metrics"]["accepted_cases_without_segment_measurement"], 1)
+        self.assertEqual(report["paired_numeric"]["x86"]["beat_f1"]["by_case_class"]["piecewise"]["both_missing"], 1)
+        bad = copy.deepcopy(matrix)
+        bad["runs"][0]["cases"][0]["decoded_source"] = None
+        with self.assertRaisesRegex(score.ScorecardError, "source ID/index"):
+            score.audit(self.inputs, self.refs, bad)
+        bad = copy.deepcopy(matrix)
+        piecewise = next(x for x in bad["runs"][0]["cases"] if x["case_id"] == "v3f_0008")
+        del piecewise["segments"]
+        with self.assertRaisesRegex(score.ScorecardError, "lacks matching segment count"):
+            score.audit(self.inputs, self.refs, bad)
+        bad = copy.deepcopy(matrix)
+        piecewise = next(x for x in bad["runs"][0]["cases"] if x["case_id"] == "v3f_0008")
+        piecewise["segments"] = []
+        with self.assertRaisesRegex(score.ScorecardError, "lacks matching segment count"):
+            score.audit(self.inputs, self.refs, bad)
+        # An actually measured empty beat list is not the same as unavailable.
+        observed = copy.deepcopy(matrix)
+        piecewise = next(x for x in observed["runs"][0]["cases"] if x["case_id"] == "v3f_0008")
+        piecewise["beat_times"] = []
+        measured = score.audit(self.inputs, self.refs, observed)
+        self.assertEqual(measured["scores"][0]["rows"]["v3f_0008"]["beat_f1"], 0.0)
+
     def test_same_bpm_with_swapped_source_index_is_rejected(self):
         matrix = complete_matrix(self.inputs, self.refs)
         case = matrix["runs"][0]["cases"][0]
