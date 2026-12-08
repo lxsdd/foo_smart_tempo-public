@@ -25,3 +25,21 @@ from real receipts. Report all paired cases, by-family correct/hold/wrong and
 non-scalar outcomes. Only 40/1000 native cases planned here; NOT full coverage.
 Engine remains pinned 72ac8fa5 (pre-veto baseline), no claim of equivalence to
 latest portable engine. No new native accuracy claims before actual CI.
+
+## Exact integrated metric phase source transfer
+
+Donor 793762a8e4b5c98362a94415c6039b3738c8820e, subtree 51955663151893e3dcf27ce63feb9ed4a7d08fac, portable CI 48145609143:
+47/47 and 9973 assertions per compiler, 1000 cases, 283 new correct research
+recommendations and no new wrong. Recipient previous 07e575b1, CI 48142394418:
+40 paired cases per architecture, 160 actual observations, all six mutations
+rejected, zero artifacts. Legacy 16/32 correct, old v3 4/32 correct; reference
+baseline only. Transfer the exact reviewed v3 subtree, not a merge or legacy
+source change. Current native receiver independently checks the spectral cover
+witness and replays metric phase geometry, scores and measured candidate
+selection from the retained observed pair ledger. Raw RMS is not independently
+re-extracted; fusion completeness outside this witness is not re-proven here.
+Require cross-architecture metric evidence parity and actual positive witness
+with five additional negative controls on the same frozen 40-case shard.
+Report research recommendation separately from unchanged terminal scalar.
+No broader accuracy/native PASS until exact new CI completes. Independent
+second review and private blind music acceptance remain OPEN.

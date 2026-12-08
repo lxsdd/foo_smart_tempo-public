@@ -20,6 +20,7 @@ inline std::size_t source_index(const std::vector<Pulse>& board,Identity id){for
 inline void validate_receipt(const CapturedShadowData& c,const Checkpoint& checkpoint={}){
  validate_capture_envelope(c,checkpoint);
  validate_fusion(c.rhythm.decision,c.rhythm.views,c.rhythm.rate,checkpoint); // same-engine replay, not an independent oracle
+ smart_tempo::rhythm_tactus_research::validate_assessment(c.rhythm.tactus,c.rhythm.decision,c.rhythm.views,c.rhythm.rate,checkpoint);
 }
 namespace detail {
 // Only callers that already validated the complete receipt may use this body.
@@ -101,6 +102,15 @@ inline void slower_metric_json(std::ostream& o,const ShadowResult& r){
  o<<std::setprecision(17)<<"{\"schema\":\"rhythm-slower-metric-v1\",\"witnesses\":[";
  for(std::size_t i=0;i<r.slower.size();++i){const auto& x=r.slower[i];const auto& a=x.profile;if(i)o<<',';o<<"{\"incumbent\":";id_json(o,x.incumbent);o<<",\"alternative\":";id_json(o,x.alternative);o<<",\"ratio\":"<<x.ratio<<",\"shared_grid\":"<<x.shared_grid<<",\"shared_accents\":"<<x.shared_accents<<",\"shorter_pattern\":"<<(x.shorter_pattern?"true":"false")<<",\"phase\":"<<a.phase<<",\"r2\":"<<a.r2<<",\"contrast\":"<<a.contrast<<",\"cycle_starts\":";frames_json(o,a.cycle_starts);o<<",\"accents\":";frames_json(o,a.accents);o<<'}';}o<<"]}";
 }
+// The new experimental decision veto is bound to the exact proposed and
+// raw covering candidate identities. validate_fusion replays this before
+// serialization; the receiver can independently verify the raw v2 ledger.
+inline void spectral_cover_conflict_json(std::ostream& o,const Fusion& f){
+ if(!f.spectral_cover_conflict){o<<"null";return;}
+ const auto& w=*f.spectral_cover_conflict;
+ o<<"{\"schema\":\"rhythm-spectral-cover-conflict-v1\",\"proposed_view\":"<<w.proposed_view<<",\"proposed_source\":";id_json(o,w.proposed_source);
+ o<<",\"raw_view\":4,\"source_a\":";id_json(o,w.a);o<<",\"source_b\":";id_json(o,w.b);o<<",\"covering_source\":";id_json(o,w.covering);o<<'}';
+}
 // Separate audio-only subdivision analysis, derived at consumption from
 // the admitted raw events and exact candidate indices. No label input.
 inline void subdivision_json(std::ostream& o,const ShadowResult& r,const Checkpoint& checkpoint={}){
@@ -114,6 +124,23 @@ inline void subdivision_json(std::ostream& o,const ShadowResult& r,const Checkpo
  }
  o<<"]}";
 }
+// Separate measured recommendation, never the terminal scalar/selected index.
+inline void tactus_phase_json(std::ostream& o,const ShadowResult& r,const Checkpoint& checkpoint={}){
+ if(!r.tactus){o<<"null";return;}
+ const auto& a=*r.tactus;
+ o<<std::setprecision(17)<<"{\"schema\":\"rhythm-tactus-phase-v1\",\"rejected_view\":"<<a.rejected_view<<",\"rejected_source\":";
+ id_json(o,a.rejected);o<<",\"pairs\":[";
+ bool sep=false;for(const auto& q:a.pairs){if(checkpoint)checkpoint();if(sep)o<<',';sep=true;o<<'['<<q.a<<','<<q.b<<','<<q.x<<','<<q.y<<']';}
+ o<<"],\"preference\":";
+ if(!a.preference)o<<"null";else{
+  const auto& p=*a.preference;const auto& e=p.evidence;
+  o<<"{\"view\":"<<p.view<<",\"index\":"<<source_index(r.views.at(p.view).global.pulses,p.source)<<",\"source\":";
+  id_json(o,p.source);o<<",\"bpm\":"<<p.bpm<<",\"phase\":"<<e.phase<<",\"halves\":[";
+  for(unsigned i=0;i<2;++i){if(i)o<<',';o<<"{\"pairs\":"<<e.pairs[i]<<",\"contrast\":"<<e.contrast[i]<<",\"agreement\":"<<e.agreement[i]<<'}';}
+  o<<"],\"events\":";frames_json(o,e.events);o<<'}';
+ }
+ o<<'}';
+}
 // Internal structural serializer, also exercised with deliberate corruptions
 // in regression tests. It cannot confer capture ownership on research data.
 namespace detail {
@@ -125,7 +152,7 @@ inline std::string host_result_data_json(const CapturedShadowData& captured,cons
  o<<std::setprecision(17)<<"{\"rate\":"<<captured.format.rate<<",\"decoded\":"<<r.decoded<<",\"complete\":true,\"status\":\""<<status_name(f.status)<<"\",\"source\":";if(f.source)id(*f.source);else o<<"null";o<<",\"bpm\":";if(f.source)o<<f.bpm;else o<<"null";o<<",\"reason\":\""<<f.reason<<"\",\"warnings\":[";
  bool sep=false;for(const auto& w:diagnostic){if(sep)o<<',';sep=true;o<<"{\"kind\":\""<<warning_name(w.kind)<<"\",\"incumbent\":";id(w.incumbent);o<<",\"alternative\":";id(w.alternative);o<<",\"corroborator\":";id(w.corroborator);o<<",\"view\":"<<w.view<<'}';}
  o<<"],\"sources\":[";sep=false;for(auto& v:r.views)for(auto& p:v.global.pulses){if(sep)o<<',';sep=true;o<<"{\"id\":";id(p.id);o<<",\"bpm\":"<<p.bpm<<",\"view\":"<<v.index<<",\"matched\":[";bool ms=false;for(auto t:p.matched){if(ms)o<<',';ms=true;o<<t;}o<<"]}";}
- o<<"],\"write_enabled\":false,\"confidence\":null,\"pcm_sha256\":\""<<captured.pcm_sha256<<"\",\"data_blocks\":"<<captured.data_blocks<<",\"eof_observed\":true,\"receipt\":";check();detail::write_receipt_json(o,captured);o<<",\"decision_evidence\":";check();decision_evidence_json(o,captured);o<<",\"metric_evidence\":";check();metric_evidence_json(o,r.metric,f,r.rate);o<<",\"slower_metric_evidence\":";check();slower_metric_json(o,r);o<<",\"noninteger_relation_evidence\":";check();smart_tempo::rhythm_r3::relation_raw_views_json(o,r.views,r.rate,checkpoint);o<<",\"section_context_evidence\":";check();section_context_json(o,r.sections,r.views.at(4),r.rate,checkpoint);o<<",\"subdivision_evidence\":";check();subdivision_json(o,r,checkpoint);o<<"}\n";
+ o<<"],\"write_enabled\":false,\"confidence\":null,\"pcm_sha256\":\""<<captured.pcm_sha256<<"\",\"data_blocks\":"<<captured.data_blocks<<",\"eof_observed\":true,\"receipt\":";check();detail::write_receipt_json(o,captured);o<<",\"decision_evidence\":";check();decision_evidence_json(o,captured);o<<",\"metric_evidence\":";check();metric_evidence_json(o,r.metric,f,r.rate);o<<",\"slower_metric_evidence\":";check();slower_metric_json(o,r);o<<",\"noninteger_relation_evidence\":";check();smart_tempo::rhythm_r3::relation_raw_views_json(o,r.views,r.rate,checkpoint);o<<",\"section_context_evidence\":";check();section_context_json(o,r.sections,r.views.at(4),r.rate,checkpoint);o<<",\"subdivision_evidence\":";check();subdivision_json(o,r,checkpoint);o<<",\"spectral_cover_conflict_evidence\":";check();spectral_cover_conflict_json(o,f);o<<",\"tactus_phase_evidence\":";check();tactus_phase_json(o,r,checkpoint);o<<"}\n";
  return output.finish();
 }
 } // namespace detail

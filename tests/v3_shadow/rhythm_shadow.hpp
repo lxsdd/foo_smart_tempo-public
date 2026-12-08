@@ -2,6 +2,7 @@
 #include "rhythm_phase_path.hpp"
 #include "rhythm_slower_metric.hpp"
 #include "rhythm_section_evidence.hpp"
+#include "rhythm_tactus_research.hpp"
 #include <functional>
 namespace smart_tempo::rhythm_r5f {
 using namespace rhythm_r5e;
@@ -47,7 +48,7 @@ inline std::vector<Warning> warnings(const Fusion& f,const std::vector<View>& vs
 }
 struct ShadowResult {
  unsigned rate=0,channels=0;Frame expected=0,decoded=0; bool complete=false;
- std::vector<View> views; Fusion decision;std::optional<MetricAssessment> metric{};std::vector<SlowerMetric> slower{};std::vector<SectionEvidence> sections{};
+ std::vector<View> views; Fusion decision;std::optional<MetricAssessment> metric{};std::vector<SlowerMetric> slower{};std::vector<SectionEvidence> sections{};std::optional<smart_tempo::rhythm_tactus_research::Assessment> tactus{};
  // A shadow result is intentionally not an IBpmAnalyzer return value. No
  // implicit double conversion, confidence calibration, writer or tag handle.
 };
@@ -62,6 +63,6 @@ public:
  ShadowSession(unsigned rate,unsigned channels,Frame expected,std::function<void()> checkpoint={},std::size_t feature_budget=360000):rate_(rate),channels_(channels),expected_(expected),ex_(rate,channels,admit_complete_feature_budget(rate,expected,feature_budget)),checkpoint_(std::move(checkpoint)){}
  ShadowSession(const ShadowSession&)=delete;ShadowSession& operator=(const ShadowSession&)=delete;
  void push(Frame first,const float* pcm,std::size_t count){if(closed_||pushing_)throw std::logic_error("closed or busy shadow");pushing_=true;try{if(first!=next_||!count||!pcm||count>expected_-next_||count>std::numeric_limits<std::size_t>::max()/channels_)throw std::invalid_argument("non-contiguous or out-of-track PCM");for(std::size_t offset=0;offset<count;){check();auto n=std::min<std::size_t>(4096,count-offset);ex_.push(next_,pcm+offset*channels_,n,checkpoint_);next_+=n;offset+=n;}check();pushing_=false;}catch(...){pushing_=false;closed_=true;throw;}}
- ShadowResult finish(){if(closed_||pushing_)throw std::logic_error("closed or busy shadow");closed_=true;check();if(next_!=expected_)throw std::invalid_argument("incomplete decode");auto raw=ex_.finish();if(raw.runs.size()!=1||raw.read_frames!=expected_||raw.runs[0].decoded.begin!=0||raw.runs[0].decoded.end!=expected_)throw std::logic_error("decode extent mismatch");auto robust=suppress_background(raw,checkpoint_);ShadowResult r; r.rate=rate_;r.channels=channels_;r.expected=expected_;r.decoded=raw.read_frames;for(unsigned i=0;i<8;++i){check();r.views.push_back(analyze_view(i<4?robust.features:raw,i,checkpoint_));}check();r.decision=fuse(r.views,rate_,checkpoint_);validate_fusion(r.decision,r.views,rate_,checkpoint_);check();r.metric=assess_metric(r.decision,raw.runs[0],rate_,checkpoint_);validate_metric_assessment(r.metric,r.decision,rate_);check();r.slower=slower_metric(r.decision,r.views,raw.runs[0],rate_,checkpoint_);validate_slower_metric(r.slower,r.decision,r.views,rate_);check();r.sections=section_evidence(raw,checkpoint_);check();r.complete=true;return r;}
+ ShadowResult finish(){if(closed_||pushing_)throw std::logic_error("closed or busy shadow");closed_=true;check();if(next_!=expected_)throw std::invalid_argument("incomplete decode");auto raw=ex_.finish();if(raw.runs.size()!=1||raw.read_frames!=expected_||raw.runs[0].decoded.begin!=0||raw.runs[0].decoded.end!=expected_)throw std::logic_error("decode extent mismatch");auto robust=suppress_background(raw,checkpoint_);ShadowResult r; r.rate=rate_;r.channels=channels_;r.expected=expected_;r.decoded=raw.read_frames;for(unsigned i=0;i<8;++i){check();r.views.push_back(analyze_view(i<4?robust.features:raw,i,checkpoint_));}check();r.decision=fuse(r.views,rate_,checkpoint_);validate_fusion(r.decision,r.views,rate_,checkpoint_);check();r.metric=assess_metric(r.decision,raw.runs[0],rate_,checkpoint_);validate_metric_assessment(r.metric,r.decision,rate_);check();r.slower=slower_metric(r.decision,r.views,raw.runs[0],rate_,checkpoint_);validate_slower_metric(r.slower,r.decision,r.views,rate_);check();r.sections=section_evidence(raw,checkpoint_);check();r.tactus=smart_tempo::rhythm_tactus_research::assess(r.decision,r.views,rate_,raw.runs[0],checkpoint_);smart_tempo::rhythm_tactus_research::validate_assessment(r.tactus,r.decision,r.views,rate_,checkpoint_);check();r.complete=true;return r;}
 };
 } // namespace

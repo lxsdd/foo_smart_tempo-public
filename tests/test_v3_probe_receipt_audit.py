@@ -95,6 +95,8 @@ def make_fixture(index=0):
         "schema":"rhythm-noninteger-relations-v2",
         "views":[{"view":4,"pairs":[],"spectral_events":[[f,1.,0.,0.,0.,0.,0.] for f in global_matches]},
                  *[{"view":v,"pairs":[]} for v in (5,6,7)]]}
+    result["spectral_cover_conflict_evidence"]=None
+    result["tactus_phase_evidence"]=None
     case = {"index": index, "case_id": case_id,
             "source_path": f"fixture-{index:03d}.wav", "wav_sha256": wav_hash,
             "pcm_sha256": pcm_hash,
@@ -784,6 +786,48 @@ class ProbeReceiptAuditTests(unittest.TestCase):
         optimum, tied = audit_module._replay_path_objectives(
             [window(1, 120.)], [[{"score": .9}, {"score": .9}]], 16000)
         self.assertAlmostEqual(optimum, tied)
+
+    def test_metric_phase_fields_mandatory_and_nonterminal(self):
+        manifest,run=manifest_and_run()
+        for key in ("spectral_cover_conflict_evidence","tactus_phase_evidence"):
+            for value in ("missing","forged"):
+                bad=copy.deepcopy(run)
+                result=bad["fixtures"][0]["result"]
+                if value=="missing":
+                    del result[key]
+                else:
+                    result[key]={}
+                with self.assertRaises(audit_module.ReceiptError):
+                    audit_module.audit(manifest,bad)
+
+    def test_metric_phase_replay_on_measured_object_shape(self):
+        # Structural control only, not a measured native audio receipt.
+        frames,rate=384000,16000
+        fast={"index":0,"id":[1,2],"bpm":240.,"matched":list(range(0,frames,4000))}
+        slow={"index":0,"id":[32769,2],"bpm":120.,"matched":list(range(0,frames,8000))}
+        band=dict(slow,id=[40961,2])
+        views=[{"board":[]} for _ in range(8)]
+        views[4]["board"]=[slow];views[5]["board"]=[band]
+        obs=[{"events":[]} for _ in range(8)]
+        for i in (4,5):
+            obs[i]["events"]=[[t,1.] for t in slow["matched"]]
+        pairs=[[t,t+4000,.8,.1] for t in range(0,frames,8000)]
+        p={"view":4,"index":0,"source":slow["id"],"bpm":120.,"phase":0,
+           "halves":[{"pairs":24,"contrast":.875,"agreement":1.} for _ in range(2)],
+           "events":slow["matched"]}
+        r={"receipt":{"views":views},"decision_evidence":{"views":obs},
+           "spectral_cover_conflict_evidence":{"proposed_view":0},
+           "tactus_phase_evidence":{"schema":"rhythm-tactus-phase-v1","rejected_view":0,
+              "rejected_source":fast["id"],"pairs":pairs,"preference":p}}
+        audit_module._replay_tactus(r,fast,frames,rate,"test")
+        for edit in (lambda a:a["preference"].update(source=[32769,3]),
+                     lambda a:a["preference"].update(index=1),
+                     lambda a:a.update(preference=None),
+                     lambda a:a["pairs"][0].__setitem__(1,4001),
+                     lambda a:a["pairs"][0].__setitem__(2,float("nan"))):
+            bad=copy.deepcopy(r);edit(bad["tactus_phase_evidence"])
+            with self.assertRaises(audit_module.ReceiptError):
+                audit_module._replay_tactus(bad,fast,frames,rate,"test")
 
     def test_run_pin_and_architecture_are_required(self):
         manifest, run = manifest_and_run()

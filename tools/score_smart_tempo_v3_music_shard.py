@@ -68,6 +68,20 @@ def reject_mutations(m,runs,run_id,attempt):
     reject("stale_legacy_run",lambda:audit_legacy(m,v,run_id,attempt,"x86",music_shard=True))
     reject("frozen_v3_gate_rejects_shard",lambda:audit_v3(m,runs[0]))
     reject("frozen_legacy_gate_rejects_shard",lambda:audit_legacy(m,runs[2],run_id,attempt,"x86"))
+    # Require real native witness coverage on the frozen balanced shard.
+    witness=next((i for i,c in enumerate(runs[0]["fixtures"])
+                  if c["result"]["tactus_phase_evidence"] is not None and
+                     c["result"]["tactus_phase_evidence"]["preference"] is not None),None)
+    if witness is None:
+        raise ValueError("native metric phase positive witness missing")
+    for name,edit in (
+        ("omitted_metric_phase",lambda r:r.update(tactus_phase_evidence=None)),
+        ("forged_metric_source_index",lambda r:r["tactus_phase_evidence"]["preference"].update(index=99999)),
+        ("forged_metric_pair_frame",lambda r:r["tactus_phase_evidence"]["pairs"][0].__setitem__(1,m["frames"])),
+        ("omitted_spectral_cover",lambda r:r.update(spectral_cover_conflict_evidence=None)),
+        ("omitted_metric_preference",lambda r:r["tactus_phase_evidence"].update(preference=None))):
+        v=copy.deepcopy(runs[0]);edit(v["fixtures"][witness]["result"])
+        reject(name,lambda:audit_v3(m,v,music_shard=True))
     return rejected
 
 def score(m,runs,run_id,attempt,qualification_sha):
@@ -86,12 +100,20 @@ def score(m,runs,run_id,attempt,qualification_sha):
             cid,family,_,_=case
             v,l=vm[cid],legacy[cid]
             a,b=outcome(case,v["bpm"]),outcome(case,l["bpm"])
+            assessment=v["tactus_phase_evidence"]
+            preference=None if assessment is None else assessment["preference"]
+            research_bpm=v["bpm"] if preference is None else preference["bpm"]
+            research=outcome(case,research_bpm)
             ref=shard.matrix.reference(case)
             candidates=[p["bpm"] for view in v["receipt"]["views"] for p in view["board"]]
             recall=bool(ref) and any(abs(p-t)<=shard.matrix.TOLERANCE for p in candidates for t in ref)
             row=counts[family]
             row["cases"]+=1
             row["v3_"+a]+=1
+            row["research_"+research]+=1
+            row["research_new_correct"]+=int(a!="correct" and research=="correct")
+            row["research_new_wrong"]+=int(a!="wrong" and research=="wrong")
+            row["research_preferences"]+=int(preference is not None)
             row["legacy_"+b]+=1
             row["v3_candidate_present"]+=int(recall)
             row["v3_only_correct"]+=int(a=="correct" and b!="correct")
@@ -99,6 +121,8 @@ def score(m,runs,run_id,attempt,qualification_sha):
             cases.append({"case_id":cid,"family":family,"v3_bpm":v["bpm"],
                           "legacy_bpm":l["bpm"],"v3_reason":v["reason"],
                           "v3_outcome":a,"legacy_outcome":b,"v3_candidate_present":recall,
+                          "research_bpm":research_bpm,"research_outcome":research,
+                          "research_preference_source":None if preference is None else preference["source"],
                           "pcm16_sha256":ids[cid]["pcm16_sha256"]})
         reports.append({"architecture":arch,"by_family":{k:dict(v) for k,v in counts.items()},"cases":cases})
     return {"schema":"smart_tempo_v3_music_native_shard_v1","shard":m["shard"],
@@ -108,7 +132,7 @@ def score(m,runs,run_id,attempt,qualification_sha):
             "legacy_sha":runs[2]["engine_sha"],"v3_architecture_parity":parity["paired_cases"],
             "legacy_architecture_parity":len(ids),"reports":reports,
             "actual_mutations_rejected":rejected,
-            "performance_comparison":"NOT_MEASURED","product_acceptance":"NOT_ATTESTED"}
+            "research_is_nonterminal":True,"performance_comparison":"NOT_MEASURED","product_acceptance":"NOT_ATTESTED"}
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)

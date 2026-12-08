@@ -12,7 +12,7 @@ import math
 import re
 from pathlib import Path
 
-PINNED_ENGINE_SHA = "72ac8fa5b490582b5f4497db765f495d2894f32b"
+PINNED_ENGINE_SHA = "793762a8e4b5c98362a94415c6039b3738c8820e"
 ARCHITECTURES = {"x86", "x64"}
 STATUSES = {"stable_research", "variable_research", "ambiguous", "partial", "insufficient"}
 
@@ -953,6 +953,172 @@ def _validate_tracking_diagnostics(view, evidence, covered, frames, rate, label)
         raise ReceiptError(f"{label}: selected local rhythm path is suboptimal under measured objective")
     return reconstructed
 
+
+def _match_count(a,b,tol):
+    i=j=n=0
+    while i<len(a) and j<len(b):
+        if abs(a[i]-b[j])<=tol:
+            i+=1;j+=1;n+=1
+        elif a[i]<b[j]:
+            i+=1
+        else:
+            j+=1
+    return n
+
+def _near_ratio(a,b,tol):
+    return abs(math.log(a/b))<=tol
+
+def _sustained(p,frames,rate):
+    left=sum(t<frames//2 for t in p["matched"])
+    expected=frames*p["bpm"]/(120.*rate)
+    return min(left,len(p["matched"])-left)>=.65*expected
+
+def _phase_aligned(a,b,rate):
+    if not _near_ratio(a["bpm"],b["bpm"],.008) or not a["matched"] or not b["matched"]:
+        return False
+    tol=int(min(.025*rate,.10*60.*rate/max(a["bpm"],b["bpm"])))
+    return _match_count(a["matched"],b["matched"],tol)>=.70*min(len(a["matched"]),len(b["matched"]))
+
+def _spectral_witness(result,frames,rate,label):
+    # The raw relation ledger has already been independently replayed.
+    # Check the precise rejected object and the first qualifying raw cover.
+    if "spectral_cover_conflict_evidence" not in result:
+        raise ReceiptError(label+": missing spectral cover evidence")
+    w=result["spectral_cover_conflict_evidence"]
+    if result["reason"]!="spectral_cover_grid_conflict":
+        if w is not None:
+            raise ReceiptError(label+": unrelated spectral cover evidence")
+        return None
+    if (result["source"] is not None or result["status"]!="ambiguous" or
+        not isinstance(w,dict) or set(w)!={"schema","proposed_view","proposed_source","raw_view","source_a","source_b","covering_source"} or
+        w["schema"]!="rhythm-spectral-cover-conflict-v1" or type(w["raw_view"]) is not int or w["raw_view"]!=4 or
+        type(w["proposed_view"]) is not int or not 0<=w["proposed_view"]<4):
+        raise ReceiptError(label+": spectral cover gate")
+    views=result["receipt"]["views"]
+    v=views[w["proposed_view"]]
+    if v["selected_index"] is None:
+        raise ReceiptError(label+": missing proposed selected object")
+    fast=v["board"][v["selected_index"]]
+    if _identity(w["proposed_source"],label)!=tuple(fast["id"]):
+        raise ReceiptError(label+": rejected source substitution")
+    for k in ("source_a","source_b","covering_source"):
+        _identity(w[k],label+"."+k)
+    board={tuple(p["id"]):p for p in views[4]["board"]}
+    tol=int(min(.025*rate,.10*60.*rate/fast["bpm"]))
+    expected=None
+    for row in result["noninteger_relation_evidence"]["views"][0]["pairs"]:
+        if row["covering_source"] is None:
+            continue
+        a,b,c=(board[tuple(row[k])] for k in ("source_a","source_b","covering_source"))
+        if (not _near_ratio(c["bpm"]/a["bpm"],row["denominator"],.015) or
+            not _near_ratio(c["bpm"]/b["bpm"],row["numerator"],.015) or
+            not _phase_aligned(fast,c,rate) or
+            _match_count(fast["matched"],c["matched"],tol)<.85*max(len(fast["matched"]),len(c["matched"])) or
+            not all(_sustained(p,frames,rate) for p in (a,b,c))):
+            continue
+        if row["spectral_layer"]["classification"]=="covered_grid_distinct_spectral_layers":
+            expected=[row[k] for k in ("source_a","source_b","covering_source")]
+            break
+    if expected!=[w[k] for k in ("source_a","source_b","covering_source")]:
+        raise ReceiptError(label+": spectral cover witness replay mismatch")
+    return fast
+
+def _replay_tactus(result,fast,frames,rate,label):
+    if "tactus_phase_evidence" not in result:
+        raise ReceiptError(label+": missing metric phase evidence")
+    a=result["tactus_phase_evidence"]
+    if fast is None:
+        if a is not None:
+            raise ReceiptError(label+": unrelated metric phase evidence")
+        return
+    w=result["spectral_cover_conflict_evidence"]
+    if (not isinstance(a,dict) or set(a)!={"schema","rejected_view","rejected_source","pairs","preference"} or
+        a["schema"]!="rhythm-tactus-phase-v1" or type(a["rejected_view"]) is not int or
+        a["rejected_view"]!=w["proposed_view"] or _identity(a["rejected_source"],label)!=tuple(fast["id"])):
+        raise ReceiptError(label+": metric phase assessment identity")
+    pairs=a["pairs"]
+    matched=fast["matched"]
+    if not isinstance(pairs,list) or len(pairs)>len(matched)//2 or (pairs and len(matched)<24):
+        raise ReceiptError(label+": metric phase pair budget")
+    m=set(matched)
+    period=60.*rate/fast["bpm"]
+    halves=[[],[]]
+    previous=-1
+    for row in pairs:
+        if not isinstance(row,list) or len(row)!=4:
+            raise ReceiptError(label+": metric phase pair shape")
+        t,u,x,y=row
+        if (type(t) is not int or type(u) is not int or not previous<t<u<frames or t<0 or
+            t not in m or u not in m or (t<frames//2)!=(u<frames//2)):
+            raise ReceiptError(label+": metric phase pair frame identity")
+        x,y=(_number(v,label+".rms") for v in (x,y))
+        if max(x,y)<=1e-12:
+            raise ReceiptError(label+": absent metric energy")
+        p,q=(t-matched[0])/period,(u-matched[0])/period
+        cp,cq=math.floor(p+.5),math.floor(q+.5)
+        if p>3600000 or q>3600000 or cp%2 or cq!=cp+1 or abs(p-cp)>.20 or abs(q-cq)>.20:
+            raise ReceiptError(label+": metric phase grid adjacency")
+        halves[int(t>=frames//2)].append((t,u,x,y))
+        previous=u
+    phase=[];metrics=[];events=[]
+    for rows in halves:
+        if len(rows)<6:
+            break
+        delta=[(x-y)/max(x,y) for _,_,x,y in rows]
+        total=sum(delta)
+        if total==0:
+            break
+        ph=int(total<0)
+        contrast=abs(total)/len(rows)
+        agree=sum((v>0 if ph==0 else v<0) for v in delta)/len(rows)
+        if contrast<.25 or agree<.80:
+            break
+        phase.append(ph);metrics.append({"pairs":len(rows),"contrast":float(contrast),"agreement":float(agree)})
+        events.extend(row[ph] for row in rows)
+    expected=None
+    if len(phase)==2 and phase[0]==phase[1]:
+        views=result["receipt"]["views"]
+        obs=result["decision_evidence"]["views"]
+        tol=int(min(.025*rate,.10*60.*rate/fast["bpm"]))
+        def admitted(p,i):
+            e=_replay_tracking_measure(p,obs[i]["events"],[0,frames],rate)
+            return e["occupancy"]>=.75 and e["phase_coherence"]>=.8 and e["event_fraction"]>=.20 and _sustained(p,frames,rate)
+        eligible=[]
+        for p in views[4]["board"]:
+            if (not _near_ratio(fast["bpm"]/p["bpm"],2.,.015) or not admitted(p,4) or
+                _match_count(p["matched"],fast["matched"],tol)<.85*len(p["matched"]) or
+                _match_count(p["matched"],events,tol)<.85*max(len(p["matched"]),len(events))):
+                continue
+            if any(_phase_aligned(p,q,rate) and admitted(q,i) for i in range(5,8) for q in views[i]["board"]):
+                eligible.append(p)
+        if len(eligible)==1:
+            p=eligible[0]
+            expected={"view":4,"index":p["index"],"source":p["id"],"bpm":float(p["bpm"]),
+                      "phase":phase[0],"halves":metrics,"events":events}
+    if not _relation_equal(a["preference"],expected):
+        raise ReceiptError(label+": metric phase preference replay mismatch")
+
+def _validate_tactus_phase(result,frames,rate,label):
+    fast=_spectral_witness(result,frames,rate,label)
+    _replay_tactus(result,fast,frames,rate,label)
+
+def _audit_tactus_pair(left,right,label):
+    # Cross-host identity/frame equality and floating arithmetic tolerance.
+    import copy
+    def normalize(r):
+        r=copy.deepcopy(r)
+        if r is not None:
+            r["pairs"]=[[a,b,float(x),float(y)] for a,b,x,y in r["pairs"]]
+            if r["preference"] is not None:
+                p=r["preference"];p["bpm"]=float(p["bpm"])
+                for h in p["halves"]:
+                    h["contrast"]=float(h["contrast"]);h["agreement"]=float(h["agreement"])
+        return r
+    if (left["spectral_cover_conflict_evidence"]!=right["spectral_cover_conflict_evidence"] or
+        not _relation_equal(normalize(left["tactus_phase_evidence"]),normalize(right["tactus_phase_evidence"]))):
+        raise ReceiptError(label+": cross-architecture metric phase evidence mismatch")
+
+
 def validate_case(case, input_row, manifest, label):
     required = {"index", "case_id", "source_path", "wav_sha256", "pcm_sha256", "runtime", "result"}
     if not isinstance(case, dict) or set(case) != required:
@@ -1153,6 +1319,7 @@ def validate_case(case, input_row, manifest, label):
             _validate_subdivision(result, manifest["frames"], manifest["sample_rate"], label)
         coverage_by_view.append(covered)
     _validate_raw_relations(result,manifest["frames"],manifest["sample_rate"],label)
+    _validate_tactus_phase(result,manifest["frames"],manifest["sample_rate"],label)
     coverage = _number(raw.get("coverage"), label + ".coverage")
     if coverage != coverage_by_view[terminal_view] / manifest["frames"]:
         raise ReceiptError(f"{label}: terminal coverage differs from selected owned windows")
@@ -1329,6 +1496,7 @@ def audit_architecture_pair(manifest, win32, x64, *, run_id, run_attempt, music_
         _audit_region_pair(left, right, f"fixture[{index}]")
         _audit_subdivision_pair(left, right, f"fixture[{index}]")
         _audit_raw_relation_pair(left,right,f"fixture[{index}]")
+        _audit_tactus_pair(left,right,f"fixture[{index}]")
         tracking_views += view_count
         tracking_windows += window_count
         paired.append({"case_id": row["case_id"], "terminal_view": a["terminal_view"],

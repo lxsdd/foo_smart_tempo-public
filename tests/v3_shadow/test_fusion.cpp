@@ -26,6 +26,16 @@ int main(){try{
  calls=0;validate_fusion(f,views,rate,[&]{++calls;});seen=0;stopped=false;try{validate_fusion(f,views,rate,[&]{if(++seen==calls)throw Cancelled{};});}catch(const Cancelled&){stopped=true;}check(stopped&&seen==calls,"fusion replay final boundary cancellable");validate_fusion(f,views,rate);
  auto alt=selected(views[4]);check(alt&&alt->bpm==f.bpm&&!(alt->id==*f.source),"same BPM independent source mutation fixture");auto bad=f;bad.source=alt->id;reject([&]{validate_fusion(bad,views,rate);},"reject same BPM swapped source");
  bad=f;bad.view=4;reject([&]{validate_fusion(bad,views,rate);},"reject view substitution");bad=f;bad.bpm+=.001;reject([&]{validate_fusion(bad,views,rate);},"reject synthetic BPM change");bad=f;bad.families[0].members[0].score-=.01;reject([&]{validate_fusion(bad,views,rate);},"reject fabricated score");bad=f;bad.families[0].anchor.matched[0]++;reject([&]{validate_fusion(bad,views,rate);},"reject changed phase witness");bad=f;bad.families[0].members.push_back(bad.families[0].members[0]);reject([&]{validate_fusion(bad,views,rate);},"reject duplicate family member");bad=f;bad.families.clear();reject([&]{validate_fusion(bad,views,rate);},"reject missing ledger");bad=f;bad.decision_witnesses.push_back(*f.source);reject([&]{validate_fusion(bad,views,rate);},"reject invented decision witness");
+ // C++17 optional equality uses the exact witness fields, including absence.
+ const std::optional<SpectralCoverConflict> empty, witness=SpectralCoverConflict{0,{1,2},{32769,2},{32769,3},{32769,4}};
+ auto changed=witness;
+ check(empty==std::optional<SpectralCoverConflict>{}&&witness==changed&&!(empty==witness)&&!(witness==empty),"optional witness equality and presence");
+ changed->proposed_view=3;check(!(witness==changed),"spectral witness view identity");
+ changed=witness;changed->proposed_source.serial++;check(!(witness==changed),"spectral witness proposed source identity");
+ changed=witness;changed->a.serial++;check(!(witness==changed),"spectral witness first pulse identity");
+ changed=witness;changed->b.serial++;check(!(witness==changed),"spectral witness second pulse identity");
+ changed=witness;changed->covering.serial++;check(!(witness==changed),"spectral witness covering source identity");
+ bad=f;bad.spectral_cover_conflict=SpectralCoverConflict{0,*f.source,*f.source,alt->id,alt->id};reject([&]{validate_fusion(bad,views,rate);},"reject fabricated spectral covering veto");
  auto invalid=views;invalid[1].index=0;reject([&]{fuse(invalid,rate);},"reject duplicate view");invalid=views;invalid[1].global.observations[0].decoded.end--;reject([&]{fuse(invalid,rate);},"reject mismatched clock");invalid=views;invalid.pop_back();reject([&]{fuse(invalid,rate);},"reject incomplete views");reject([&]{fuse(views,0);},"reject zero sample rate");
  std::cout<<count<<'/'<<count<<" PASS\n";
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
