@@ -181,3 +181,14 @@ qualification workflow; its Legacy failure is not a v3 result. This
 qualification protocol does not modify the private registry or dispatch a
 workflow.
 
+
+
+## Independent review and diagnostic follow-up — 8 December 2026
+
+Live PR20 at `c45b2dc49aa1da49bd73bbe77504d6b2e29963d4` adds the binding whole-code / architecture DoD. This is an incremental review record, not a claim that the complete product review is finished. The current receiving baseline is PR46 `3e23ef30997090cb0dfb92e030a5d981b5356e84`; independently revalidated donor is PR45 `1690b8a8b880daec3dcf2bf3b07ad3879dea0d4e`, reviewed v3 subtree `2344b428b24b32a74b6625fcdfa4a16f0e5a914d`.
+
+For the failing original-host path, reviewed the actual branch workflow/pin fence and overlay, isolated probe TU, fixture lease and identity fence, direct SDK decoder adapter, receipt writer, PowerShell host lifecycle/fixture copy/hash/cleanup and workflow contract tests. The exact failing Win32 evidence is run `47948303064`, job `147079442917`: SDK/dependency and Win32/x64 probe builds and native lease adversarial checks passed; Win32 stopped on the first manifest fixture with the generic sanitized `fixture_capture_failed` marker. The x64 decoder and receipt audits were skipped; zero artifacts. The existing marker conflates fixture/lease setup, SDK path binding, decoder open, actual PCM capture and post-capture checks. That diagnostic gap is CONFIRMED; the host decoder root cause remains UNKNOWN (not a proven defect in a particular stage).
+
+The qualification-only overlay now assigns fixed stage codes around those original operations and reports only the synthetic fixture index plus an allow-listed code. It does not emit exception text, SDK or filesystem paths, titles, labels, BPM references, or telemetry; does not alter the pinned engine subtree, decoder selection, fixture data, lease/write fences or acceptance criteria. New static positive/negative contract coverage checks overlay ordering, hash verification, stage allow-list and sanitized reporting. Native compilation/decoder execution of this candidate and its before/after behavior remain pending the exact resulting PR46 run. Runtime/CPU/RSS and analytical metrics are **NOT_MEASURED**; this diagnostic-only change claims no performance or accuracy improvement.
+
+This block also rechecked product `AGENTS.md`, the v3 product contract and existing frozen corpus/scorecard rules. The full cross-module engine, UI, lifecycle, resource, and safety review is continuing incrementally; an independent second review is OPEN/PENDING. No owner/hardware/license/product acceptance is inferred.

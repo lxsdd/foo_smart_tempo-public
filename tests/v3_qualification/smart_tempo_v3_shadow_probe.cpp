@@ -69,6 +69,14 @@ void CALLBACK run(HWND,UINT,UINT_PTR timer,DWORD){
  if(!g_request||!g_timer||timer!=g_timer)return;
  const Request failure_request=*g_request;
  const char* failure_code="fixture_capture_failed";
+ auto set_stage=[&](const char* value){
+  static constexpr const char* allowed[]={"fixture_spec","fixture_lease_open","fixture_validate","lease_verify_initial",
+   "lease_verify_before_canonicalize","sdk_path_canonicalize","sdk_path_admission","lease_verify_before_decoder",
+   "decoder_open","decoder_subsong_before","decoder_source_identity","decoder_initialize","pcm_capture",
+   "decoder_subsong_after","receipt_source_revalidation","receipt_publication_failed"};
+  for(const auto* item:allowed)if(std::strcmp(value,item)==0){failure_code=item;return;}
+  failure_code="fixture_capture_failed";
+ };
  try {
   const auto final=receipt_path(*g_request,qual::fixture_count);
   const auto marker=ready_path(*g_request,qual::fixture_count);
@@ -77,12 +85,13 @@ void CALLBACK run(HWND,UINT,UINT_PTR timer,DWORD){
   const auto r=*g_request;g_request.reset();
   const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(90);
   auto checkpoint=[&]{if(std::chrono::steady_clock::now()>=deadline)throw std::runtime_error("probe deadline");};
-  const ProbeFixture fixture=qual::fixture_spec(r.index);
-  checkpoint();smart_tempo::rhythm_r8b::FixtureLease lease(r.root,r.index,qual::fixture_count,fixture_bytes(fixture));
+  set_stage("fixture_spec");const ProbeFixture fixture=qual::fixture_spec(r.index);
+  checkpoint();set_stage("fixture_lease_open");smart_tempo::rhythm_r8b::FixtureLease lease(r.root,r.index,qual::fixture_count,fixture_bytes(fixture));
   // The actual carrier and directory handles remain held across publication.
   g_once.execute([&]{
-   return smart_tempo::rhythm_r8b::capture_leased_fixture(lease,fixture,fb2k::noAbort,checkpoint);
-  },[&](const std::string& complete){failure_code="receipt_publication_failed";lease.verify_current();checkpoint();publish(r,complete);});
+   set_stage("fixture_validate");
+   return smart_tempo::rhythm_r8b::capture_leased_fixture(lease,fixture,fb2k::noAbort,checkpoint,set_stage);
+  },[&](const std::string& complete){set_stage("receipt_publication_failed");lease.verify_current();checkpoint();publish(r,complete);});
   FB2K_console_formatter()<<"SMART_TEMPO_V3_PROBE_RECEIPT_WRITTEN";
  }catch(const std::exception& e){
   stop_timer();g_request.reset();

@@ -136,13 +136,31 @@ class V3NativeWorkflowContract(unittest.TestCase):
 
     def test_qualification_probe_overlay_runs_only_after_exact_engine_pin_check(self):
         pin = WORKFLOW.index("Assert authorized branch, exact source and reviewed v3 subtree")
-        overlay = WORKFLOW.index("Apply qualification-only probe diagnostics after engine-pin assertion")
+        overlay = WORKFLOW.index("Apply qualification-only diagnostics after engine-pin assertion")
         tests = WORKFLOW.index("Run frozen qualification and adversarial receipt contracts")
         self.assertLess(pin, overlay)
         self.assertLess(overlay, tests)
         for token in (
             "tests/v3_qualification/smart_tempo_v3_shadow_probe.cpp",
             "tests/v3_shadow/smart_tempo_v3_shadow_probe.cpp",
+            "Copy-Item -LiteralPath $source -Destination $target -Force",
+            "if ($sourceHash -cne $targetHash)",
+        ):
+            self.assertIn(token, WORKFLOW)
+
+    def test_diagnostic_overlay_is_hash_checked_after_pin_and_before_execution(self):
+        pin = WORKFLOW.index("Assert authorized branch, exact source and reviewed v3 subtree")
+        overlay = WORKFLOW.index("Apply qualification-only diagnostics after engine-pin assertion")
+        tests = WORKFLOW.index("Run frozen qualification and adversarial receipt contracts")
+        self.assertLess(pin, overlay)
+        self.assertLess(overlay, tests)
+        for token in (
+            "tests/v3_qualification/smart_tempo_v3_shadow_probe.cpp",
+            "tests/v3_shadow/smart_tempo_v3_shadow_probe.cpp",
+            "tests/v3_qualification/foobar_leased_shadow_candidate.hpp",
+            "tests/v3_shadow/foobar_leased_shadow_candidate.hpp",
+            "tests/v3_qualification/foobar_shadow_capture_candidate.hpp",
+            "tests/v3_shadow/foobar_shadow_capture_candidate.hpp",
             "Copy-Item -LiteralPath $source -Destination $target -Force",
             "if ($sourceHash -cne $targetHash)",
         ):
@@ -163,6 +181,13 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertIn("Native v3 host probe failed at sanitized stage: $failureCode", PROBE_RUNNER)
         self.assertIn("'analysis_budget_exhausted','fixture_capture_failed','receipt_publication_failed'", PROBE_RUNNER)
         self.assertNotIn("Get-Content -LiteralPath $failed -Raw | ConvertFrom-Json", PROBE_RUNNER)
+        for code in ("fixture_spec","fixture_lease_open","fixture_validate","lease_verify_initial",
+                     "sdk_path_canonicalize","sdk_path_admission","decoder_open","decoder_subsong_before",
+                     "decoder_source_identity","decoder_initialize","pcm_capture","decoder_subsong_after",
+                     "receipt_source_revalidation"):
+            self.assertIn(code, PROBE_SOURCE + PROBE_RUNNER)
+        self.assertIn("at fixture index $index, sanitized stage: $failureCode", PROBE_RUNNER)
+        self.assertNotIn("e.what()", PROBE_SOURCE.replace('std::strcmp(e.what(),"probe deadline")', ""))
 
 
 if __name__ == "__main__":
