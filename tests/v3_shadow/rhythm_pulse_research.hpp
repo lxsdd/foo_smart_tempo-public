@@ -1,0 +1,137 @@
+#pragma once
+#include "rhythm_shadow.hpp"
+namespace smart_tempo::rhythm_pulse_research {
+using namespace rhythm_r5f;
+// Isolated descriptive research; neither modifies Fusion nor enables writes.
+// One physical event contributes once to a candidate. The same observations
+// transformed into different spectral regions are not independent votes.
+struct WeightedEvent {Frame frame;double rms;};
+struct PulseSupport {Identity source;double bpm;std::array<double,2> score;};
+struct LayerPair {Identity a,b;double bpm_a,bpm_b;};
+struct Assessment {std::optional<PulseSupport> preference;std::optional<LayerPair> layers;bool unresolved_layers=false;};
+inline std::vector<WeightedEvent> weighted_events(const std::vector<Event>& events,
+ const FeatureRun& raw,unsigned rate,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
+ if(!rate)throw std::invalid_argument("pulse energy clock");
+ validate_feature_run(raw,0,checkpoint);validate_board_events(events,raw.decoded,checkpoint);
+ std::vector<WeightedEvent> out;out.reserve(events.size());
+ const Frame radius=Frame(.045*rate);
+ for(const auto& e:events){poll.tick();
+  const auto begin=e.frame>radius?e.frame-radius:0,end=e.frame+std::min(radius,raw.decoded.end-1-e.frame);
+  auto it=std::lower_bound(raw.frames.begin(),raw.frames.end(),begin,[](const Feature& f,Frame t){return f.center<t;});
+  if(it==raw.frames.end()||it->center>end)continue;
+  double peak=0;for(;it!=raw.frames.end()&&it->center<=end;++it){poll.tick();peak=std::max(peak,it->rms);}
+  if(peak>1e-12)out.push_back({e.frame,peak});
+ }
+ poll.check();return out;
+}
+// Support must persist in every original disjoint six-second bin (last
+// short remainder joined), rather than concentrate in one loud passage.
+// Missing beat cells are not created or credited.
+inline bool sustained_bins(const Pulse& p,Span span,unsigned rate,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
+ if(!rate||span.begin>=span.end||!std::isfinite(p.bpm)||p.bpm<30||p.bpm>360)throw std::invalid_argument("pulse support clock");
+ auto first=p.matched.begin();
+ for(Frame start=span.begin;start<span.end;){poll.tick();
+  const auto end=span.end-start<Frame(rate)*9?span.end:start+Frame(rate)*6;
+  auto lo=std::lower_bound(first,p.matched.end(),start),hi=std::lower_bound(lo,p.matched.end(),end);
+  const auto n=std::size_t(hi-lo);if(n<3||n<.65*double(end-start)*p.bpm/(60.*rate))return false;
+  first=hi;start=end;
+ }
+ return true;
+}
+inline std::optional<PulseSupport> support(const Pulse& p,const std::vector<WeightedEvent>& events,
+ Span span,unsigned rate,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
+ if(!sustained_bins(p,span,rate,checkpoint))return std::nullopt;
+ const auto mid=span.begin+(span.end-span.begin)/2;
+ double total[2]{},peak[2]{},matched[2]{};
+ std::size_t count[2]{};
+ Frame previous=0;bool first=true;
+ for(auto e:events){poll.tick();
+  if(e.frame<span.begin||e.frame>=span.end||(!first&&e.frame<=previous)||!std::isfinite(e.rms)||e.rms<=0)
+   throw std::invalid_argument("pulse energy event");
+  const auto h=unsigned(e.frame>=mid);total[h]+=e.rms;peak[h]=std::max(peak[h],e.rms);
+  if(std::binary_search(p.matched.begin(),p.matched.end(),e.frame)){matched[h]+=e.rms;++count[h];}
+  previous=e.frame;first=false;
+ }
+ PulseSupport r{p.id,p.bpm,{}};
+ for(unsigned h=0;h<2;++h){
+  if(count[h]<6||total[h]<=1e-12||peak[h]<=1e-12||!std::isfinite(total[h]))return std::nullopt;
+  const auto extent=h?span.end-mid:mid-span.begin;
+  const auto expected=double(extent)*p.bpm/(60.*rate);
+  // Joint energy coverage and energy per expected cell; neither a dense
+  // grid that explains weak subdivisions nor a sparse loud accent is enough.
+  r.score[h]=(matched[h]/total[h])*std::min(1.,matched[h]/(expected*peak[h]));
+ }
+ poll.check();return r;
+}
+// Same unique winner in both chronological halves. Reuse the existing .08
+// exploratory competition margin, applied relative to winner strength;
+// no label-dependent margin or tempo preference.
+inline std::optional<PulseSupport> unique_winner(const std::vector<PulseSupport>& board){
+ if(board.empty())return std::nullopt;
+ const PulseSupport* winner[2]{};
+ for(unsigned h=0;h<2;++h){
+  for(const auto& p:board){
+   if(!p.source.analysis||!p.source.serial||!std::isfinite(p.bpm)||p.bpm<30||p.bpm>360||
+      !std::isfinite(p.score[h])||p.score[h]<0||p.score[h]>1.00000000001)
+    throw std::invalid_argument("pulse support board");
+   if(!winner[h]||p.score[h]>winner[h]->score[h])winner[h]=&p;
+  }
+  if(winner[h]->score[h]<=0)return std::nullopt;
+  for(const auto& p:board)if(&p!=winner[h]&&p.score[h]>=.92*winner[h]->score[h])return std::nullopt;
+ }
+ if(!(winner[0]->source==winner[1]->source))return std::nullopt;
+ return *winner[0];
+}
+inline Assessment assess(const ShadowResult& r,const FeatureRun& raw,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();Assessment out;
+ const auto& d=r.decision;
+ if(!r.complete||d.source||(d.status!=Track::Status::ambiguous&&d.status!=Track::Status::partial)||
+    (d.reason!="base_unchanged"&&d.reason!="recovery_conflict"))return out;
+ if(!r.rate||r.views.size()!=8)throw std::invalid_argument("pulse research view clock");
+ const auto& v=r.views.at(4);const auto span=v.global.observations.at(0).decoded;
+ if(span.begin!=raw.decoded.begin||span.end!=raw.decoded.end)throw std::invalid_argument("pulse research extent");
+ auto source=[&](Identity id)->const Pulse&{
+  auto it=std::find_if(v.global.pulses.begin(),v.global.pulses.end(),[&](const Pulse& p){poll.tick();return p.id==id;});
+  if(it==v.global.pulses.end())throw std::invalid_argument("layer source identity");return *it;
+ };
+ // Retain genuine coexistence rather than converting two independently
+ // sustained pulses into a single scalar by loudness. A covering faster
+ // grid is not proof of two independent pulses.
+ unsigned distinct=0;
+ for(const auto& row:relation_evidence(v.global,0,r.rate,checkpoint)){poll.tick();
+  if(row.covering_source)continue;
+  const auto layer=layer_relation(v.global,0,row,checkpoint);
+  if(!layer.sustained)continue;
+  out.unresolved_layers=true;
+  if(!layer.spectrum.distinct)continue;
+  const auto& a=source(row.pair.a);const auto& b=source(row.pair.b);
+  if(!sustained_bins(a,span,r.rate,checkpoint)||!sustained_bins(b,span,r.rate,checkpoint))continue;
+  ++distinct;if(distinct==1)out.layers=LayerPair{a.id,b.id,a.bpm,b.bpm};else out.layers.reset();
+ }
+ if(out.unresolved_layers)return out;
+ const auto weights=weighted_events(v.global.onsets.at(0),raw,r.rate,checkpoint);
+ std::vector<PulseSupport> board;
+ for(const auto& p:v.global.pulses){poll.tick();
+  if(p.bpm<30||p.bpm>360)continue;
+  const auto e=measure(p,v.global.onsets.at(0),span,r.rate,checkpoint);
+  if(e.occupancy<.65||e.phase_coherence<.8||e.event_fraction<.20)continue;
+  auto s=support(p,weights,span,r.rate,checkpoint);if(!s)continue;
+  // Require actual phase-aligned regional corroboration. Do not remove a
+  // competing pulse from the board merely because it lacks corroboration.
+  board.push_back(*s);
+ }
+ auto winner=unique_winner(board);if(!winner)return out;
+ const auto& p=source(winner->source);
+ for(unsigned i=5;i<8;++i)for(const auto& q:r.views[i].global.pulses){poll.tick();
+  if(!aligned(p,q,r.rate,checkpoint))continue;
+  const auto e=measure(q,r.views[i].global.onsets.at(0),span,r.rate,checkpoint);
+  if(e.occupancy>=.65&&e.phase_coherence>=.8&&e.event_fraction>=.20&&sustained_bins(q,span,r.rate,checkpoint)){
+   out.preference=winner;poll.check();return out;
+  }
+ }
+ poll.check();return out;
+}
+} // namespace

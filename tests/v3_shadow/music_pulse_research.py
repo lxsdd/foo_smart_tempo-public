@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Read-only measured pulse energy and coexisting-layer research."""
+import argparse
+from collections import Counter,defaultdict
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import music_matrix as matrix
+import music_tactus_research as metric
+
+ROOT=Path(__file__).resolve().parent
+
+def parse(text):
+    rows=text.splitlines()
+    if len(rows)<5 or not rows[-3].startswith("PULSE ") or not rows[-2].startswith("LAYERS "):
+        raise ValueError("missing pulse/layer evidence")
+    layers=rows.pop(-2).split()
+    pulse=rows.pop(-2).split()
+    base,old=metric.parse("\n".join(rows))
+    def source(fields):
+        key=tuple(map(int,fields[:3]))
+        bpm=float(fields[3])
+        if key[0]!=4 or base[2].get(key)!=bpm:
+            raise ValueError("pulse/layer source not on original board")
+        return key,bpm
+    p=None;l=None;unresolved=False
+    if pulse!=["PULSE","NONE"]:
+        if len(pulse)!=5:
+            raise ValueError("pulse row")
+        p=source(pulse[1:])
+    if layers==["LAYERS","UNRESOLVED"]:
+        unresolved=True
+    elif layers!=["LAYERS","NONE"]:
+        if len(layers)!=9:
+            raise ValueError("layer row")
+        l=(source(layers[1:5]),source(layers[5:9]))
+        if l[0][0]==l[1][0]:
+            raise ValueError("duplicate layer source")
+        unresolved=True
+    if (p or unresolved) and (base[0] is not None or old is not None or base[1] not in ("base_unchanged","recovery_conflict")):
+        raise ValueError("unrelated pulse research")
+    if p and unresolved:
+        raise ValueError("coexisting layers cannot assert scalar preference")
+    return base,old,p,l,unresolved
+
+def evaluate(case,receipt):
+    base,old,p,l,unresolved=receipt
+    previous=metric.evaluate(case,(base,old))
+    a=previous["research"]
+    b=a if p is None else matrix.outcome(case,(p[1],"pulse_energy_research",base[2]))
+    refs=matrix.reference(case)
+    pair=None
+    if l:
+        # Distinguish correctly recognized coexisting pulses from a scalar
+        # accuracy improvement; both actual pulses must match different refs.
+        x,y=(q[1] for q in l)
+        pair="correct_pair" if len(refs)==2 and any(
+            abs(x-u)<=matrix.TOLERANCE and abs(y-v)<=matrix.TOLERANCE
+            for u,v in (refs,refs[::-1])) else "unexpected_pair"
+    previous.update(pulse_research=b,pulse_source=None if p is None else list(p[0]),
+                    layer_sources=None if l is None else [list(q[0]) for q in l],
+                    layer_bpms=None if l is None else [q[1] for q in l],
+                    layer_outcome=pair,unresolved_layers=unresolved)
+    return previous
+
+def run_case(binary,case):
+    pcm=matrix.render(case)
+    p=subprocess.run([str(binary)],input=pcm,capture_output=True,timeout=90)
+    if p.returncode or p.stderr:
+        raise RuntimeError(f"{case[0]} analyzer failed: {p.stderr[-500:]!r}")
+    row=evaluate(case,parse(p.stdout.decode("ascii")))
+    row["pcm_sha256"]=hashlib.sha256(pcm).hexdigest()
+    return row
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--cxx",default="g++")
+    p.add_argument("--jobs",type=int,choices=(1,2,3,4),default=2)
+    a=p.parse_args()
+    expected=matrix.cases()
+    with tempfile.TemporaryDirectory(prefix="st-v3-pulse-") as work:
+        binary=Path(work)/"analyzer"
+        subprocess.run([a.cxx,"-std=c++17","-O2","-Wall","-Wextra","-Wpedantic","-Werror",
+                        str(ROOT/"music_pulse_analyzer.cpp"),"-o",str(binary)],check=True,timeout=300)
+        with ThreadPoolExecutor(max_workers=a.jobs) as pool:
+            rows=list(pool.map(lambda c:run_case(binary,c),expected))
+    if [r["case_id"] for r in rows]!=[c[0] for c in expected]:
+        raise ValueError("matrix coverage")
+    digest=hashlib.sha256("\n".join(r["pcm_sha256"] for r in rows).encode("ascii")).hexdigest()
+    if digest!=metric.BASELINE_PCM:
+        raise ValueError("baseline PCM manifest drift")
+    counts=defaultdict(Counter)
+    for row in rows:
+        c=counts[row["family"]]
+        a,b=row["research"]["result"],row["pulse_research"]["result"]
+        c["cases"]+=1
+        c["metric_"+a]+=1
+        c["pulse_"+b]+=1
+        c["new_correct"]+=int(a!="correct" and b=="correct")
+        c["new_wrong"]+=int(not a.startswith("wrong_") and b.startswith("wrong_"))
+        c["new_non_scalar_accept"]+=int(a=="non_scalar_hold" and b=="non_scalar_accept")
+        c["preferences"]+=int(row["pulse_source"] is not None)
+        c["unresolved_layers"]+=int(row["unresolved_layers"])
+        if row["layer_outcome"] is not None:
+            c[row["layer_outcome"]]+=1
+        print(json.dumps(row,sort_keys=True,allow_nan=False))
+    print(json.dumps({"schema":"v3_music_pulse_layer_research_v1","cases":len(rows),
+                      "by_family":{k:dict(v) for k,v in counts.items()},
+                      "pcm_manifest_sha256":digest,"product_change":"NONE",
+                      "native":"NOT_RUN","legacy":"NOT_RUN","acceptance":"NOT_ATTESTED"},
+                     sort_keys=True,allow_nan=False))
+
+if __name__=="__main__":
+    main()
