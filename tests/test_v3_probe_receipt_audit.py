@@ -63,6 +63,79 @@ def manifest_and_run():
 
 
 class ProbeReceiptAuditTests(unittest.TestCase):
+    def _architecture_pair(self):
+        manifest, win32 = manifest_and_run()
+        win32["run_id"] = "gha-42-1-x86"
+        x64 = copy.deepcopy(win32)
+        x64.update(architecture="x64", run_id="gha-42-1-x64")
+        return manifest, win32, x64
+
+    def _audit_pair(self, manifest, win32, x64):
+        return audit_module.audit_architecture_pair(manifest, win32, x64,
+                                                    run_id="42", run_attempt="1")
+
+    def test_architecture_pair_requires_current_run_and_complete_receipts(self):
+        manifest, win32, x64 = self._architecture_pair()
+        result = self._audit_pair(manifest, win32, x64)
+        self.assertEqual(result["paired_cases"], 12)
+        self.assertEqual(result["selected_cases"], 12)
+        self.assertEqual(result["legacy_comparison"], "NOT_RUN")
+        for wrong in ("gha-41-1-x64", "gha-42-2-x64", "gha-42-1-x86"):
+            bad = copy.deepcopy(x64)
+            bad["run_id"] = wrong
+            with self.assertRaisesRegex(audit_module.ReceiptError, "exact CI run/attempt"):
+                self._audit_pair(manifest, win32, bad)
+        with self.assertRaisesRegex(audit_module.ReceiptError, "exact CI run/attempt"):
+            self._audit_pair(manifest, x64, win32)
+        bad = copy.deepcopy(x64)
+        bad["fixtures"].pop()
+        with self.assertRaisesRegex(audit_module.ReceiptError, "every frozen fixture"):
+            self._audit_pair(manifest, win32, bad)
+
+    def test_architecture_pair_rejects_individually_valid_source_substitution(self):
+        manifest, win32, x64 = self._architecture_pair()
+        result = x64["fixtures"][0]["result"]
+        # Change only the global terminal candidate ID and its ledgers; the
+        # local source remains its original object. Each architecture alone
+        # is structurally valid but their terminal identity differs.
+        result["receipt"]["views"][0]["board"] = copy.deepcopy(result["receipt"]["views"][0]["board"])
+        result["receipt"]["views"][0]["board"][0]["id"] = [900, 1]
+        result["sources"][0]["id"] = [900, 1]
+        result["source"] = [900, 1]
+        result["receipt"]["terminal_source"] = [900, 1]
+        self.assertTrue(audit_module.audit(manifest, x64)["cases"][0]["selected"])
+        with self.assertRaisesRegex(audit_module.ReceiptError, "cross-architecture source"):
+            self._audit_pair(manifest, win32, x64)
+
+    def test_architecture_pair_rejects_same_count_different_observed_beats(self):
+        manifest, win32, x64 = self._architecture_pair()
+        # A shorter valid segment is shared first; then a different valid
+        # segment of identical length must not pass count-only parity.
+        win32["fixtures"][0]["result"]["receipt"]["segments"] = [[0, 8000]]
+        x64["fixtures"][0]["result"]["receipt"]["segments"] = [[8000, 16000]]
+        audit_module.audit(manifest, win32)
+        audit_module.audit(manifest, x64)
+        with self.assertRaisesRegex(audit_module.ReceiptError, "cross-architecture segments"):
+            self._audit_pair(manifest, win32, x64)
+
+    def test_architecture_pair_preserves_hold_and_independent_chunk_partition(self):
+        manifest, win32, x64 = self._architecture_pair()
+        for run in (win32, x64):
+            r = run["fixtures"][0]["result"]
+            r.update(status="ambiguous", source=None, bpm=None, reason="coexisting_noninteger_pulses")
+            r["receipt"].update(status="ambiguous", terminal_source=None, terminal_index=None, terminal_bpm=None)
+        r = x64["fixtures"][0]["result"]
+        r["data_blocks"] = r["receipt"]["data_blocks"] = 2
+        report = self._audit_pair(manifest, win32, x64)
+        self.assertEqual(report["held_cases"], 1)
+        self.assertIsNone(report["cases"][0]["terminal_source"])
+        self.assertIsNone(report["cases"][0]["terminal_bpm_delta"])
+        self.assertEqual(report["cases"][0]["beat_count"], 3)
+        r["receipt"]["views"][0]["selected_index"] = None
+        audit_module.audit(manifest, x64)
+        with self.assertRaisesRegex(audit_module.ReceiptError, "view source/index mismatch"):
+            self._audit_pair(manifest, win32, x64)
+
     def test_complete_native_receipt_with_object_provenance_passes(self):
         manifest, run = manifest_and_run()
         report = audit_module.audit(manifest, run)

@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 from pathlib import Path
 
 PINNED_ENGINE_SHA = "1690b8a8b880daec3dcf2bf3b07ad3879dea0d4e"
@@ -334,16 +335,91 @@ def audit(manifest, run):
             "variant": "v3", "fixture_count": len(out), "cases": out}
 
 
+def audit_architecture_pair(manifest, win32, x64, *, run_id, run_attempt):
+    """Compare only independently admitted original-host results, without labels.
+
+    Decoder chunk partition and resource use may differ. The measured terminal
+    source object and its observed beat/segment frames must not be substituted.
+    The existing frozen 0.20 BPM comparison tolerance applies to terminal BPM;
+    report numerical deltas rather than silently rounding measured candidates.
+    """
+    for name, value in (("run_id", run_id), ("run_attempt", run_attempt)):
+        if not isinstance(value, str) or re.fullmatch(r"[1-9][0-9]*", value) is None:
+            raise ReceiptError(f"invalid expected CI {name}")
+    reports = [audit(manifest, run) for run in (win32, x64)]
+    for report, architecture in zip(reports, ("x86", "x64")):
+        if (report["architecture"] != architecture or
+                report["run_id"] != f"gha-{run_id}-{run_attempt}-{architecture}"):
+            raise ReceiptError("architecture pair must belong to this exact CI run/attempt")
+    by_index = [{case["index"]: case for case in run["fixtures"]} for run in (win32, x64)]
+    paired = []
+    for row in manifest["fixtures"]:
+        index = row["index"]
+        left, right = (mapping[index]["result"] for mapping in by_index)
+        a, b = left["receipt"], right["receipt"]
+        for field in ("status", "source", "reason", "decoded", "pcm_sha256"):
+            if left[field] != right[field]:
+                raise ReceiptError(f"fixture[{index}]: cross-architecture {field} mismatch")
+        for field in ("terminal_view", "terminal_index", "terminal_source", "segments"):
+            if a[field] != b[field]:
+                raise ReceiptError(f"fixture[{index}]: cross-architecture {field} mismatch")
+        bpm_delta = None
+        if left["source"] is not None:
+            bpm_delta = abs(left["bpm"] - right["bpm"])
+            # Existing frozen qualification tolerance, not an engine threshold.
+            if bpm_delta > 0.20:
+                raise ReceiptError(f"fixture[{index}]: cross-architecture terminal BPM mismatch")
+            ia = a["views"][a["terminal_view"]]["board"][a["terminal_index"]]
+            ib = b["views"][b["terminal_view"]]["board"][b["terminal_index"]]
+            if ia["matched"] != ib["matched"]:
+                raise ReceiptError(f"fixture[{index}]: cross-architecture terminal matched frames mismatch")
+        # A fusion hold may still carry view/window evidence. Preserve actual
+        # selected candidate identities; never create a terminal source for it.
+        for va, vb in zip(a["views"], b["views"]):
+            ai, bi = va["selected_index"], vb["selected_index"]
+            if ai != bi or (ai is not None and va["board"][ai]["id"] != vb["board"][bi]["id"]):
+                raise ReceiptError(f"fixture[{index}]: cross-architecture view source/index mismatch")
+        if len(a["windows"]) != len(b["windows"]):
+            raise ReceiptError(f"fixture[{index}]: cross-architecture window count mismatch")
+        for wa, wb in zip(a["windows"], b["windows"]):
+            for field in ("support", "owned", "selected_index", "selected_source"):
+                if wa[field] != wb[field]:
+                    raise ReceiptError(f"fixture[{index}]: cross-architecture window {field} mismatch")
+            wi = wa["selected_index"]
+            if wi is not None and wa["board"][wi]["matched"] != wb["board"][wi]["matched"]:
+                raise ReceiptError(f"fixture[{index}]: cross-architecture window matched frames mismatch")
+        paired.append({"case_id": row["case_id"], "terminal_view": a["terminal_view"],
+                       "terminal_source": left["source"], "terminal_index": a["terminal_index"],
+                       "selected": left["source"] is not None, "terminal_bpm_delta": bpm_delta,
+                       "beat_count": sum(map(len, a["segments"])), "segment_count": len(a["segments"]),
+                       "decoded_frames": left["decoded"]})
+    return {"schema": "smart_tempo_v3_architecture_pair_v1", "engine_sha": PINNED_ENGINE_SHA,
+            "run_id": run_id, "run_attempt": run_attempt, "architectures": ["x86", "x64"],
+            "paired_cases": len(paired), "selected_cases": sum(x["selected"] for x in paired),
+            "held_cases": sum(not x["selected"] for x in paired), "cases": paired,
+            "legacy_comparison": "NOT_RUN", "product_acceptance": "NOT_ATTESTED"}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", required=True, type=Path)
     parser.add_argument("--run", required=True, type=Path)
+    parser.add_argument("--paired-x64", type=Path)
+    parser.add_argument("--ci-run-id")
+    parser.add_argument("--ci-run-attempt")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     try:
         manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
         run = json.loads(args.run.read_text(encoding="utf-8"))
-        report = audit(manifest, run)
+        if args.paired_x64 is not None:
+            other = json.loads(args.paired_x64.read_text(encoding="utf-8"))
+            report = audit_architecture_pair(manifest, run, other, run_id=args.ci_run_id,
+                                             run_attempt=args.ci_run_attempt)
+        else:
+            if args.ci_run_id is not None or args.ci_run_attempt is not None:
+                raise ReceiptError("CI run identity requires architecture pair")
+            report = audit(manifest, run)
     except (OSError, json.JSONDecodeError, ReceiptError) as exc:
         raise SystemExit(f"v3 native receipt rejected: {exc}") from exc
     encoded = json.dumps(report, sort_keys=True, indent=2) + "\n"

@@ -55,6 +55,19 @@ class V3NativeWorkflowContract(unittest.TestCase):
                       "audit_smart_tempo_v3_probe_receipts.py"):
             self.assertIn(token, WORKFLOW)
 
+    def test_joint_architecture_audit_uses_both_current_run_receipts_without_labels(self):
+        pos = WORKFLOW.index("Audit paired Win32 x64 terminal source and observed-frame parity")
+        self.assertLess(WORKFLOW.index("Audit exact x64 native receipts without reference labels"), pos)
+        self.assertLess(pos, WORKFLOW.index("Assert source-only and no uploaded-artifact boundary"))
+        step = WORKFLOW[pos:WORKFLOW.index("Assert source-only and no uploaded-artifact boundary")]
+        for token in ("--paired-x64", "smart-tempo-v3-Win32.json", "smart-tempo-v3-x64.json",
+                      "--ci-run-id $env:GITHUB_RUN_ID", "--ci-run-attempt $env:GITHUB_RUN_ATTEMPT",
+                      "if ($LASTEXITCODE -ne 0)"):
+            self.assertIn(token, step)
+        self.assertNotIn("references.json", step)
+        self.assertNotIn("continue-on-error", step)
+        self.assertIn("SMART_TEMPO_V3_LEGACY_PAIRED_SCORECARD=NOT_RUN", WORKFLOW)
+
     def test_pinned_sdk_libraries_are_built_before_the_isolated_probe(self):
         sdk_build = WORKFLOW.index("Build pinned public foobar2000 SDK libraries for Win32 and x64")
         probe_build = WORKFLOW.index("Build isolated v3 probe DLLs for Win32 and x64")

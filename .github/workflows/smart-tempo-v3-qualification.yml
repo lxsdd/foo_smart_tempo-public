@@ -247,12 +247,19 @@ jobs:
           & $env:V3_PYTHON_EXE tools/audit_smart_tempo_v3_probe_receipts.py --manifest (Join-Path $env:V3_CORPUS 'input_manifest.json') --run (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-x64.json')
           if ($LASTEXITCODE -ne 0) { throw 'x64 v3 host receipt audit failed' }
 
+      - name: Audit paired Win32 x64 terminal source and observed-frame parity
+        shell: pwsh
+        run: |
+          & $env:V3_PYTHON_EXE tools/audit_smart_tempo_v3_probe_receipts.py --manifest (Join-Path $env:V3_CORPUS 'input_manifest.json') --run (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-Win32.json') --paired-x64 (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-x64.json') --ci-run-id $env:GITHUB_RUN_ID --ci-run-attempt $env:GITHUB_RUN_ATTEMPT
+          if ($LASTEXITCODE -ne 0) { throw 'Win32/x64 paired v3 source/decision parity failed' }
+
       - name: Assert source-only and no uploaded-artifact boundary
         shell: pwsh
         run: |
           $forbidden = @(git ls-files | Where-Object { $_ -match '\.(exe|dll|lib|pdb|wav|flac|mp3|zip)$' })
           if ($forbidden.Count -gt 0) { throw ('Disallowed tracked binary/media: ' + ($forbidden -join ', ')) }
           Write-Host 'SMART_TEMPO_V3_NATIVE_RECEIPTS=WIN32_X64_AUDITED'
+          Write-Host 'SMART_TEMPO_V3_ARCHITECTURE_PARITY=TERMINAL_SOURCE_AND_OBSERVED_FRAMES_AUDITED'
           Write-Host 'SMART_TEMPO_V3_LEGACY_PAIRED_SCORECARD=NOT_RUN'
           Write-Host 'SMART_TEMPO_V3_PRODUCT_ACCEPTANCE=NOT_ATTESTED'
 
