@@ -22,7 +22,7 @@ PORTABLE = (
     "test_probe_start", "test_quality", "test_receipt_reentry", "test_relation_time", "test_region_edges", "test_resource_envelope", "test_section",
     "test_section_capture", "test_section_context", "test_shadow",
     "test_shadow_probe_request", "test_slower_metric", "test_subdivision", "test_subdivision_capture",
-    "test_tempo_regions", "test_tempo_stats_work", "test_track_phase_continuity", "test_tracking", "test_tracking_integrity",
+    "test_tactus_preference", "test_tempo_regions", "test_tempo_stats_work", "test_track_phase_continuity", "test_tracking", "test_tracking_integrity",
     "test_work_checkpoint",
 )
 NATIVE_ONLY = ("test_windows_fixture_lease",)
