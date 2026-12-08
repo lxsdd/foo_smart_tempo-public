@@ -40,6 +40,24 @@ int main(){unsigned n=0;
  struct Cancelled{};bool cancelled=false;
  try{(void)section_profile(slow,events,span,rate,[]{throw Cancelled{};});}catch(const Cancelled&){cancelled=true;}
  check(cancelled,"section cancellation yields no partial profile");
+ std::vector<SectionCandidate> choices{{fast.id,fast.bpm,dense},{slow.id,slow.bpm,profile}};
+ auto prefer=section_preference(choices,fast.id,rate);
+ check(prefer&&*prefer==slow.id,"observed section energy recommends actual slower source");
+ check(!section_preference(choices,slow.id,rate),"correct original energy winner unchanged");
+ auto uniform=events;for(auto& e:uniform)e.rms=.1;
+ std::vector<SectionCandidate> even{{fast.id,fast.bpm,section_profile(fast,uniform,span,rate)},
+                                    {slow.id,slow.bpm,section_profile(slow,uniform,span,rate)}};
+ prefer=section_preference(even,slow.id,rate);
+ check(prefer&&*prefer==fast.id,"same symmetric test can recommend faster measured source");
+ auto sparse=choices;sparse[1].bins[1].weighted_matched=2;
+ check(!section_preference(sparse,fast.id,rate),"sparse competitor cannot manufacture a winner");
+ auto tied=choices;auto alias=tied[1];alias.source.serial+=100;tied.push_back(alias);
+ check(!section_preference(tied,fast.id,rate),"distinct same-BPM competitors prevent unique recommendation");
+ auto foreign=choices;foreign[1].bins[0].total+=.1;rejected=false;
+ try{(void)section_preference(foreign,fast.id,rate);}catch(const std::invalid_argument&){rejected=true;}
+ check(rejected,"foreign observed section evidence rejected");
+ cancelled=false;try{(void)section_preference(choices,fast.id,rate,[]{throw Cancelled{};});}catch(const Cancelled&){cancelled=true;}
+ check(cancelled,"section arbitration cancellable");
  ShadowResult r;FeatureRun raw{span,{}};
  auto none=assess(r,raw);check(!none.preference&&!none.layers&&!none.unresolved_layers,"unrelated incomplete capture unchanged");
  check(!separate_regions(1,1)&&separate_regions(1,2)&&separate_regions(3,1)&&!separate_regions(0,7),"distinct observed region witnesses required");

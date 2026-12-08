@@ -66,6 +66,59 @@ inline std::vector<SectionPulse> section_profile(const Pulse& p,
  }
  poll.check();return out;
 }
+// The same energy/expected-cell kernel as the existing two-half support.
+// Used for a separate, nonterminal research recommendation only.
+inline double energy_cell_score(double total,double matched,double peak,Frame extent,double bpm,unsigned rate){
+ const auto expected=double(extent)*bpm/(60.*rate);
+ return (matched/total)*std::min(1.,matched/(expected*peak));
+}
+struct SectionCandidate {Identity source;double bpm;std::vector<SectionPulse> bins;};
+inline std::optional<Identity> section_preference(const std::vector<SectionCandidate>& candidates,
+ Identity incumbent,unsigned rate,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
+ if(!rate)throw std::invalid_argument("section preference clock");
+ const SectionCandidate* base=nullptr;
+ for(const auto& c:candidates){poll.tick();if(c.source==incumbent){if(base)throw std::invalid_argument("duplicate incumbent");base=&c;}}
+ if(!base||!base->source.analysis||!base->source.serial||!std::isfinite(base->bpm)||base->bpm<30||base->bpm>360||base->bins.empty())
+  throw std::invalid_argument("section incumbent");
+ struct Entry {Identity source;std::vector<double> scores;};
+ std::vector<Entry> board;
+ bool insufficient=false;
+ for(const auto& c:candidates){
+  poll.tick();if(!c.source.analysis||!c.source.serial||!std::isfinite(c.bpm)||c.bpm<30||c.bpm>360)
+   throw std::invalid_argument("section candidate");
+  const auto ratio=c.bpm/base->bpm;
+  if(!(c.source==incumbent)&&std::abs(std::log(ratio/2))>.008&&std::abs(std::log(ratio*2))>.008)continue;
+  if(std::any_of(board.begin(),board.end(),[&](const Entry& e){poll.tick();return e.source==c.source;}))
+   throw std::invalid_argument("duplicate section candidate");
+  if(c.bins.size()!=base->bins.size())throw std::invalid_argument("section candidate geometry");
+  Entry entry{c.source,{}};
+  for(std::size_t i=0;i<c.bins.size();++i){
+   poll.tick();const auto& b=c.bins[i];const auto& ref=base->bins[i];
+   if(b.span.begin>=b.span.end||b.span.begin!=ref.span.begin||b.span.end!=ref.span.end||
+      b.observed!=ref.observed||b.total!=ref.total||b.peak!=ref.peak||
+      b.weighted_matched>std::min(b.matched,b.observed)||!std::isfinite(b.total)||
+      !std::isfinite(b.matched_energy)||!std::isfinite(b.peak)||b.total<0||
+      b.matched_energy<0||b.matched_energy>b.total||b.peak<0||b.peak>b.total)
+    throw std::invalid_argument("section candidate evidence");
+   // A sparsely observed competitor cannot be removed to manufacture a win.
+   if(b.observed<3||b.weighted_matched<3||b.total<=0||b.peak<=0){insufficient=true;entry.scores.push_back(0);continue;}
+   entry.scores.push_back(energy_cell_score(b.total,b.matched_energy,b.peak,b.span.end-b.span.begin,c.bpm,rate));
+  }
+  board.push_back(std::move(entry));
+ }
+ if(insufficient||board.size()<2)return std::nullopt;
+ for(const auto& candidate:board){
+  poll.tick();bool wins=true;
+  for(std::size_t i=0;i<candidate.scores.size()&&wins;++i){
+   poll.tick();const auto score=candidate.scores[i];
+   if(score<=0){wins=false;break;}
+   for(const auto& other:board){poll.tick();if(&other!=&candidate&&other.scores[i]>=.92*score){wins=false;break;}}
+  }
+  if(wins){poll.check();return candidate.source==incumbent?std::nullopt:std::optional<Identity>{candidate.source};}
+ }
+ poll.check();return std::nullopt;
+}
 // Support must persist in every original disjoint six-second bin (last
 // short remainder joined), rather than concentrate in one loud passage.
 // Missing beat cells are not created or credited.
@@ -100,10 +153,9 @@ inline std::optional<PulseSupport> support(const Pulse& p,const std::vector<Weig
  for(unsigned h=0;h<2;++h){
   if(count[h]<6||total[h]<=1e-12||peak[h]<=1e-12||!std::isfinite(total[h]))return std::nullopt;
   const auto extent=h?span.end-mid:mid-span.begin;
-  const auto expected=double(extent)*p.bpm/(60.*rate);
   // Joint energy coverage and energy per expected cell; neither a dense
   // grid that explains weak subdivisions nor a sparse loud accent is enough.
-  r.score[h]=(matched[h]/total[h])*std::min(1.,matched[h]/(expected*peak[h]));
+  r.score[h]=energy_cell_score(total[h],matched[h],peak[h],extent,p.bpm,rate);
  }
  poll.check();return r;
 }

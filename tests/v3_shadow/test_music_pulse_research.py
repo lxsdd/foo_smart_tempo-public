@@ -94,6 +94,37 @@ class PulseResearchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             pulse.parse_sections("\n".join(original+["SECTION 4 32769 2 0 96000 4 2 2 2.0 1.0 0.5 1 2",rows[-1]]))
 
+    def test_section_recommendation_is_symmetric_and_source_bound(self):
+        rows=receipt(head="SELECT 4 32769 4 144 base_unchanged").splitlines()
+        original=rows[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS NONE"]
+        sections=[]
+        for serial in (2,3,4):
+            for i in range(4):
+                start=i*96000
+                # Both grids see the same twelve events. Strong alternate
+                # cells dominate the 72-BPM grid; 48 is not an octave rival.
+                count,energy=(7,6.8) if serial==2 else (12,7.2)
+                sections.append(f"SECTION 4 32769 {serial} {start} {start+96000} 12 {count} {count} 7.2 {energy} 1.0 {start+1} {start+100}")
+        def parse(marker,ss=sections):
+            return pulse.parse_section_research("\n".join(original+[marker]+ss+[rows[-1]]))
+        _,profile,actual=parse("SECTION_PREFERENCE 4 32769 2 72")
+        self.assertEqual(actual,((4,32769,2),72.))
+        self.assertEqual(pulse.replay_section_preference(profile),actual)
+        for marker in ("SECTION_PREFERENCE NONE","SECTION_PREFERENCE 4 32769 3 72",
+                       "SECTION_PREFERENCE 4 32769 2 144","SECTION_PREFERENCE 4 32769 99 72"):
+            with self.assertRaises(ValueError):
+                parse(marker)
+        sparse=sections.copy()
+        sparse[0]=sparse[0].replace("12 7 7","12 2 2").replace("7.2 6.8","7.2 1.8")
+        self.assertIsNone(parse("SECTION_PREFERENCE NONE",sparse)[2])
+        with self.assertRaises(ValueError):
+            parse("SECTION_PREFERENCE 4 32769 2 72",sparse)
+        rows=receipt().splitlines()
+        held=rows[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS NONE"]
+        self.assertIsNone(pulse.parse_section_research("\n".join(held+["SECTION_PREFERENCE NONE",rows[-1]]))[2])
+        with self.assertRaises(ValueError):
+            pulse.parse_section_research("\n".join(held+["SECTION_PREFERENCE 4 32769 2 72",rows[-1]]))
+
     def test_existing_metric_preference_unchanged(self):
         r=pulse.parse(receipt(head="HOLD spectral_cover_grid_conflict",previous="PREFERENCE 4 32769 2 72"))
         x=pulse.evaluate(pulse.matrix.cases()[0],r)

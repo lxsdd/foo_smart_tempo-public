@@ -145,15 +145,64 @@ def parse_sections(text):
             candidates.append({"source":list(key),"bpm":board[key],"bins":bins})
     return (original,strict),{"incumbent":list(incumbent),"candidate_count":len(expected),"candidates":candidates}
 
+def replay_section_preference(profile):
+    """Independent arithmetic replay; no case identity, family or reference."""
+    if profile is None or len(profile["candidates"])<2:
+        return None
+    scores=[]
+    for c in profile["candidates"]:
+        values=[]
+        for begin,end,observed,matched,weighted,total,energy,peak,first,last in c["bins"]:
+            if observed<3 or weighted<3 or total<=0 or peak<=0:
+                return None
+            expected=(end-begin)*c["bpm"]/(60.*matrix.RATE)
+            values.append((energy/total)*min(1.,energy/(expected*peak)))
+        scores.append((c,values))
+    for c,values in scores:
+        if all(v>0 and all(other is c or sv[i]<.92*v
+                           for other,sv in scores) for i,v in enumerate(values)):
+            return None if c["source"]==profile["incumbent"] else (tuple(c["source"]),c["bpm"])
+    return None
+
+def parse_section_research(text):
+    lines=text.splitlines()
+    markers=[i for i,line in enumerate(lines) if line.startswith("SECTION_PREFERENCE ")]
+    if len(markers)!=1:
+        raise ValueError("section recommendation cardinality")
+    i=markers[0]
+    if i==0 or not lines[i-1].startswith("STRICT_LAYERS ") or i==len(lines)-1:
+        raise ValueError("section recommendation chronology")
+    fields=lines.pop(i).split()
+    receipt,profile=parse_sections("\n".join(lines))
+    if fields==["SECTION_PREFERENCE","NONE"]:
+        actual=None
+    elif len(fields)==5:
+        actual=(tuple(map(int,fields[1:4])),float(fields[4]))
+    else:
+        raise ValueError("section recommendation shape")
+    expected=replay_section_preference(profile)
+    if actual!=expected:
+        raise ValueError("section recommendation source/score replay mismatch")
+    return receipt,profile,actual
+
+def evaluate_section(case,receipt,row,actual):
+    previous=row["strict_pulse_research"]
+    candidate=previous
+    if actual is not None:
+        # Source is independently validated before references are consulted.
+        candidate=matrix.outcome(case,(actual[1],"section_energy_research",receipt[0][0][2]))
+    return {"case_id":row["case_id"],"family":row["family"],"source":None if actual is None else list(actual[0]),
+            "before":previous,"after":candidate,"pcm_sha256":row["pcm_sha256"]}
+
 def run_case(binary,case):
     pcm=matrix.render(case)
     p=subprocess.run([str(binary)],input=pcm,capture_output=True,timeout=90)
     if p.returncode or p.stderr:
         raise RuntimeError(f"{case[0]} analyzer failed: {p.stderr[-500:]!r}")
-    receipt,profile=parse_sections(p.stdout.decode("ascii"))
+    receipt,profile,actual=parse_section_research(p.stdout.decode("ascii"))
     row=evaluate_strict(case,receipt)
     row["pcm_sha256"]=hashlib.sha256(pcm).hexdigest()
-    return row,profile
+    return row,profile,evaluate_section(case,receipt,row,actual)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -167,7 +216,7 @@ def main():
                         str(ROOT/"music_pulse_analyzer.cpp"),"-o",str(binary)],check=True,timeout=300)
         with ThreadPoolExecutor(max_workers=a.jobs) as pool:
             captures=list(pool.map(lambda c:run_case(binary,c),expected))
-    rows=[row for row,_ in captures]
+    rows=[row for row,_,_ in captures]
     if [r["case_id"] for r in rows]!=[c[0] for c in expected]:
         raise ValueError("matrix coverage")
     digest=hashlib.sha256("\n".join(r["pcm_sha256"] for r in rows).encode("ascii")).hexdigest()
@@ -179,18 +228,42 @@ def main():
     if row_digest!="9ef15e85f1faa6c9f15ebcdb5a1ff715f9192bce7180f75fde29a4f04f225a60":
         raise ValueError("consolidation changed measured outcome rows: "+row_digest)
     diagnostics=[]
-    for row,profile in captures:
+    for row,profile,_ in captures:
         if profile is not None:
             diagnostics.append(dict(profile,case_id=row["case_id"],family=row["family"],
                                     pcm_sha256=row["pcm_sha256"],baseline=row["baseline"]))
     if len(diagnostics)!=sum(r["baseline"]["bpm"] is not None for r in rows):
         raise ValueError("section profile coverage")
+    profile_digest=hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False) for r in diagnostics).encode("ascii")).hexdigest()
+    if profile_digest!="d1cc2e5ab09620a488c01a8ac5589ed8b622256a1374d58297395ced73d22f89":
+        raise ValueError("original section profiles drift")
+    section_rows=[item for _,_,item in captures]
+    section_counts=defaultdict(Counter)
+    for item in section_rows:
+        a,b=item["before"]["result"],item["after"]["result"]
+        c=section_counts[item["family"]]
+        c["cases"]+=1
+        c["before_"+a]+=1
+        c["after_"+b]+=1
+        c["changes"]+=int(item["source"] is not None)
+        c["new_correct"]+=int(a!="correct" and b=="correct")
+        c["lost_correct"]+=int(a=="correct" and b!="correct")
+        wrong=lambda s:s.startswith("wrong_") or s=="non_scalar_accept"
+        c["new_wrong"]+=int(not wrong(a) and wrong(b))
+        c["removed_wrong"]+=int(wrong(a) and not wrong(b))
+        if item["source"] is not None:
+            print(json.dumps({"schema":"v3_music_section_research_row_v1",**item},sort_keys=True,allow_nan=False))
+    print(json.dumps({"schema":"v3_music_section_research_v1","cases":len(section_rows),
+                      "by_family":{k:dict(v) for k,v in section_counts.items()},
+                      "result_rows_sha256":hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False) for r in section_rows).encode("ascii")).hexdigest(),
+                      "pcm_manifest_sha256":digest,"profile_sha256":profile_digest,
+                      "product_change":"NONE","native":"NOT_RUN","acceptance":"NOT_ATTESTED"},sort_keys=True,allow_nan=False))
     for item in diagnostics:
         print(json.dumps({"schema":"v3_music_section_profile_row_v1",**item},sort_keys=True,allow_nan=False))
     print(json.dumps({"schema":"v3_music_section_profile_v1","selected_cases":len(diagnostics),
                       "with_octave_alternative":sum(len(r["candidates"])>1 for r in diagnostics),
                       "octave_errors":sum(r["baseline"]["octave_error"] for r in diagnostics),
-                      "profile_sha256":hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False) for r in diagnostics).encode("ascii")).hexdigest(),
+                      "profile_sha256":profile_digest,
                       "pcm_manifest_sha256":digest,"product_change":"NONE","native":"NOT_RUN",
                       "acceptance":"NOT_ATTESTED"},sort_keys=True,allow_nan=False))
     terminal=[dict(r["baseline"],pcm_sha256=r["pcm_sha256"]) for r in rows]

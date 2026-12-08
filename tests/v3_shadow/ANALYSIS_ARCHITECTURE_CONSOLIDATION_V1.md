@@ -216,3 +216,34 @@ with separate profile digest. Prior original outcome row digest still
 mandatory. Next compare stable correct controls against octave errors and
 observed breaks before proposing any selection arm. Native/performance
 NOT_MEASURED, independent review OPEN; new portable CI pending.
+
+
+## P4 — symmetric nonterminal section-energy arbitration
+
+P3 exact 7025c893 / run 48176289584: GCC and Clang 48/48 original
+sanitized suites and 10019 assertions each, all original outcome rows and
+148 selected profiles identical across compilers, profile digest
+d1cc2e5ab09620a488c01a8ac5589ed8b622256a1374d58297395ced73d22f89,
+zero artifacts. Frozen Legacy diagnostic remains separate FAIL. Every
+selected profile has a measured octave alternative. Actual development
+profile replay: 20/20 wrong octaves favor the slower measured candidate
+in all four energy scores, no correct incumbent exhibits this pattern.
+Conservative complete-board symmetric .92 margin with >=3 observed and
+weighted matched events per section, reused original energy/expected-cell
+kernel, predicts 15 corrected original decisions, 0 lost correct, 0 new
+wrong; 5 errors unresolved. These are exploratory retrospective results
+from actual P3 synthetic observations, not prospective or native evidence.
+
+P4 implements this same research-only comparison in C++ over the complete
+admitted selected-view original board, with exact source-bound preference,
+no arithmetic BPM synthesis, no preference if any octave rival lacks
+section evidence, no preference for held input. Both directions allowed.
+Original common score kernel shared with existing support; independent
+Python arithmetic replay before labels, immutable P3 profile and prior
+outcome digests, complete separate 1000-case paired report including losses
+and new wrong. Positive slower/faster cases, sparse/foreign/tied/cancelled
+negatives and forged receipt source/BPM/sparse/hold regression. No terminal
+change, no native writer or Hold bypass, no tuning of frozen labels or
+thresholds. New exact CI pending. Next independent prospective and native
+qualification before any production arbitration; performance NOT_MEASURED,
+second independent context OPEN.

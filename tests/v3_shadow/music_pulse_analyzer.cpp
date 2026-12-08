@@ -14,8 +14,9 @@ int main(){try{
  std::vector<float> pcm(frames);
  for(unsigned i=0;i<frames;++i){int q=int(bytes[2*i])+(int(bytes[2*i+1])<<8);if(q>=32768)q-=65536;pcm[i]=float(q)/32768;}
  smart_tempo::rhythm_pulse_research::Assessment pulse,strict;
- using smart_tempo::rhythm_pulse_research::SectionPulse;
- std::vector<std::pair<Identity,std::vector<SectionPulse>>> sections;
+ using smart_tempo::rhythm_pulse_research::SectionCandidate;
+ std::vector<SectionCandidate> sections;
+ std::optional<Identity> section_choice;
  ShadowSession session(rate,1,frames);session.push(0,pcm.data(),pcm.size());
  const auto r=session.finish([&](const ShadowResult& captured,const FeatureRun& raw,GlobalMeasurements& measured,const Checkpoint& checkpoint){
   pulse=smart_tempo::rhythm_pulse_research::assess(captured,raw,checkpoint,&measured);
@@ -29,8 +30,9 @@ int main(){try{
    auto& board=measured.board(d.view,checkpoint);
    for(const auto& p:v.global.pulses){
     (void)board.get(p,checkpoint);
-    sections.emplace_back(p.id,smart_tempo::rhythm_pulse_research::section_profile(p,weights,span,rate,checkpoint));
+    sections.push_back({p.id,p.bpm,smart_tempo::rhythm_pulse_research::section_profile(p,weights,span,rate,checkpoint)});
    }
+   section_choice=smart_tempo::rhythm_pulse_research::section_preference(sections,*d.source,rate,checkpoint);
   }
  });
  if(!r.complete||r.decoded!=frames||r.views.size()!=8)throw std::logic_error("incomplete engine result");
@@ -66,8 +68,13 @@ int main(){try{
   const auto& p=*strict.layers;
   std::cout<<"STRICT_LAYERS 4 "<<p.a.analysis<<' '<<p.a.serial<<' '<<p.bpm_a<<" 4 "<<p.b.analysis<<' '<<p.b.serial<<' '<<p.bpm_b<<'\n';
  }else std::cout<<"STRICT_LAYERS "<<(strict.unresolved_layers?"UNRESOLVED":"NONE")<<'\n';
- for(const auto& entry:sections)for(const auto& b:entry.second)
-  std::cout<<"SECTION "<<d.view<<' '<<entry.first.analysis<<' '<<entry.first.serial<<' '
+ if(section_choice){
+  const auto it=std::find_if(sections.begin(),sections.end(),[&](const SectionCandidate& c){return c.source==*section_choice;});
+  if(!d.source||it==sections.end()||it->source==*d.source)throw std::logic_error("section preference provenance");
+  std::cout<<"SECTION_PREFERENCE "<<d.view<<' '<<it->source.analysis<<' '<<it->source.serial<<' '<<it->bpm<<'\n';
+ }else std::cout<<"SECTION_PREFERENCE NONE\n";
+ for(const auto& entry:sections)for(const auto& b:entry.bins)
+  std::cout<<"SECTION "<<d.view<<' '<<entry.source.analysis<<' '<<entry.source.serial<<' '
    <<b.span.begin<<' '<<b.span.end<<' '<<b.observed<<' '<<b.matched<<' '<<b.weighted_matched<<' '
    <<b.total<<' '<<b.matched_energy<<' '<<b.peak<<' '<<b.first<<' '<<b.last<<'\n';
  std::cout<<"COMPLETE "<<frames<<'\n';
