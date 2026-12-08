@@ -12,7 +12,7 @@ import math
 import re
 from pathlib import Path
 
-PINNED_ENGINE_SHA = "793762a8e4b5c98362a94415c6039b3738c8820e"
+PINNED_ENGINE_SHA = "846194cba946f392c59643758240672cac561e7a"
 ARCHITECTURES = {"x86", "x64"}
 STATUSES = {"stable_research", "variable_research", "ambiguous", "partial", "insufficient"}
 

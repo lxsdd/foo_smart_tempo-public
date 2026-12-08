@@ -29,12 +29,10 @@ inline std::vector<LocalSlice> local_pulses(const Features& features,
         for (Frame start=run.decoded.begin;run.decoded.end-start>=stride;) {
             if(out.size()>=4096) throw std::length_error("local window budget exhausted");
             Frame end=start+std::min(length,run.decoded.end-start);
-            auto lo=std::lower_bound(run.frames.begin(),run.frames.end(),start,[](const Feature& f,Frame t){return f.center<t;});
-            auto hi=std::lower_bound(lo,run.frames.end(),end,[](const Feature& f,Frame t){return f.center<t;});
-            // Every feature retains its actual sample center. The decoded extent
-            // remains the ORIGINAL run because FFT context may cross window edges.
-            Features view{features.rate,features.channels,features.fft_size,features.hop,0,{{run.decoded,{lo,hi}}}};
-            auto local=analyze(view,checked_add(parent.id.analysis,out.size()+1));
+            // The parent was validated above; borrow the actual local feature
+            // range without copying it. Keep the original decoded extent.
+            auto local=periodicity_detail::analyze_valid_window(run,{start,end},features.rate,features.hop,
+                checked_add(parent.id.analysis,out.size()+1));
             out.push_back({parent.id,{start,end},std::move(local)});
             if(end==run.decoded.end) break;
             start=checked_add(start,stride);

@@ -5,6 +5,39 @@ using namespace rhythm_r5;
 // Disjoint spectral regions, plus the full-view reference. These are correlated
 // transformations of the same observations, never independent votes.
 struct View { unsigned index; ResearchResult global; std::vector<LocalSlice> local; Track track; };
+// Common whole-track evidence context. Lazily admit each original view
+// and reuse its exact scores across analytical consumers in this pass.
+class GlobalMeasurements {
+ const std::vector<View>& views_;unsigned rate_;
+ std::array<std::optional<BoardMeasurements>,8> boards_;
+public:
+ GlobalMeasurements(const std::vector<View>& views,unsigned rate):views_(views),rate_(rate){
+  if(!rate||views.size()!=8)throw std::invalid_argument("global measurement clock/views");
+ }
+ GlobalMeasurements(const GlobalMeasurements&)=delete;GlobalMeasurements& operator=(const GlobalMeasurements&)=delete;
+ bool bound(const std::vector<View>& vs,unsigned rate)const{return &vs==&views_&&rate==rate_;}
+ BoardMeasurements& board(unsigned i,const Checkpoint& checkpoint={}){
+  WorkPoll poll(checkpoint);poll.check();const auto& v=views_.at(i);
+  if(v.index!=i||v.global.observations.size()!=1||views_[0].global.observations.size()!=1)
+   throw std::invalid_argument("global measurement view");
+  const auto a=v.global.observations.front();const auto b=views_[0].global.observations.front();
+  if(a.id.analysis!=1+8192ULL*i||a.decoded.begin!=b.decoded.begin||a.decoded.end!=b.decoded.end)
+   throw std::invalid_argument("global measurement extent");
+  auto& slot=boards_.at(i);if(!slot)slot.emplace(v.global,0,rate_,checkpoint);
+  return *slot;
+ }
+ std::size_t computed()const{std::size_t n=0;for(const auto& b:boards_)if(b)n+=b->computed();return n;}
+ std::size_t hits()const{std::size_t n=0;for(const auto& b:boards_)if(b)n+=b->hits();return n;}
+};
+inline Evidence global_measure(const std::vector<View>& views,unsigned i,const Pulse& p,unsigned rate,
+ const Checkpoint& checkpoint,GlobalMeasurements* measured){
+ if(measured){
+  if(!measured->bound(views,rate))throw std::invalid_argument("global measurement scope");
+  return measured->board(i,checkpoint).get(p,checkpoint);
+ }
+ const auto& v=views.at(i);
+ return measure(p,v.global.onsets.at(0),v.global.observations.at(0).decoded,rate,checkpoint);
+}
 inline Features spectral_view(const Features& f,unsigned index,const Checkpoint& checkpoint={}){
  WorkPoll poll(checkpoint);poll.check();
  if(index>3)throw std::invalid_argument("view index");

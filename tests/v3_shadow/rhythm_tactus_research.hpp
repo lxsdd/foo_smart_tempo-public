@@ -31,12 +31,9 @@ inline std::vector<EnergyPair> collect_energy_pairs(const Pulse& fast,const Feat
   const auto cell=std::llround(pos);
   if(cell<=previous||std::abs(pos-cell)>.20)return {};
   previous=cell;
-  const auto begin=t>radius?t-radius:0,end=t+std::min(radius,raw.decoded.end-1-t);
-  auto it=std::lower_bound(raw.frames.begin(),raw.frames.end(),begin,[](const Feature& f,Frame p){return f.center<p;});
-  if(it==raw.frames.end()||it->center>end)continue;
-  double peak=0;
-  for(;it!=raw.frames.end()&&it->center<=end;++it){poll.tick();peak=std::max(peak,it->rms);}
-  cells.emplace(cell,std::make_pair(t,peak));
+  const auto peak=feature_detail::observed_rms_peak(raw,t,radius,poll);
+  if(!peak)continue;
+  cells.emplace(cell,std::make_pair(t,*peak));
  }
  std::vector<EnergyPair> pairs;
  for(const auto& row:cells){poll.tick();if(row.first%2)continue;
@@ -108,7 +105,7 @@ inline const Pulse& rejected_pulse(const Fusion& d,const std::vector<View>& view
  return *fast;
 }
 inline std::optional<Preference> prefer_energy(const Fusion& d,const std::vector<View>& views,unsigned rate,
- const std::optional<PhaseEnergy>& energy,const Checkpoint& checkpoint={}){
+ const std::optional<PhaseEnergy>& energy,const Checkpoint& checkpoint={},GlobalMeasurements* measured=nullptr){
  WorkPoll poll(checkpoint);poll.check();
  if(!eligible(d))return std::nullopt;
  const auto* fast=&rejected_pulse(d,views,rate);
@@ -118,7 +115,7 @@ inline std::optional<Preference> prefer_energy(const Fusion& d,const std::vector
  const Pulse* winner=nullptr;
  for(const auto& p:v.global.pulses){poll.tick();
   if(!tempo_log_near(fast->bpm/p.bpm,2.,.015))continue;
-  const auto e=measure(p,v.global.onsets.at(0),span,rate,checkpoint);
+  const auto e=global_measure(views,4,p,rate,checkpoint,measured);
   if(e.occupancy<.75||e.phase_coherence<.8||e.event_fraction<.20||!repeated(p,span,rate))continue;
   // The actual candidate must coincide with the observed phase and faster
   // grid; no division-generated BPM, interpolated beats or nearest-BPM lookup.
@@ -129,7 +126,7 @@ inline std::optional<Preference> prefer_energy(const Fusion& d,const std::vector
   bool corroborated=false;
   for(unsigned i=5;i<8&&!corroborated;++i)for(const auto& q:views[i].global.pulses){poll.tick();
    if(!aligned(p,q,rate,checkpoint))continue;
-   const auto eq=measure(q,views[i].global.onsets.at(0),span,rate,checkpoint);
+   const auto eq=global_measure(views,i,q,rate,checkpoint,measured);
    if(eq.occupancy>=.75&&eq.phase_coherence>=.8&&eq.event_fraction>=.20&&repeated(q,span,rate)){corroborated=true;break;}
   }
   if(!corroborated)continue;
@@ -147,13 +144,13 @@ struct Assessment {
 };
 // Capture the complete available pair ledger in the original extraction.
 inline std::optional<Assessment> assess(const Fusion& d,const std::vector<View>& views,unsigned rate,
- const FeatureRun& raw,const Checkpoint& checkpoint={}){
+ const FeatureRun& raw,const Checkpoint& checkpoint={},GlobalMeasurements* measured=nullptr){
  if(!eligible(d))return std::nullopt;
  const auto& fast=rejected_pulse(d,views,rate);
  const auto span=views.at(4).global.observations.at(0).decoded;
  if(span.begin!=raw.decoded.begin||span.end!=raw.decoded.end)throw std::invalid_argument("metric research extent");
  auto pairs=collect_energy_pairs(fast,raw,rate,checkpoint);
- auto preference=prefer_energy(d,views,rate,replay_energy(fast,span,rate,pairs,checkpoint),checkpoint);
+ auto preference=prefer_energy(d,views,rate,replay_energy(fast,span,rate,pairs,checkpoint),checkpoint,measured);
  return Assessment{d.spectral_cover_conflict->proposed_view,fast.id,std::move(pairs),std::move(preference)};
 }
 inline void validate_assessment(const std::optional<Assessment>& value,const Fusion& d,

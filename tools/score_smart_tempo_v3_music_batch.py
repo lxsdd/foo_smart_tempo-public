@@ -50,6 +50,15 @@ def aggregate(batch,records,run_id,attempt,qualification_sha):
         if [r["architecture"] for r in reports]!=["x86","x64"]:
             raise ValueError("batch architecture inventory")
         plans=bridge.shard_cases(shard)
+        # Compare case-level outcomes and exact source provenance, not merely
+        # family totals that can hide compensating errors across architectures.
+        parity_fields=("case_id","family","pcm16_sha256","v3_candidate_present",
+                       "legacy_outcome","v3_outcome","research_outcome","research_preference_source")
+        if any(len(r["cases"])!=len(plans) for r in reports):
+            raise ValueError("batch architecture case extent")
+        for a,b in zip(reports[0]["cases"],reports[1]["cases"]):
+            if any(a[field]!=b[field] for field in parity_fields):
+                raise ValueError("batch per-case architecture mismatch")
         for r in reports:
             arch=r["architecture"]
             cases=r["cases"]
@@ -64,8 +73,9 @@ def aggregate(batch,records,run_id,attempt,qualification_sha):
                 c["cases"]+=1
                 for key in ("legacy","v3","research"):
                     outcome=x[key+"_outcome"]
-                    if outcome not in OUTCOMES:
-                        raise ValueError("batch outcome")
+                    allowed={"correct","held","wrong"} if bridge.matrix.reference(case) else {"non_scalar_hold","non_scalar_accept"}
+                    if outcome not in OUTCOMES or outcome not in allowed:
+                        raise ValueError("batch outcome/reference kind")
                     c[key+"_"+outcome]+=1
                 a,b,l=x["v3_outcome"],x["research_outcome"],x["legacy_outcome"]
                 c["research_new_correct"]+=int(a!="correct" and b=="correct")

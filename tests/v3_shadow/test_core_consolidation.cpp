@@ -29,6 +29,14 @@ int main(){try{
  auto q=p;q.bpm=std::numeric_limits<double>::denorm_min();reject([&]{(void)measure(q,ev,{0,1500},rate);},"finite BPM with infinite period rejected");
  auto huge=ev;for(auto& x:huge)x.strength=std::numeric_limits<double>::max();reject([&]{(void)measure(p,huge,{0,1500},rate);},"finite weights with overflowing sum rejected");
  q=p;q.matched[1]=601;reject([&]{(void)measure(q,ev,{0,1500},rate);},"linear cursor cannot invent source event");q=p;q.matched[1]=100;reject([&]{(void)measure(q,ev,{0,1500},rate);},"duplicate event rejected");
+ FeatureRun energy{{10,100},{{20,{},0.},{40,{},.7},{80,{},.4}}};
+ const Checkpoint cp;WorkPoll poll(cp);
+ const auto absent=feature_detail::observed_rms_peak(energy,60,5,poll);
+ const auto zero=feature_detail::observed_rms_peak(energy,20,1,poll);
+ const auto peak=feature_detail::observed_rms_peak(energy,45,6,poll);
+ check(!absent&&zero&&*zero==0.&&peak&&*peak==.7,"one acoustic observation kernel distinguishes absent, silence and peak");
+ check(feature_detail::observed_rms_peak(energy,99,50,poll)==std::optional<double>{.4},"energy window clipped at original end");
+ reject([&]{(void)feature_detail::observed_rms_peak(energy,100,5,poll);},"energy outside original extent rejected");
  FeatureRun r{{0,6000},{}};for(Frame f=10;f<6000;f+=10){Feature x{};x.center=f;x.flux[0]=1+std::cos(2*pi*f/500);r.frames.push_back(x);}auto direct=tempogram(r,r.decoded,rate),fast=fast_tempogram(r,r.decoded,rate);check(direct.size()==331&&fast.size()==331&&std::equal(direct.begin(),direct.end(),fast.begin(),[](auto x,auto y){return x.bpm==y.bpm&&std::abs(x.amplitude-y.amplitude)<1e-11;}),"shared preprocessing preserves distinct DFT paths");
  auto malformed=r;malformed.frames[3].center=malformed.frames[2].center;reject([&]{(void)tempogram(malformed,r.decoded,rate);},"direct duplicate frame rejected");reject([&]{(void)fast_tempogram(malformed,r.decoded,rate);},"fast duplicate frame rejected");malformed=r;std::swap(malformed.frames[3],malformed.frames[4]);reject([&]{(void)tempogram(malformed,r.decoded,rate);},"direct reversed frame rejected");reject([&]{(void)fast_tempogram(malformed,r.decoded,rate);},"fast reversed frame rejected");
  malformed=r;malformed.frames[3].flux[0]=std::numeric_limits<double>::infinity();reject([&]{(void)tempogram(malformed,r.decoded,rate);},"direct nonfinite flux rejected");reject([&]{(void)fast_tempogram(malformed,r.decoded,rate);},"fast nonfinite flux rejected");

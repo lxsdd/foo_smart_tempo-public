@@ -65,3 +65,28 @@ per-family outcome parity. 200 distinct cases, 800 musical native observations
 planned; shard 0 repeated for same-run comparison, 160 newly covered cases.
 No claim until actual completed run. Standard public Windows runner; prior
 40-case step took about five minutes; no added runner type/cost or artifacts.
+
+
+## P4 source-pin advancement and case parity
+
+Receiver 092e4f8b / run 48153734220: actual 200-case batch (800 musical
+host observations) completed with 28 successful steps, zero artifacts.
+Per architecture 160 scalar cases: Legacy 82 correct/78 wrong, v3 terminal
+24 correct/4 wrong/132 held, metric recommendation 80 correct/4 wrong/76
+held. Forty non-scalar v3 holds, Legacy 32 accepts. Historical engine
+793762a8, not P4.
+
+Advance exact donor 846194cba946f392c59643758240672cac561e7a, subtree 3e4791b5ee88706cd51669219a4478e15b08c46a; portable run 48178584862,
+48/48 and 10026 assertions per GCC/Clang, 1000 identical prior outcomes,
+15 corrected nonterminal P4 recommendations, no lost correct, no new wrong.
+Transfer exact Git subtree as a single tree entry; retain six existing
+qualification overlays and all original no-write/Legacy gates. Keep first
+200 cases for like-for-like host replay. Add actual original P4 C++ regression
+execution on Win32 and x64 MSVC, separately from foobar2000 host receipts.
+This does not expose P4 recommendations in native foobar receipts: native
+host scoring remains original terminal/metric-phase only. Further host
+observer and receipt extension required for P4 native recommendation evidence.
+Batch aggregation now rejects compensating per-case outcome differences and
+reference-kind errors, including exact preference source disagreements.
+No production changes, no artifacts; exact receiver CI pending. Independent
+second review remains OPEN and performance NOT_MEASURED.

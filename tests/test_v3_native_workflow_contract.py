@@ -253,11 +253,20 @@ class V3NativeWorkflowContract(unittest.TestCase):
             self.assertNotRegex(native_workflow, r"(?m)^\s+python(?:\s|$)")
 
     def test_exact_reviewed_engine_commit_and_imported_subtree_are_pinned(self):
-        commit = "793762a8e4b5c98362a94415c6039b3738c8820e"
+        commit = "846194cba946f392c59643758240672cac561e7a"
         self.assertIn(f"V3_ENGINE_SHA: {commit}", WORKFLOW)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', SCORECARD)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', RECEIPT_AUDIT)
-        self.assertIn("if ($tree -cne '51955663151893e3dcf27ce63feb9ed4a7d08fac')", WORKFLOW)
+        self.assertIn("if ($tree -cne '3e4791b5ee88706cd51669219a4478e15b08c46a')", WORKFLOW)
+
+    def test_original_p4_regressions_run_in_both_msvc_architectures(self):
+        step=WORKFLOW.split("Compile and run original P4 research regressions on MSVC Win32 and x64",1)[1].split("Run real Win32 foobar2000 decoder",1)[0]
+        for token in ("tests/v3_shadow/test_pulse_research.cpp","@('x86','x64')",
+                      "-arch=", "cl /nologo /std:c++17", "& ./p4.exe",
+                      "if ($code -ne 0", "SMART_TEMPO_P4_MSVC_ORIGINAL_"):
+            self.assertIn(token,step)
+        self.assertNotIn("continue-on-error",step)
+        self.assertIn("Remove-Item -LiteralPath $work",step)
 
     def test_host_probe_uses_direct_decoder_and_rejects_metadata_hint_helpers(self):
         self.assertIn("input_entry::g_open_for_decoding", HOST_CAPTURE)

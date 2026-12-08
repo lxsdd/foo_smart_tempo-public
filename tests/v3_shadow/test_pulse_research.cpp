@@ -1,0 +1,70 @@
+#include "rhythm_pulse_research.hpp"
+#include <iostream>
+using namespace smart_tempo::rhythm_pulse_research;
+int main(){unsigned n=0;
+ auto check=[&](bool ok,const char* name){if(!ok)throw std::runtime_error(name);++n;std::cout<<"PASS "<<name<<'\n';};
+ const unsigned rate=16000;const Span span{0,rate*24};
+ Pulse fast{{1,2},{1,1},240,1,1,1,{}},slow{{1,3},{1,1},120,1,1,1,{}};
+ std::vector<WeightedEvent> events;
+ for(unsigned i=0;i<96;++i){const Frame t=800+i*4000;fast.matched.push_back(t);if(i%2==0)slow.matched.push_back(t);events.push_back({t,i%2?.1:.8});}
+ auto a=support(fast,events,span,rate),b=support(slow,events,span,rate);
+ check(a&&b&&b->score[0]>a->score[0]&&b->score[1]>a->score[1],"strong repeated cells outrank weak denser grid");
+ auto w=unique_winner({*a,*b});check(w&&w->source==slow.id,"original slower source preferred");
+ for(auto& e:events)e.rms*=.1;
+ auto scaled=support(slow,events,span,rate);
+ check(scaled&&std::abs(scaled->score[0]-b->score[0])<1e-12,"uniform gain invariant");
+ check(!unique_winner({{fast.id,240,{.8,.4}},{slow.id,120,{.4,.8}}}),"opposing halves abstain");
+ check(!unique_winner({{fast.id,240,{.8,.8}},{slow.id,120,{.75,.75}}}),"competitive pulse margin abstains");
+ auto gap=slow;gap.matched.erase(gap.matched.begin()+12,gap.matched.begin()+24);
+ check(!support(gap,events,span,rate),"missing sustained bin abstains");
+ auto broken=events;broken[2].rms=std::numeric_limits<double>::quiet_NaN();bool rejected=false;
+ try{(void)support(slow,broken,span,rate);}catch(const std::invalid_argument&){rejected=true;}
+ check(rejected,"nonfinite original observation rejected");
+ const auto profile=section_profile(slow,events,span,rate);
+ check(profile.size()==4&&profile[0].matched==12&&profile[0].observed==24&&profile[0].weighted_matched==12,
+       "section profile retains observed and matched counts separately");
+ const auto silence=section_profile(gap,{},span,rate);
+ check(silence[1].observed==0&&silence[1].matched==0&&silence[1].total==0&&silence[1].first==0,
+       "empty section has no fabricated beat or energy");
+ const auto dense=section_profile(fast,events,span,rate);
+ check(dense[1].observed==profile[1].observed&&dense[1].total==profile[1].total&&dense[1].matched>profile[1].matched,
+       "same observed energy across alternative grids");
+ const auto missing=section_profile(slow,{},span,rate);
+ check(missing[0].matched==12&&missing[0].weighted_matched==0&&missing[0].total==0,
+       "missing RMS is not observed energy");
+ auto invalid=slow;invalid.matched.push_back(span.end);rejected=false;
+ try{(void)section_profile(invalid,events,span,rate);}catch(const std::invalid_argument&){rejected=true;}
+ check(rejected,"section rejects foreign extent");
+ rejected=false;try{(void)section_profile(slow,broken,span,rate);}catch(const std::invalid_argument&){rejected=true;}
+ check(rejected,"section rejects nonfinite energy");
+ struct Cancelled{};bool cancelled=false;
+ try{(void)section_profile(slow,events,span,rate,[]{throw Cancelled{};});}catch(const Cancelled&){cancelled=true;}
+ check(cancelled,"section cancellation yields no partial profile");
+ std::vector<SectionCandidate> choices{{fast.id,fast.bpm,dense},{slow.id,slow.bpm,profile}};
+ auto prefer=section_preference(choices,fast.id,rate);
+ check(prefer&&*prefer==slow.id,"observed section energy recommends actual slower source");
+ check(!section_preference(choices,slow.id,rate),"correct original energy winner unchanged");
+ auto uniform=events;for(auto& e:uniform)e.rms=.1;
+ std::vector<SectionCandidate> even{{fast.id,fast.bpm,section_profile(fast,uniform,span,rate)},
+                                    {slow.id,slow.bpm,section_profile(slow,uniform,span,rate)}};
+ prefer=section_preference(even,slow.id,rate);
+ check(prefer&&*prefer==fast.id,"same symmetric test can recommend faster measured source");
+ auto sparse=choices;sparse[1].bins[1].weighted_matched=2;
+ check(!section_preference(sparse,fast.id,rate),"sparse competitor cannot manufacture a winner");
+ auto tied=choices;auto alias=tied[1];alias.source.serial+=100;tied.push_back(alias);
+ check(!section_preference(tied,fast.id,rate),"distinct same-BPM competitors prevent unique recommendation");
+ auto foreign=choices;foreign[1].bins[0].total+=.1;rejected=false;
+ try{(void)section_preference(foreign,fast.id,rate);}catch(const std::invalid_argument&){rejected=true;}
+ check(rejected,"foreign observed section evidence rejected");
+ cancelled=false;try{(void)section_preference(choices,fast.id,rate,[]{throw Cancelled{};});}catch(const Cancelled&){cancelled=true;}
+ check(cancelled,"section arbitration cancellable");
+ ShadowResult r;FeatureRun raw{span,{}};
+ auto none=assess(r,raw);check(!none.preference&&!none.layers&&!none.unresolved_layers,"unrelated incomplete capture unchanged");
+ check(!separate_regions(1,1)&&separate_regions(1,2)&&separate_regions(3,1)&&!separate_regions(0,7),"distinct observed region witnesses required");
+ auto exclusive=exclusive_matches(fast,slow);
+ check(exclusive.size()==48&&exclusive.front()==fast.matched[1],"exclusive measured frame identity");
+ View v{};check(!local_corroboration(slow,v,rate),"absent local windows abstain");
+ auto q=qualify(none,r);
+ check(!q.preference&&!q.layers,"strict arm preserves original abstention");
+ std::cout<<"TOTAL "<<n<<" PASS\n";
+}

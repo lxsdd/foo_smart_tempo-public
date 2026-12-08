@@ -18,7 +18,7 @@ jobs:
     runs-on: windows-2025-vs2026
     timeout-minutes: 120
     env:
-      V3_ENGINE_SHA: 793762a8e4b5c98362a94415c6039b3738c8820e
+      V3_ENGINE_SHA: 846194cba946f392c59643758240672cac561e7a
     steps:
       - name: Checkout exact pushed qualification commit
         uses: actions/checkout@v4
@@ -34,7 +34,7 @@ jobs:
           if ($env:GITHUB_REF -cne 'refs/heads/work/smart-tempo-v3-qualification') { throw 'Wrong qualification branch' }
           if ($expected -notmatch '^[0-9a-f]{40}$' -or $expected -cne $actual) { throw "Exact source checkout mismatch: expected $expected, got $actual" }
           $tree = ((git rev-parse 'HEAD:tests/v3_shadow') | Out-String).Trim().ToLowerInvariant()
-          if ($tree -cne '51955663151893e3dcf27ce63feb9ed4a7d08fac') { throw "v3 source subtree differs from reviewed pin: $tree" }
+          if ($tree -cne '3e4791b5ee88706cd51669219a4478e15b08c46a') { throw "v3 source subtree differs from reviewed pin: $tree" }
           Write-Host "SMART_TEMPO_QUALIFICATION_SHA=$actual"
           Write-Host "SMART_TEMPO_ENGINE_SHA=$env:V3_ENGINE_SHA"
           Write-Host "SMART_TEMPO_ENGINE_SUBTREE=$tree"
@@ -243,6 +243,30 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Native SDK leased path controls failed' }
           if (@(Get-ChildItem -LiteralPath $pathTestRoot -Force).Count -ne 0) { throw 'SDK path test did not remove its synthetic files' }
           Remove-Item -LiteralPath $pathTestRoot -Force
+
+      - name: Compile and run original P4 research regressions on MSVC Win32 and x64
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = @(& $vswhere -latest -products '*' -property installationPath)[0]
+          $devcmd = Join-Path $vs 'Common7/Tools/VsDevCmd.bat'
+          if (-not (Test-Path -LiteralPath $devcmd)) { throw 'MSVC developer environment unavailable' }
+          $source = (Resolve-Path 'tests/v3_shadow/test_pulse_research.cpp').Path
+          foreach ($arch in @('x86','x64')) {
+            $work = Join-Path $env:RUNNER_TEMP ("v3-p4-"+$arch)
+            New-Item -ItemType Directory -Path $work -ErrorAction Stop | Out-Null
+            Push-Location $work
+            try {
+              $cmd = '"' + $devcmd + '" -no_logo -arch=' + $arch + ' -host_arch=x64 && cl /nologo /std:c++17 /EHsc /W4 /O2 "' + $source + '" /Fe:p4.exe /link /SUBSYSTEM:CONSOLE'
+              & cmd.exe /d /s /c $cmd
+              if ($LASTEXITCODE -ne 0) { throw "P4 MSVC compilation failed for $arch" }
+              $lines = @(& ./p4.exe)
+              $code = $LASTEXITCODE
+              $lines | Write-Host
+              if ($code -ne 0 -or @($lines | Where-Object { $_ -match '^TOTAL [1-9][0-9]* PASS$' }).Count -ne 1) { throw "P4 original regression failed for $arch" }
+              Write-Host ("SMART_TEMPO_P4_MSVC_ORIGINAL_"+$arch+"=PASS")
+            } finally { Pop-Location; Remove-Item -LiteralPath $work -Recurse -Force }
+          }
 
       - name: Run real Win32 foobar2000 decoder with no-write fixture leases
         shell: pwsh

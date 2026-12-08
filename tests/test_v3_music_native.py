@@ -1,4 +1,5 @@
 import copy
+from collections import Counter
 from pathlib import Path
 import sys
 import unittest
@@ -83,6 +84,25 @@ class MusicNativeTests(unittest.TestCase):
             bad=copy.deepcopy(records);mutate(bad)
             with self.assertRaises(ValueError):
                 b.aggregate(0,bad,"123","1","a"*40)
+        # Keep equal family totals but swap two individual outcomes on x64.
+        # Aggregate-only parity would accept this compensating discrepancy.
+        bad=copy.deepcopy(records)
+        left,right=[r["cases"] for r in bad[0][2]["reports"]]
+        for rows in (left,right):
+            rows[0]["legacy_outcome"]="correct"
+        right[0]["legacy_outcome"],right[1]["legacy_outcome"]=right[1]["legacy_outcome"],right[0]["legacy_outcome"]
+        self.assertEqual(Counter(x["legacy_outcome"] for x in left),Counter(x["legacy_outcome"] for x in right))
+        with self.assertRaisesRegex(ValueError,"per-case architecture mismatch"):
+            b.aggregate(0,bad,"123","1","a"*40)
+        bad=copy.deepcopy(records)
+        for r in bad[0][2]["reports"]:
+            r["cases"][0]["v3_outcome"]="non_scalar_hold"
+        with self.assertRaisesRegex(ValueError,"reference kind"):
+            b.aggregate(0,bad,"123","1","a"*40)
+        bad=copy.deepcopy(records)
+        bad[0][2]["reports"][1]["cases"][0]["research_preference_source"]=[4,32769,2]
+        with self.assertRaisesRegex(ValueError,"per-case architecture mismatch"):
+            b.aggregate(0,bad,"123","1","a"*40)
 
     def test_strict_manifest(self):
         valid=manifest()
