@@ -110,7 +110,7 @@ jobs:
           printf 'SMART_TEMPO_V3_PORTABLE_FULL_PASS_SHA=%s\n' "$EXPECTED_SHA"
           printf 'SMART_TEMPO_NATIVE_V3_QUALIFICATION=NOT_INFERRED\n'
 
-      - name: Measure complete public synthetic musical development matrix
+      - name: Verify original musical development matrix contracts
         working-directory: tests/v3_shadow
         shell: bash
         env:
@@ -120,10 +120,9 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           python3 -m unittest -v test_music_matrix.py
-          python3 music_matrix.py --cxx "$CXX" --jobs 2
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           test -z "$(git status --porcelain --untracked-files=no)"
-          printf 'SMART_TEMPO_MUSIC_MATRIX_SOURCE=%s\n' "$EXPECTED_SHA"
+          printf 'SMART_TEMPO_MUSIC_MATRIX_CONTRACT_SOURCE=%s\n' "$EXPECTED_SHA"
 
       - name: Verify retained paired spectral cover veto ablation contracts
         working-directory: tests/v3_shadow
@@ -139,21 +138,7 @@ jobs:
           test -z "$(git status --porcelain --untracked-files=no)"
           printf 'SMART_TEMPO_MUSIC_ABLATION_SOURCE=%s\n' "$EXPECTED_SHA"
 
-      - name: Evaluate measured metric phase preference on complete public matrix
-        working-directory: tests/v3_shadow
-        shell: bash
-        env:
-          CXX: ${{ matrix.cxx }}
-          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
-          python3 music_tactus_research.py --cxx "$CXX" --jobs 2
-          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
-          test -z "$(git status --porcelain --untracked-files=no)"
-          printf 'SMART_TEMPO_MUSIC_TACTUS_RESEARCH_SOURCE=%s\n' "$EXPECTED_SHA"
-
-      - name: Evaluate sustained acoustic pulse and coexisting layers on complete public matrix
+      - name: Evaluate complete musical matrix and both rhythm research arms in one capture
         working-directory: tests/v3_shadow
         shell: bash
         env:

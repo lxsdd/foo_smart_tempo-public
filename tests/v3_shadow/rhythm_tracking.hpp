@@ -91,9 +91,7 @@ inline std::vector<LocalSlice> tracking_windows(const Features& f,const Research
  std::vector<LocalSlice> out;
  for(std::size_t i=0;i<f.runs.size();++i){auto& r=f.runs[i];auto& o=g.observations[i];
  for(auto support:tracking_supports(r.decoded,f.rate,4096-out.size())){poll.check();
- auto lo=std::lower_bound(r.frames.begin(),r.frames.end(),support.begin,[](const Feature& a,Frame b){return a.center<b;});auto hi=std::lower_bound(lo,r.frames.end(),support.end,[](const Feature& a,Frame b){return a.center<b;});
- Features view{f.rate,f.channels,f.fft_size,f.hop,0,{{r.decoded,{lo,hi}}}};
- auto local=analyze(view,checked_add(o.id.analysis,out.size()+1),checkpoint);out.push_back({o.id,support,std::move(local)});
+ auto local=periodicity_detail::analyze_valid_window(r,support,f.rate,f.hop,checked_add(o.id.analysis,out.size()+1),checkpoint);out.push_back({o.id,support,std::move(local)});
  }}return out;
 }
 // The selected tempo and the continuity of its beat phase are distinct.

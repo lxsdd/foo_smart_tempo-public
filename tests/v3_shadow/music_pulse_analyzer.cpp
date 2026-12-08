@@ -13,7 +13,11 @@ int main(){try{
   throw std::invalid_argument("PCM extent");
  std::vector<float> pcm(frames);
  for(unsigned i=0;i<frames;++i){int q=int(bytes[2*i])+(int(bytes[2*i+1])<<8);if(q>=32768)q-=65536;pcm[i]=float(q)/32768;}
- ShadowSession session(rate,1,frames);session.push(0,pcm.data(),pcm.size());const auto r=session.finish();
+ smart_tempo::rhythm_pulse_research::Assessment pulse;
+ ShadowSession session(rate,1,frames);session.push(0,pcm.data(),pcm.size());
+ const auto r=session.finish([&](const ShadowResult& captured,const FeatureRun& raw,const Checkpoint& checkpoint){
+  pulse=smart_tempo::rhythm_pulse_research::assess(captured,raw,checkpoint);
+ });
  if(!r.complete||r.decoded!=frames||r.views.size()!=8)throw std::logic_error("incomplete engine result");
  std::cout.imbue(std::locale::classic());std::cout<<std::setprecision(17);
  const auto& d=r.decision;
@@ -31,12 +35,6 @@ int main(){try{
   const auto& p=*preference;
   std::cout<<"PREFERENCE "<<p.view<<' '<<p.source.analysis<<' '<<p.source.serial<<' '<<p.bpm<<'\n';
  }else std::cout<<"PREFERENCE NONE\n";
- smart_tempo::rhythm_pulse_research::Assessment pulse;
- if(!d.source&&(d.reason=="base_unchanged"||d.reason=="recovery_conflict")&&
-    (d.status==Track::Status::ambiguous||d.status==Track::Status::partial)){
-  Extractor ex(rate,1);ex.push(0,pcm.data(),pcm.size());const auto raw=ex.finish();
-  pulse=smart_tempo::rhythm_pulse_research::assess(r,raw.runs.at(0));
- }
  if(pulse.preference){
   const auto& p=*pulse.preference;
   std::cout<<"PULSE 4 "<<p.source.analysis<<' '<<p.source.serial<<' '<<p.bpm<<'\n';

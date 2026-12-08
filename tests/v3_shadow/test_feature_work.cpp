@@ -24,6 +24,19 @@ int main(){try{
  auto g=analyze(raw);auto p=std::find_if(g.pulses.begin(),g.pulses.end(),[](auto& q){return std::abs(q.bpm-240)<1;});check(p!=g.pulses.end(),"actual fast candidate exists");if(p!=g.pulses.end()){
   auto expected=accent_profiles(p->id,p->bpm,p->matched,raw.runs[0],rate,true);calls=0;auto got=accent_profiles(p->id,p->bpm,p->matched,raw.runs[0],rate,true,[&]{++calls;});bool identical=expected.size()==got.size();for(std::size_t j=0;j<expected.size()&&identical;++j){auto& a=expected[j];auto& b=got[j];identical=a.source==b.source&&a.cycle==b.cycle&&a.phase==b.phase&&a.cycles==b.cycles&&bits(a.r2,b.r2)&&bits(a.contrast,b.contrast)&&a.accents==b.accents&&a.cycle_starts==b.cycle_starts&&a.observed_flat==b.observed_flat;}check(calls>30&&!got.empty()&&identical,"actual accent profiles with polling unchanged");abort_at([&](const Checkpoint& cp){(void)accent_profiles(p->id,p->bpm,p->matched,raw.runs[0],rate,true,cp);},24,"cancel accent normalization after validation");}
  check(same_features(raw,initial),"all cancellations preserve original features");
+ auto windows=tracking_windows(raw,g);
+ bool exact=true;
+ for(const auto& w:windows){
+  auto& run=raw.runs[0];auto lo=std::lower_bound(run.frames.begin(),run.frames.end(),w.support.begin,[](const Feature& f,Frame t){return f.center<t;});
+  auto hi=std::lower_bound(lo,run.frames.end(),w.support.end,[](const Feature& f,Frame t){return f.center<t;});
+  Features copied{raw.rate,raw.channels,raw.fft_size,raw.hop,0,{{run.decoded,{lo,hi}}}};
+  auto old=analyze(copied,w.analysis.observations[0].id.analysis);
+  exact=exact&&old.observations.size()==w.analysis.observations.size()&&old.pulses.size()==w.analysis.pulses.size()&&old.onsets[0].size()==w.analysis.onsets[0].size();
+  for(std::size_t k=0;k<old.pulses.size()&&exact;++k){const auto& a=old.pulses[k];const auto& b=w.analysis.pulses[k];
+   exact=a.id==b.id&&a.observation==b.observation&&bits(a.bpm,b.bpm)&&bits(a.periodicity,b.periodicity)&&bits(a.phase_support,b.phase_support)&&bits(a.event_support,b.event_support)&&a.matched==b.matched;}
+  for(std::size_t k=0;k<old.onsets[0].size()&&exact;++k){const auto& a=old.onsets[0][k];const auto& b=w.analysis.onsets[0][k];exact=a.frame==b.frame&&bits(a.strength,b.strength)&&a.flux==b.flux;}
+ }
+ check(exact&&!windows.empty(),"borrowed original local windows reproduce copied board fields");
  for(unsigned index:{0u,4u}){const auto& source=index?raw:robust.features;auto copied=spectral_view(source,0);auto board=analyze(copied,1+8192ULL*index);auto windows=tracking_windows(copied,board);auto old=track(board,windows,0,rate);auto v=analyze_view(source,index);validate_track(v.track,board,windows,rate);check(old.stable_source==v.track.stable_source&&old.status==v.track.status,"borrowed full view equals original copy path");}
  std::cout<<"TOTAL "<<pass<<" PASS / "<<fail<<" FAIL\n";return fail?1:0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 2;}catch(...){return 3;}}

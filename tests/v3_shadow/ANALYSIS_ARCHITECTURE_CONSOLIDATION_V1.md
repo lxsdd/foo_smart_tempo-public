@@ -1,0 +1,114 @@
+# Smart Tempo 3.0 — evidence-led analysis architecture consolidation
+
+Review baseline d5e3af4171d2a38dd6b9107efe7c5eb2a2b688c7.
+Prior full original review FULL_ENGINE_REVIEW.md reused; this is a renewed
+analysis-path review of current changed modules and their actual callers,
+not a new independent reviewer attestation or whole-product release review.
+Native receiver 092e4f8b still qualifying its 200-case batch on 793762a8.
+Separate inherited Legacy diagnostic remains red and untouched.
+
+## Actual data and architecture findings
+
+1. Original capture is already one complete normalized PCM stream with fixed
+   physical clock and source identity; FFT/RMS and six bands are shared.
+   Preserve physical admission, EOF, fingerprints, cancellation and ownership.
+   Extractor already has a bounded ring and per-extractor FFT plan.
+2. Raw and background-suppressed four-view sets are related transformations
+   (rhythm_robust/multiview). Per-window/per-view peak-normalized event strength
+   is not absolute acoustic energy or an independent confidence vote.
+   Preserve the eight views until ablation proves safe pruning. Normalization
+   can amplify relatively weak frequency-region events.
+3. Global/local candidate generation uses one event pair lag histogram and
+   actual phase anchors (rhythm_periodicity). Local windows re-normalize
+   separately: borrowing their features is safe; reusing global onsets in place
+   of local onsets would change the analysis. LocalSlice owns original
+   observation identities and support. Current code copied the feature range
+   for both local_pulses and tracking_windows and copied each event board.
+   Consolidate same exact kernel using borrowed chronological feature ranges,
+   move event vector to owning result, and sum original event weights once
+   lazily per run, same floating point order. No change to source serials,
+   peak selection, thresholds or final BPM.
+4. Tracker measure() score = sqrt(occupancy * event_fraction) * phase_coherence.
+   It rewards many matched events, not musical accent strength. Fourier is
+   recorded but not part of score. DP uses .58 admission, tempo continuity cost
+   and .08 distinct alternatives before later global/metric evidence. Missing
+   phase cells remain unobserved, which is essential. For genuine tempo change,
+   distinguish per-region evidence from whole-track scalar inference.
+5. Fusion uses selected local paths, >=.58 families, corroboration and early
+   conflict/veto. Strong acoustic evidence discovered after this step cannot
+   participate symmetrically in the original decision. Repeated view/track
+   validation and relation recomputation are plausible CPU costs, not measured
+   hotspots yet; preserve complete replay until an immutable per-pass evidence
+   cache and exact before/after proof exist.
+6. Spectral shape separation is not proof of two independent meters. Existing
+   hierarchy/accent, slower-metric, spectral-cover and new RMS/phase research
+   partly overlap in intent but have different gates and contracts. Do not
+   simply add their scores. Strict pulse research now rejects all 49 unexpected
+   pairs while retaining 139/140 originally correct pairs, all 13 extra correct
+   scalar recommendations and rejects both aperiodic scalar proposals. 424/800
+   correct scalar research recommendations, 20 wrong, 356 held; correct pairs
+   separate and not double-counted. Both compilers exact identical 1000 rows,
+   CI 48153104489 (48 suites, 9985 assertions each). Native metric-only 40-case
+   shard: Legacy 16 correct/16 wrong; v3 recommendation 16 correct/1 wrong/15
+   held; all 8 non-scalar held. This is not private real-music evidence.
+7. Capture/receipt replay must remain separate from label scoring. Current
+   research analyzer re-extracts PCM for energy after ShadowSession finish;
+   observe original owned raw run synchronously instead. Never retain borrowed
+   references, no extra native output or writer. Error poisons closed session.
+   Native capture still calls finish() without an observer.
+8. CI redundantly rendered and analyzed identical 1000-case PCM three times
+   per compiler. Consolidate using actual original full board plus metric,
+   broad pulse and strict pulse projections in one execution. Preserve all
+   original full sanitizer suites, ablation/scorer contract tests and report
+   schemas. Both qualified prior logs have exact sorted JSON row SHA256
+   9ef15e85f1faa6c9f15ebcdb5a1ff715f9192bce7180f75fde29a4f04f225a60
+   (joined 1000 lines with LF, no trailing LF). Require this during this
+   behavior-preserving refactor. Future intentional accuracy changes version
+   the comparison baseline instead of silently adjusting it. PCM manifest
+   unchanged. 3000 to 1000 full analysis invocations per compiler, 0 copied
+   local feature vectors in the two window builders, no research re-extraction.
+   These are source-level operation counts, NOT a measured native speedup.
+
+## Consolidated decision architecture, subsequent implementation
+
+- One original observation/identity ledger per view and window; derive an
+  immutable evidence record once per exact candidate (coverage, phase,
+  temporal continuation, absolute acoustic strength, spectral separation).
+  Reuse in relation and ranking paths; explicitly keep correlated views as
+  corroboration rather than votes. Scope cache to one admitted board/clock,
+  not global mutable state. Validate externally supplied records as before.
+- First describe temporal regimes (sustained pulse / variable / localized /
+  insufficient); then resolve alternatives within each regime. Track competing
+  paths instead of forcing the locally densest grid to become incumbent.
+  Keep exact candidate membership and observed phase. No label, genre or
+  reference BPM as a feature.
+- Unified relation ledger distinguishing nested subdivision, harmonic octave,
+  real competing layers, syncopated displaced accents and tempo changes.
+  The strict regional result suggests actual exclusive-event phase continuity
+  is more discriminating than timbre alone. 61 remaining true polyrhythm
+  pairs unresolved; review covered/ambiguous relation multiplicity and regional
+  support rather than relax all gates.
+- Rank actual candidates on separate acoustic/temporal evidence axes, evaluate
+  alternatives at their original IDs. Use repeated phase/energy and regional
+  local continuity to resolve nested pulse where justified; retain distinct
+  multilayer output and abstain if a scalar is not warranted. Evaluate the 20
+  remaining octave errors and syncopated displacement using existing observed
+  event boards; investigate whether onsets are weak rather than absent before
+  proposing a new measure. Do not conflate accuracy with conditional precision.
+- Single final read-only arbitration policy after evidence consolidation.
+  Research recommendations remain nonterminal until separately reviewed and
+  accepted; never overwrite a measured source using arithmetic BPM scaling.
+  No writer activation or Hold bypass. Measure exact source/index, correct
+  scalar, wrong, abstention, layer accuracy, tempo regions/beat coverage and
+  same-instrumentation CPU/wall/RSS. Validate varied prospective signals and
+  private blind musical holdout without tuning to it.
+- Profile actual original stages separately (decode, features, global/local
+  candidate generation, track/relation, serialization) under comparable
+  instrumentation, then optimize dominant loops. Retain all original negative
+  receipt tests and exact output parity for performance-only edits.
+
+Scope this block: analysis core and research harness only; native receiver,
+UI, SDK/license, immutable Legacy, no-write lease and owner acceptance not
+changed. Original source review by implementing context; independent second
+review remains OPEN. Both portable CI legs and actual performance measurement
+pending. No generalized real-music superiority or release claim.

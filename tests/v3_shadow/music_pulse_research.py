@@ -117,6 +117,32 @@ def main():
     digest=hashlib.sha256("\n".join(r["pcm_sha256"] for r in rows).encode("ascii")).hexdigest()
     if digest!=metric.BASELINE_PCM:
         raise ValueError("baseline PCM manifest drift")
+    # Exact same qualified terminal and nonterminal results from both earlier
+    # compiler logs. Temporary consolidation regression, not an accuracy target.
+    row_digest=hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False) for r in rows).encode("ascii")).hexdigest()
+    if row_digest!="9ef15e85f1faa6c9f15ebcdb5a1ff715f9192bce7180f75fde29a4f04f225a60":
+        raise ValueError("consolidation changed measured outcome rows: "+row_digest)
+    terminal=[dict(r["baseline"],pcm_sha256=r["pcm_sha256"]) for r in rows]
+    terminal_report=matrix.summarize(terminal,expected)
+    metric_counts=defaultdict(Counter)
+    for row in rows:
+        c=metric_counts[row["family"]]
+        b,r=row["baseline"]["result"],row["research"]["result"]
+        c["cases"]+=1
+        c["baseline_"+b]+=1
+        c["research_"+r]+=1
+        c["preferences"]+=int(row["preference_source"] is not None)
+        c["new_correct"]+=int(b!="correct" and r=="correct")
+        c["new_wrong"]+=int(not b.startswith("wrong_") and r.startswith("wrong_"))
+    # All three reports share one original analysis per case; existing
+    # standalone programs remain available for focused verification.
+    print(json.dumps({"schema":"v3_public_music_matrix_v1","scope":"FULL_PORTABLE_DEVELOPMENT",
+                      "cases":len(rows),"pcm_manifest_sha256":digest,"by_family":terminal_report,
+                      "native":"NOT_RUN","legacy":"NOT_RUN","musical_acceptance":"NOT_ATTESTED"},sort_keys=True,allow_nan=False))
+    print(json.dumps({"schema":"v3_music_metric_phase_research_v1","cases":len(rows),
+                      "by_family":{k:dict(v) for k,v in metric_counts.items()},
+                      "pcm_manifest_sha256":digest,"product_change":"NONE",
+                      "native":"NOT_RUN","legacy":"NOT_RUN","acceptance":"NOT_ATTESTED"},sort_keys=True,allow_nan=False))
     counts=defaultdict(Counter)
     for row in rows:
         c=counts[row["family"]]
@@ -140,7 +166,7 @@ def main():
         if row["strict_layer_outcome"] is not None:
             c["strict_"+row["strict_layer_outcome"]]+=1
         print(json.dumps(row,sort_keys=True,allow_nan=False))
-    print(json.dumps({"schema":"v3_music_pulse_layer_research_v1","cases":len(rows),
+    print(json.dumps({"schema":"v3_music_pulse_layer_research_v1","cases":len(rows),"result_rows_sha256":row_digest,
                       "by_family":{k:dict(v) for k,v in counts.items()},
                       "pcm_manifest_sha256":digest,"product_change":"NONE",
                       "native":"NOT_RUN","legacy":"NOT_RUN","acceptance":"NOT_ATTESTED"},

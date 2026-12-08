@@ -19,16 +19,24 @@ struct Features { std::uint32_t rate; unsigned channels; std::size_t fft_size,ho
 inline void validate_feature_clock(unsigned rate,std::size_t hop){
  if(!rate||rate>192000||!hop||hop>rate)throw std::invalid_argument("feature clock");
 }
-inline void validate_feature_run(const FeatureRun& r,std::size_t contiguous_hop=0,const Checkpoint& checkpoint={}){
+namespace feature_detail {
+using FeatureIterator=std::vector<Feature>::const_iterator;
+inline void validate_feature_range(Span decoded,FeatureIterator first_frame,FeatureIterator last_frame,
+ std::size_t contiguous_hop,const Checkpoint& checkpoint={}){
+
  WorkPoll poll(checkpoint);poll.check();
- if(r.decoded.begin>=r.decoded.end)throw std::invalid_argument("feature extent");
+ if(decoded.begin>=decoded.end)throw std::invalid_argument("feature extent");
  Frame previous=0;bool first=true;
- for(const auto& x:r.frames){poll.tick();
-  if(x.center<r.decoded.begin||x.center>=r.decoded.end||(!first&&(x.center<=previous||(contiguous_hop&&x.center-previous!=contiguous_hop))))throw std::invalid_argument("feature frame clock");
+ for(auto it=first_frame;it!=last_frame;++it){poll.tick();const auto& x=*it;
+  if(x.center<decoded.begin||x.center>=decoded.end||(!first&&(x.center<=previous||(contiguous_hop&&x.center-previous!=contiguous_hop))))throw std::invalid_argument("feature frame clock");
   if(!std::isfinite(x.rms)||x.rms<0)throw std::invalid_argument("feature rms");
   for(double v:x.flux)if(!std::isfinite(v)||v<0)throw std::invalid_argument("feature flux");
   first=false;previous=x.center;
  }
+}
+} // namespace feature_detail
+inline void validate_feature_run(const FeatureRun& r,std::size_t contiguous_hop=0,const Checkpoint& checkpoint={}){
+ feature_detail::validate_feature_range(r.decoded,r.frames.cbegin(),r.frames.cend(),contiguous_hop,checkpoint);
 }
 inline void validate_feature_layout(const Features& f){
  validate_feature_clock(f.rate,f.hop);
@@ -140,19 +148,27 @@ class Extractor {
  Features finish(){if(finished_||failed_||busy_)throw std::logic_error("extractor closed or busy");finished_=true;return std::move(out_);}
 };
 struct Event {Frame frame; double strength; Band flux;};
-inline std::vector<Event> events(const FeatureRun& r,std::uint32_t rate,std::size_t hop,const Checkpoint& checkpoint={}){
+namespace feature_detail {
+inline std::vector<Event> events_range(Span decoded,FeatureIterator first,FeatureIterator last,
+ std::uint32_t rate,std::size_t hop,const Checkpoint& checkpoint={}){
+
  WorkPoll poll(checkpoint);poll.check();
  // Index-based peak neighborhoods require consecutive observed hop centers.
- validate_feature_clock(rate,hop);validate_feature_run(r,hop,checkpoint);
- std::vector<Event> e;if(r.frames.size()<3)return e;
+ validate_feature_clock(rate,hop);validate_feature_range(decoded,first,last,hop,checkpoint);
+ const auto count=std::size_t(last-first);
+ std::vector<Event> e;if(count<3)return e;
  // Band normalization is computed once per observed run; no oracle or metadata.
- Band peak{};for(auto& f:r.frames){poll.tick();for(std::size_t b=0;b<bands;++b)peak[b]=std::max(peak[b],f.flux[b]);}
- std::vector<double> x;x.reserve(r.frames.size());for(auto& f:r.frames){poll.tick();double s=0;for(std::size_t b=0;b<bands;++b)if(peak[b]>1e-5)s+=f.flux[b]/peak[b];x.push_back(s/bands);}
+ Band peak{};for(auto it=first;it!=last;++it){poll.tick();const auto& f=*it;for(std::size_t b=0;b<bands;++b)peak[b]=std::max(peak[b],f.flux[b]);}
+ std::vector<double> x;x.reserve(count);for(auto it=first;it!=last;++it){poll.tick();const auto& f=*it;double s=0;for(std::size_t b=0;b<bands;++b)if(peak[b]>1e-5)s+=f.flux[b]/peak[b];x.push_back(s/bands);}
  double max=*std::max_element(x.begin(),x.end());if(max<1e-4)return e;
  auto radius=std::max<std::size_t>(1,static_cast<std::size_t>(.035*rate/hop));
  for(std::size_t i=1;i+1<x.size();++i){poll.tick();if(x[i]<.12*max||x[i]<=x[i-1]||x[i]<x[i+1])continue;
   bool best=true;for(std::size_t j=i>radius?i-radius:0;j<std::min(x.size(),i+radius+1);++j){poll.tick();if(x[j]>x[i]||(x[j]==x[i]&&j<i)){best=false;break;}}
-  if(best)e.push_back({r.frames[i].center,x[i],r.frames[i].flux});
+  if(best){const auto& f=first[static_cast<std::ptrdiff_t>(i)];e.push_back({f.center,x[i],f.flux});}
  }poll.check();return e;
+}
+} // namespace feature_detail
+inline std::vector<Event> events(const FeatureRun& r,std::uint32_t rate,std::size_t hop,const Checkpoint& checkpoint={}){
+ return feature_detail::events_range(r.decoded,r.frames.cbegin(),r.frames.cend(),rate,hop,checkpoint);
 }
 } // namespace
