@@ -5,7 +5,8 @@ param(
   [Parameter(Mandatory)][string]$ComponentDll,
   [Parameter(Mandatory)][string]$CorpusRoot,
   [Parameter(Mandatory)][string]$OutputPath,
-  [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string]$EngineSha
+  [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string]$EngineSha,
+  [ValidateSet('v3','legacy')][string]$Variant='v3'
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -52,9 +53,10 @@ $component=(Resolve-Path -LiteralPath $ComponentDll).Path
 $manifest=Get-Content -LiteralPath (Join-Path $corpus 'input_manifest.json') -Raw | ConvertFrom-Json
 if ($manifest.fixture_count -ne 12 -or $manifest.fixtures.Count -ne 12) { throw 'Frozen input manifest incomplete' }
 Assert-PE $component $spec[2]
-$hostBase=Join-Path $env:RUNNER_TEMP ('v3-host-'+$Architecture)
+$hostBase=Join-Path $env:RUNNER_TEMP (('v3-host-'+$Architecture)+$(if ($Variant -ceq 'legacy') { '-legacy' } else { '' }))
+if (Test-Path -LiteralPath $hostBase) { throw 'Isolated host directory not fresh' }
 $installer=Join-Path $env:RUNNER_TEMP ('foobar-'+$Architecture+'.exe')
-Invoke-WebRequest -Uri $spec[0] -OutFile $installer
+if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) { Invoke-WebRequest -Uri $spec[0] -OutFile $installer }
 if ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -cne $spec[1]) { throw 'Official foobar installer hash mismatch' }
 $install=Start-Process -FilePath $installer -ArgumentList @('/S',"/D=$hostBase") -Wait -PassThru
 if ($install.ExitCode -ne 0) { throw 'Official foobar installation failed' }
@@ -128,7 +130,7 @@ foreach ($row in $manifest.fixtures) {
         $failureFile=Get-Item -LiteralPath $failed -Force
         if ($failureFile.PSIsContainer -or ($failureFile.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $failureFile.Length -le 0 -or $failureFile.Length -gt 64) { throw 'Invalid sanitized v3 host failure marker object' }
         $failureCode=Get-Content -LiteralPath $failed -Raw
-        if ($failureCode -cnotin @('analysis_budget_exhausted','fixture_capture_failed','receipt_publication_failed','fixture_spec','fixture_lease_open','fixture_validate','lease_verify_initial','lease_verify_initial_complete','receipt_guard_before_canonicalize','lease_verify_before_canonicalize_complete','lease_verify_before_decoder_complete','receipt_guard_before_decoder','guarded_receipt_entry','admission_spec_validation','admission_initial_checkpoint','admission_header_read','admission_header_validation','admission_payload_read','admission_trailing_data_check','admission_digest_check','receipt_spec_validation','receipt_initial_checkpoint','receipt_channel_mask','receipt_contract_validation','receipt_rewind_before_admission','receipt_admission_before','receipt_admission_before_complete','receipt_capture_callback','receipt_capture_completed','receipt_snapshot','receipt_rewind_after_capture','receipt_admission_after','receipt_admission_after_complete','receipt_identity_check','receipt_fixture_stability_check','receipt_serialize','receipt_serialize_complete','receipt_final_source_verification','receipt_final_source_verified','lease_verify_before_canonicalize','lease_directory_identity','lease_directory_final_path','leased_file_identity','leased_file_final_path','reopen_leased_path','reopened_file_final_path','reopened_file_identity','reopened_file_identity_read','reopened_volume_compare','reopened_file_index_compare','reopened_file_size_compare','reopened_link_count_compare','reopened_directory_flag_compare','reopened_reparse_flag_compare','reopened_device_flag_compare','reopened_file_type_compare','reopened_device_attribute_compare','reopened_full_identity_guard','sdk_path_canonicalize','sdk_path_local_construct','sdk_path_local_provider','decoder_file_open','decoder_file_identity','sdk_path_admission','sdk_path_parse','sdk_path_compare','sdk_path_admission_complete','lease_verify_before_decoder','decoder_open','decoder_subsong_before','decoder_source_identity','decoder_initialize','pcm_capture','decoder_subsong_after','receipt_source_revalidation')) { throw 'Invalid sanitized v3 host failure marker' }
+        if ($failureCode -cnotin @('analysis_budget_exhausted','fixture_capture_failed','receipt_publication_failed','fixture_spec','fixture_lease_open','fixture_validate','lease_verify_initial','lease_verify_initial_complete','receipt_guard_before_canonicalize','lease_verify_before_canonicalize_complete','lease_verify_before_decoder_complete','receipt_guard_before_decoder','guarded_receipt_entry','admission_spec_validation','admission_initial_checkpoint','admission_header_read','admission_header_validation','admission_payload_read','admission_trailing_data_check','admission_digest_check','receipt_spec_validation','receipt_initial_checkpoint','receipt_channel_mask','receipt_contract_validation','receipt_rewind_before_admission','receipt_admission_before','receipt_admission_before_complete','receipt_capture_callback','receipt_capture_completed','receipt_snapshot','receipt_rewind_after_capture','receipt_admission_after','receipt_admission_after_complete','receipt_identity_check','receipt_fixture_stability_check','receipt_serialize','receipt_serialize_complete','receipt_final_source_verification','receipt_final_source_verified','lease_verify_before_canonicalize','lease_directory_identity','lease_directory_final_path','leased_file_identity','leased_file_final_path','reopen_leased_path','reopened_file_final_path','reopened_file_identity','reopened_file_identity_read','reopened_volume_compare','reopened_file_index_compare','reopened_file_size_compare','reopened_link_count_compare','reopened_directory_flag_compare','reopened_reparse_flag_compare','reopened_device_flag_compare','reopened_file_type_compare','reopened_device_attribute_compare','reopened_full_identity_guard','sdk_path_canonicalize','sdk_path_local_construct','sdk_path_local_provider','decoder_file_open','decoder_file_identity','sdk_path_admission','sdk_path_parse','sdk_path_compare','sdk_path_admission_complete','lease_verify_before_decoder','decoder_open','decoder_subsong_before','decoder_source_identity','decoder_initialize','pcm_capture','decoder_subsong_after','receipt_source_revalidation','legacy_carrier_admission','legacy_decoder_open','legacy_decoder_seek','legacy_decoder_pcm','legacy_decoder_finish','legacy_analyze','legacy_trace_capture')) { throw 'Invalid sanitized v3 host failure marker' }
         throw "Native v3 host probe failed at fixture index $index, sanitized stage: $failureCode"
       }
       if (Test-Path -LiteralPath $receipt -PathType Leaf) { break }
@@ -162,16 +164,18 @@ foreach ($row in $manifest.fixtures) {
     runtime=@{ cpu_ms=[double]$proc.TotalProcessorTime.TotalMilliseconds; wall_ms=[double]$timer.Elapsed.TotalMilliseconds; rss_bytes=[long]$proc.PeakWorkingSet64; decode_frames=[long]$result['decoded'] }
     result=$result
   })
-  Write-Host ("V3_NATIVE_CASE_{0}_{1}=RECEIPT" -f $Architecture,$index)
+  if ($Variant -ceq 'legacy') { Write-Host ("LEGACY_NATIVE_CASE_{0}_{1}=RECEIPT" -f $Architecture,$index) }
+  else { Write-Host ("V3_NATIVE_CASE_{0}_{1}=RECEIPT" -f $Architecture,$index) }
 }
 $run=@{
- schema='smart_tempo_v3_probe_run_v1'
- run_id=("gha-{0}-{1}-{2}" -f $env:GITHUB_RUN_ID,$env:GITHUB_RUN_ATTEMPT,$spec[3])
+ schema=$(if ($Variant -ceq 'legacy') { 'smart_tempo_v3_legacy_probe_run_v1' } else { 'smart_tempo_v3_probe_run_v1' })
+ run_id=$(if ($Variant -ceq 'legacy') { "gha-{0}-{1}-{2}-legacy" -f $env:GITHUB_RUN_ID,$env:GITHUB_RUN_ATTEMPT,$spec[3] } else { "gha-{0}-{1}-{2}" -f $env:GITHUB_RUN_ID,$env:GITHUB_RUN_ATTEMPT,$spec[3] })
  engine_sha=$EngineSha
  architecture=$spec[3]
- variant='v3'
+ variant=$Variant
  fixtures=@($fixtures)
 }
 $run | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $OutputPath -Encoding utf8
-Write-Host ("V3_NATIVE_RUN={0};ARCH={1};CASES={2}" -f $run.run_id,$spec[3],$fixtures.Count)
+if ($Variant -ceq 'legacy') { Write-Host ("LEGACY_NATIVE_RUN={0};ARCH={1};CASES={2}" -f $run.run_id,$spec[3],$fixtures.Count) }
+else { Write-Host ("V3_NATIVE_RUN={0};ARCH={1};CASES={2}" -f $run.run_id,$spec[3],$fixtures.Count) }
 

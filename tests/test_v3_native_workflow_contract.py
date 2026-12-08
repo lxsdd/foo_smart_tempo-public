@@ -70,6 +70,50 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertNotIn("continue-on-error", step)
         self.assertIn("SMART_TEMPO_V3_LEGACY_PAIRED_SCORECARD=NOT_RUN", WORKFLOW)
 
+    def test_legacy_comparator_is_separate_reversible_and_never_uses_metadata_hints(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("legacy_prepare", ROOT / "tools/prepare_smart_tempo_v3_legacy_comparator.py")
+        prepare = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(prepare)
+        originals = prepare.read_originals(ROOT)
+        staged = prepare.prepare(originals)
+        self.assertEqual(len(staged), 3)
+        for path in originals:
+            self.assertNotEqual(originals[path], staged[path])
+            bad = dict(originals)
+            bad[path] += b"\n"
+            with self.assertRaisesRegex(ValueError, "blob drift"):
+                prepare.prepare(bad)
+        analyzer = staged["src/foo_smart_tempo/modern_bpm_analyzer.cpp"].decode()
+        trace = staged["tests/ci_pipeline_trace.h"].decode()
+        adapter = (ROOT / "tests/v3_qualification/legacy_comparator_input.hpp").read_text(encoding="utf-8")
+        self.assertIn("input_file.open(p_abort)", analyzer)
+        self.assertIn("input_file.finish()", analyzer)
+        self.assertNotIn("input_file.open(file_svc, track", analyzer)
+        self.assertNotIn("GENERIC_WRITE", trace)
+        self.assertNotIn("WriteFile(", trace)
+        self.assertIn("store_trace(fixture,std::move(out.lines))", trace)
+        self.assertIn("filesystem::open_mode_read", adapter)
+        self.assertIn("input_entry::g_open_for_decoding", adapter)
+        self.assertNotIn("metadb_io::", adapter)
+        self.assertIn("decoder_->seek(seconds,abort)", adapter)
+        self.assertIn("ctx_->decoded+=n", adapter)
+        self.assertIn("w.returned_frames+=n;++w.blocks", adapter)
+        legacy_audit = (ROOT / "tools/audit_smart_tempo_v3_legacy_probe_receipts.py").read_text(encoding="utf-8")
+        self.assertIn("ledger_total != decoded", legacy_audit)
+        self.assertIn("returned<original[\"decoded_frames\"]", legacy_audit)
+        self.assertIn("reject_actual_mutations(manifest,run,report)", legacy_audit)
+        self.assertIn("same_bpm_wrong_terminal_source", legacy_audit)
+        self.assertIn("legacy SDK PCM sample/seek mismatch", adapter)
+        self.assertIn("git restore --source=HEAD --worktree", WORKFLOW)
+        self.assertIn("'/p:SmartTempoV3LegacyComparator=true'", WORKFLOW)
+        self.assertIn("-Variant legacy", WORKFLOW)
+        self.assertIn("Legacy Win32 actual observation audit failed", WORKFLOW)
+        self.assertIn("Legacy x64 actual observation audit failed", WORKFLOW)
+        self.assertIn("SMART_TEMPO_V3_LEGACY_PAIRED_SCORECARD=NOT_RUN", WORKFLOW)
+        self.assertLess(WORKFLOW.index("Audit paired Win32 x64 terminal source and observed-frame parity"),
+                        WORKFLOW.index("Build isolated immutable Legacy comparator DLLs"))
+
     def test_pinned_sdk_libraries_are_built_before_the_isolated_probe(self):
         sdk_build = WORKFLOW.index("Build pinned public foobar2000 SDK libraries for Win32 and x64")
         probe_build = WORKFLOW.index("Build isolated v3 probe DLLs for Win32 and x64")

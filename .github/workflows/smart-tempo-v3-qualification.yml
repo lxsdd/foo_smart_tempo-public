@@ -256,6 +256,49 @@ jobs:
           if (-not (Test-Path -LiteralPath $projection -PathType Leaf)) { throw 'Audited scorecard projection missing' }
           Write-Host 'SMART_TEMPO_V3_SCORECARD_PROJECTION=V3_PAIR_ONLY'
 
+      - name: Build isolated immutable Legacy comparator DLLs for Win32 and x64
+        shell: pwsh
+        run: |
+          $root = (Get-Location).Path
+          $wtl = Join-Path $root 'wtl/Include'
+          $env:INCLUDE = $wtl + ';' + $env:INCLUDE
+          $env:CL = '/Zc:twoPhase- /I"' + $wtl + '" ' + $env:CL
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $msbuild = @(& $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe')[0]
+          if (-not $msbuild -or -not (Test-Path $msbuild)) { throw 'MSBuild is unavailable' }
+          try {
+            & $env:V3_PYTHON_EXE tools/prepare_smart_tempo_v3_legacy_comparator.py --apply
+            if ($LASTEXITCODE -ne 0) { throw 'Frozen Legacy source seam staging failed' }
+            foreach ($arch in @('Win32','x64')) {
+              $out = Join-Path $root ('build/legacy-comparator/' + $arch)
+              $obj = Join-Path $root ('build/legacy-comparator-obj/' + $arch)
+              New-Item -ItemType Directory -Force -Path $out,$obj | Out-Null
+              & $msbuild 'src/foo_smart_tempo/foo_smart_tempo.vcxproj' '/t:Rebuild' '/p:Configuration=Release' "/p:Platform=$arch" '/p:PlatformToolset=v145' '/p:CppLanguageStandard=cpp23' '/p:SmartTempoV3SyntheticShadow=true' '/p:SmartTempoV3LegacyComparator=true' "/p:SolutionDir=$root\" "/p:OutDir=$out\" "/p:IntDir=$obj\"
+              if ($LASTEXITCODE -ne 0) { throw "Isolated immutable Legacy comparator build failed for $arch" }
+              if (-not (Test-Path -LiteralPath (Join-Path $out 'foo_smart_tempo.dll') -PathType Leaf)) { throw 'Legacy comparator DLL missing' }
+              Write-Host ("SMART_TEMPO_LEGACY_COMPARATOR_BUILD_"+$arch+"=PASS")
+            }
+          } finally {
+            git restore --source=HEAD --worktree -- src/foo_smart_tempo/modern_bpm_analyzer.cpp tests/ci_pipeline_trace.h src/foo_smart_tempo/foo_smart_tempo.vcxproj
+            if ($LASTEXITCODE -ne 0) { throw 'Frozen Legacy source restoration failed' }
+            & $env:V3_PYTHON_EXE tools/prepare_smart_tempo_v3_legacy_comparator.py
+            if ($LASTEXITCODE -ne 0 -or @(git diff --name-only HEAD -- src tests/ci_pipeline_trace.h).Count -ne 0) { throw 'Frozen Legacy source restoration not verified' }
+          }
+
+      - name: Run and audit actual immutable Legacy Win32 comparator on same frozen inputs
+        shell: pwsh
+        run: |
+          ./tests/run_smart_tempo_v3_native_probe.ps1 -Architecture Win32 -ComponentDll 'build/legacy-comparator/Win32/foo_smart_tempo.dll' -CorpusRoot $env:V3_CORPUS -OutputPath (Join-Path $env:RUNNER_TEMP 'smart-tempo-legacy-Win32.json') -EngineSha '6b7c5445225707848b1fb42bd0bcb89bc04f4e33' -Variant legacy
+          & $env:V3_PYTHON_EXE tools/audit_smart_tempo_v3_legacy_probe_receipts.py --manifest (Join-Path $env:V3_CORPUS 'input_manifest.json') --run (Join-Path $env:RUNNER_TEMP 'smart-tempo-legacy-Win32.json') --ci-run-id $env:GITHUB_RUN_ID --ci-run-attempt $env:GITHUB_RUN_ATTEMPT --architecture x86
+          if ($LASTEXITCODE -ne 0) { throw 'Legacy Win32 actual observation audit failed' }
+
+      - name: Run and audit actual immutable Legacy x64 comparator on same frozen inputs
+        shell: pwsh
+        run: |
+          ./tests/run_smart_tempo_v3_native_probe.ps1 -Architecture x64 -ComponentDll 'build/legacy-comparator/x64/foo_smart_tempo.dll' -CorpusRoot $env:V3_CORPUS -OutputPath (Join-Path $env:RUNNER_TEMP 'smart-tempo-legacy-x64.json') -EngineSha '6b7c5445225707848b1fb42bd0bcb89bc04f4e33' -Variant legacy
+          & $env:V3_PYTHON_EXE tools/audit_smart_tempo_v3_legacy_probe_receipts.py --manifest (Join-Path $env:V3_CORPUS 'input_manifest.json') --run (Join-Path $env:RUNNER_TEMP 'smart-tempo-legacy-x64.json') --ci-run-id $env:GITHUB_RUN_ID --ci-run-attempt $env:GITHUB_RUN_ATTEMPT --architecture x64
+          if ($LASTEXITCODE -ne 0) { throw 'Legacy x64 actual observation audit failed' }
+
       - name: Assert source-only and no uploaded-artifact boundary
         shell: pwsh
         run: |
@@ -263,6 +306,7 @@ jobs:
           if ($forbidden.Count -gt 0) { throw ('Disallowed tracked binary/media: ' + ($forbidden -join ', ')) }
           Write-Host 'SMART_TEMPO_V3_NATIVE_RECEIPTS=WIN32_X64_AUDITED'
           Write-Host 'SMART_TEMPO_V3_ARCHITECTURE_PARITY=TERMINAL_SOURCE_AND_OBSERVED_FRAMES_AUDITED'
+          Write-Host 'SMART_TEMPO_LEGACY_ORIGINAL_HOST_OBSERVATIONS=WIN32_X64_AUDITED'
           Write-Host 'SMART_TEMPO_V3_LEGACY_PAIRED_SCORECARD=NOT_RUN'
           Write-Host 'SMART_TEMPO_V3_PRODUCT_ACCEPTANCE=NOT_ATTESTED'
 

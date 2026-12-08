@@ -10,6 +10,9 @@
 #include "foobar_leased_shadow_candidate.hpp"
 #include "shadow_probe_request.hpp"
 #include "qualification_fixture_specs.hpp"
+#if defined(SMART_TEMPO_V3_LEGACY_COMPARATOR)
+#include "../v3_qualification/legacy_comparator_capture.hpp"
+#endif
 #include <chrono>
 #include <optional>
 #include <limits>
@@ -77,7 +80,7 @@ void CALLBACK run(HWND,UINT,UINT_PTR timer,DWORD){
    "leased_file_final_path","reopen_leased_path","reopened_file_final_path","reopened_file_identity",
    "reopened_file_identity_read","reopened_volume_compare","reopened_file_index_compare","reopened_file_size_compare","reopened_link_count_compare","reopened_directory_flag_compare","reopened_reparse_flag_compare","reopened_device_flag_compare","reopened_file_type_compare","reopened_device_attribute_compare","reopened_full_identity_guard", "sdk_path_canonicalize","sdk_path_local_construct","sdk_path_local_provider","decoder_file_open","decoder_file_identity","sdk_path_admission","sdk_path_parse","sdk_path_compare","sdk_path_admission_complete","lease_verify_before_decoder",
    "decoder_open","decoder_subsong_before","decoder_source_identity","decoder_initialize","pcm_capture",
-   "decoder_subsong_after","receipt_source_revalidation","receipt_publication_failed"};
+   "decoder_subsong_after","receipt_source_revalidation","receipt_publication_failed","legacy_carrier_admission","legacy_decoder_open","legacy_decoder_seek","legacy_decoder_pcm","legacy_decoder_finish","legacy_analyze","legacy_trace_capture"};
   for(const auto* item:allowed)if(std::strcmp(value,item)==0){failure_code=item;return;}
   failure_code="fixture_capture_failed";
  };
@@ -96,7 +99,11 @@ void CALLBACK run(HWND,UINT,UINT_PTR timer,DWORD){
   // The actual carrier and directory handles remain held across publication.
   g_once.execute([&]{
    set_stage("fixture_validate");
+#if defined(SMART_TEMPO_V3_LEGACY_COMPARATOR)
+   return smart_tempo::legacy_comparator::capture(*lease,fixture,fb2k::noAbort,checkpoint,set_stage);
+#else
    return smart_tempo::rhythm_r8b::capture_leased_fixture(*lease,fixture,fb2k::noAbort,checkpoint,set_stage);
+#endif
   },[&](const std::string& complete){set_stage("receipt_publication_failed");lease->verify_current();checkpoint();publish_at(final,complete);});
   FB2K_console_formatter()<<"SMART_TEMPO_V3_PROBE_RECEIPT_WRITTEN";
  }catch(const std::exception& e){
