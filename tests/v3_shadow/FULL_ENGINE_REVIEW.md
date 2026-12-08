@@ -1703,3 +1703,51 @@ aa384685f5059904407996712c06ec7fefb8b338 verified. Full 45-suite
 portable gate, native qualification, measured gain and independent
 review PENDING. No Legacy, frozen corpus, production writer or release
 change.
+
+
+## v3 spectral differentiation of concurrent measured pulse candidates — 8 December 2026
+
+Previous exact native receiver e19d5353789d77bef80339aa81207cad757c2696,
+run 48121797772 / job 147674085009: all steps success, zero artifacts,
+30 actual negative mutations. Original region coverage 21.066/24 s,
+additional observed edge support 22.491/24 s (93.7125%), +1.425 s,
+same on both architectures. Boundary/BPM matches still 0/2, scalar Hold.
+Existing subdivision profiles unchanged. No real-music inference.
+
+New relation-level analytical classification: compare exclusive observed
+onsets of two actual rational-related measured pulse candidates, ignoring
+shared onsets and normalizing each six-band flux spectrum by its total
+(relative to its finite maximum). This deliberately removes amplitude as
+a class feature. Split by the original observation midpoint; require at
+least four nonzero exclusive observations per pulse per half. Fit each
+half's two class centroids independently, use half-L1 distance, and predict
+each class in the opposite half. No ties count as correct. Experimental
+operating point: both centroid distances >= .20 and every held-out
+class recall >= .80. A sustained classification additionally requires
+co-supported time >= .65 of original observation, using existing exact
+relation-window witnesses. Retain the original covering-grid identity.
+Distinguish sustained distinct spectra, covered grid with distinct spectra,
+covered grid, joint pulses unresolved spectrum, and localized/unresolved.
+Acoustic separation does not prove separate instruments or perceptual meter,
+and absence is not evidence that two rhythmic layers do not exist. No scalar
+BPM selection, Hold, confidence, writer, or Legacy change. This new
+relation-level feature is a prerequisite for reviewed selection refinement,
+not yet a change to terminal selection.
+
+Reuse the original raw full-view relation ledger, original candidate IDs
+and matched frames, no new decoder or feature pass, two streaming scans per
+pair without duplicate spectral board. Only view 4 provides the full six-band
+spectra. Version relation receipt v2; serialize one original spectral event
+board for independent replay of the classifier, not per-pair copies; other
+raw band views preserve original relation evidence. The receiver must audit
+this new subreceipt and account for its resource overhead; source spectra
+are measurements, not independently reconstructed FFTs. Local core regression
+actual GCC and Clang ASan/UBSan, -Wall -Wextra -Werror -pedantic, 15/15 each,
+exact blobs 47a0b11bb73e15c0f4584e2685b68358be9b0da3 and
+e8797030f7468d5a1bdda0009b7a57d73879b2af. Existing real PCM relation
+fixtures extended to test sustained and localized dual-pulse support,
+positive cross-half timbral separation and covering-grid preservation.
+Full 46-suite portable CI and actual PCM assertions PENDING. Independent
+review, native relation audit, comparative musical accuracy and performance
+NOT_MEASURED. No frozen corpus, Legacy, workflow, qualification branch,
+production writer or release changes.
