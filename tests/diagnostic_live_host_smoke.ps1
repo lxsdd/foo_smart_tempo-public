@@ -685,12 +685,12 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
         }
         $lineage=@($nativeRows | Where-Object {
           $_.stage -cin @('supplemental_candidate','supplemental_diagnostic',
-            'candidate_create','candidate_transform','policy_eligibility',
+            'candidate_create','candidate_transform','policy_filter','policy_eligibility',
             'primary_select','policy_stage_path','policy_branch',
             'policy_pointer','policy_terminal','writer_resolution','measured_witness')
         } | Select-Object stage,outcome,candidate_id,parent_candidate_ids,reason_code,metrics)
         $payload=[ordered]@{
-          schema='supplemental_reachability_observation_v3'
+          schema='supplemental_reachability_observation_v4'
           architecture=$Architecture
           case=$label
           source_sha=((& git rev-parse HEAD) | Out-String).Trim().ToLowerInvariant()

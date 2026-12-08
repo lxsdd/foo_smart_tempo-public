@@ -21,7 +21,7 @@ def receipt(case, arch, offset=0):
     raw = ["c" + str(i + offset) for i in (5, 6, 10)]
     cluster = ["c" + str(i + offset) for i in (7, 8, 9)]
     zero = {"bpm": 0.0, "score": 0.0, "support": 0.0}
-    return {"schema": "supplemental_reachability_observation_v3",
+    return {"schema": "supplemental_reachability_observation_v4",
             "architecture": arch, "case": case, "source_sha": SHA,
             "wav_sha256": str(CASES.index(case)//2+1)*64,
             "cue_sha256": ("b" if case.endswith("_unmatched") else "c")*64,
@@ -34,8 +34,11 @@ def receipt(case, arch, offset=0):
                   for cid, bpm in zip(raw, (180, 90.02, 90.02), strict=True)],
                 *[row("candidate_transform", "cluster_from_raw", cid, [src], bpm=bpm)
                   for cid, src, bpm in zip(cluster, raw, (180, 90.02, 90.02), strict=True)],
-                row("policy_eligibility", "full_board_member", a, [cluster[1]], bpm=90.02),
-                row("policy_eligibility", "full_board_member", b, [cluster[2]], bpm=90.02),
+                *[dict(row("policy_filter", "policy_rail_allowed", cid, bpm=bpm, score=bpm),
+                       outcome="included") for cid, bpm in zip(cluster, (180, 90.02, 90.02), strict=True)],
+                row("policy_eligibility", "full_board_member", a, [cluster[1]], bpm=90.02, score=.6),
+                row("policy_eligibility", "full_board_member", b, [cluster[2]], bpm=90.02, score=.6),
+                row("policy_eligibility", "full_board_member", "c"+str(12+offset), [cluster[0]], bpm=180, score=.7),
                 row("primary_select", "primary_auto", parents=[cluster[0]], bpm=180.01, cluster_bpm=180),
                 row("policy_stage_path", "qualification_ready", **zero),
                 row("policy_stage_path", "current_release_terminal", **zero),
@@ -109,8 +112,10 @@ class PairTests(unittest.TestCase):
                 for r in rows[-4:]:
                     r["parent_candidate_ids"] = [s]
                 rows[-2]["metrics"]["source_kind"] = 3
-                rows[0:0] = [row("supplemental_diagnostic", "partial_bar_aggregate_source", d, bpm=90.02, comparison_gain=.1),
-                             row("supplemental_diagnostic", "partial_bar_aggregate_source", "c"+str(11+offset), bpm=90.02, comparison_gain=.2),
+                rows[0:0] = [row("supplemental_diagnostic", "partial_bar_aggregate_source", d, bpm=90.02, score=.8,
+                                 comparison_gain=.1, policy_fullboard_source_index=0, policy_fullboard_bpm=90.02, prior_center_bpm=85),
+                             row("supplemental_diagnostic", "partial_bar_aggregate_source", "c"+str(11+offset), bpm=90.02, score=.9,
+                                 comparison_gain=.2, policy_fullboard_source_index=0, policy_fullboard_bpm=90.02, prior_center_bpm=85),
                              row("supplemental_candidate", "partial_bar_aggregate_source", s, [d], bpm=90.02)]
                 receipt_["observed"]["SUPPLEMENTAL_SELECTED_SOURCES"] = 1
         report = audit(self.w, self.x, SHA)

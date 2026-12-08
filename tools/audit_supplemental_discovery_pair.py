@@ -15,6 +15,7 @@ import re
 
 from audit_smart_tempo_b_policy_branch import reconcile
 from audit_supplemental_discovery_origin import canonical_origins
+from audit_supplemental_competition import competition
 from generate_supplemental_phase_reset import PHASE_CASES
 
 CASES = tuple("SYNTHETIC_supplemental_discovery_" + case + "_" + route
@@ -45,7 +46,7 @@ def close(a, b):
 
 
 def admit(receipt, arch, source_sha):
-    require(receipt["schema"] == "supplemental_reachability_observation_v3"
+    require(receipt["schema"] == "supplemental_reachability_observation_v4"
             and receipt["architecture"] == arch
             and receipt["source_sha"] == source_sha
             and receipt["original_hard_gate"] == "UNCHANGED_NOT_RUN_IN_DISCOVERY"
@@ -156,14 +157,8 @@ def audit(win32, x64, source_sha, campaign="single"):
                 "cross-architecture decision/index mismatch: " + case)
         # Preserve actual comparison gains independently per architecture. No
         # projected gain, however positive, can certify the fixed native gate.
-        def comparisons(receipt):
-            return [{"diagnostic_ordinal": i, "reason": row["reason_code"],
-                     "bpm": number(row["metrics"]["bpm"]),
-                     "comparison_gain": number(row["metrics"]["comparison_gain"])}
-                    for i, row in enumerate(r for r in receipt["lineage"]
-                                           if r["stage"] == "supplemental_diagnostic")]
-        paired.append({"case": case, **pa, "Win32_comparisons": comparisons(a),
-                       "x64_comparisons": comparisons(b)})
+        paired.append({"case": case, **pa, "Win32_comparisons": competition(a["lineage"]),
+                       "x64_comparisons": competition(b["lineage"])})
     return {"source_sha": source_sha, "campaign": campaign, "paired_cases": paired,
             "phase_b": "NOT_ATTESTED", "fixed_positive_gate": "UNCHANGED_NOT_RUN_IN_DISCOVERY"}
 

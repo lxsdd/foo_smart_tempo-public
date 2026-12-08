@@ -566,3 +566,55 @@ and actual native v3 projection NOT_RUN at preparation. Independent review
 OPEN; performance NOT_MEASURED. No change to PCM, selector, engine pin,
 thresholds, mandatory original tests, Legacy or writer. No Phase B
 acceptance inferred.
+
+
+### Accent-phase results and actual FullBoard competition
+
+Exact source ec11d0a037de270bb3eb327dcb88ff1cf875aeae, original source
+run 48103206234 / job 147607807975: all 12 native observations and six
+paired decisions completed; all diagnostic metrics exactly match Win32
+and x64. No selected Supplemental source, original mandatory Win32
+positive gate FAIL at host harness line 569; subsequent mandatory gates
+not credited. Zero artifacts. Separate native v3 run 48103184308 /
+job 147607731775 SUCCESS, same SHA, zero artifacts, both engines 12/12
+terminal decision parity, 96 paired v3 views, 672 windows.
+
+| Case/context | Primary BPM | Writer BPM | Writer kind | Partial BPM | Partial exact score | Gain vs current | Gain vs initial FullBoard |
+|---|---:|---:|---|---:|---:|---:|---:|
+| control unmatched | 90.00 | 90.00 | Primary | 90.00 | .952877 | 0 | 0 |
+| control matched | 119.97 | 90.00 | FullBoard | 90.00 | .952877 | .444867 | 0 |
+| reset6 unmatched | 180.01 | 90.00 | FullBoard | 90.00 | .634962 | -.276276 | 0 |
+| reset6 matched | 120.14 | 84.96 | FullBoard | 90.00 | .634962 | .395912 | .136865 |
+| reset4 unmatched | 180.01 | 90.00 | FullBoard | 90.00 | .634962 | -.276276 | 0 |
+| reset4 matched | 120.03 | 82.33 | FullBoard | 90.00 | .634962 | .396626 | .146553 |
+
+Actual trace values, not construction parameters. Gain vs current is
+original comparison_gain; gain vs FullBoard is a separate subtraction
+of measured local-exact scores, not an algorithm objective. In both
+matched reset cases FullBoard ordinal 1 already contains 90 BPM with
+the same .634962 score. Terminal ordinals 4 and 2, respectively.
+The original FullBoard rail in mir_candidate_pipeline.cpp permits
+finite 40..220 BPM; the 90 BPM source is present, not rail-excluded.
+The actual conflict selection in current_release_08 orders eligible
+challengers lexicographically by center improvement, local ratio,
+base ratio, support and negative BPM. Chill prior is center 85,
+spread 30 (existing preferences). Observed terminal reason
+measured_family_conflict_evidence_release_gate resolves the earlier
+center-close conflict branch before the partial-bar fallback. Both
+unmatched reset cases return earlier through current_release_05, with
+negative gain versus current. Phase permutations alone do not eliminate
+competition. No counterfactual eligibility or musical correctness inferred.
+
+The v4 discovery projection preserves the original policy_filter rows
+and reconciles every collapsed source with its exact rail verdict and
+FullBoard origin. For each original diagnostic it reports all same-BPM
+board ordinals, same-BPM rail-excluded cluster ordinals, actual initial
+and terminal FullBoard score differences and measured distances from
+the existing prior center. A missing FullBoard writer has no terminal
+comparison. No numerical match is attributed as native identity.
+Five isolated local Python helper tests PASS (including five negative
+mutations); exact helper blob a740a0ff75987e781d93923309b0f686720ad065,
+test blob 5d9e49760f10a9335e729303a147bc4dc644c939. Integration and
+native v4 qualification remain NOT_RUN at preparation. Independent
+review OPEN. No selector, threshold, frozen waveform, engine pin,
+writer, or mandatory gate change. Phase B NOT_ATTESTED.
