@@ -3,8 +3,12 @@
 param(
   [Parameter(Mandatory)][ValidateSet('Win32','x64')][string]$Architecture,
   [Parameter(Mandatory)][string]$ComponentDll,
-  [switch]$SupplementalDiscoveryOnly
+  [switch]$SupplementalDiscoveryOnly,
+  [switch]$SupplementalSingleCarrier
 )
+if ($SupplementalSingleCarrier -and -not $SupplementalDiscoveryOnly) {
+  throw 'Single-carrier campaign requires separate discovery mode'
+}
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or -not $env:RUNNER_TEMP) { throw 'Disposable CI only' }
@@ -575,6 +579,23 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
           $terminal=@($nativeRows | Where-Object stage -CEQ 'policy_terminal')
           $writer=@($nativeRows | Where-Object stage -CEQ 'writer_resolution')
           $witness=@($nativeRows | Where-Object stage -CEQ 'measured_witness')
+          # policy_terminal records the original specific reason, not the
+          # general action token carried by policy_change. Accept only the
+          # original partial-bar readmission reasons for the measured kind.
+          $allowedTerminalReasons=@()
+          if ($diagnostics.Count -eq 1) {
+            switch -CaseSensitive ($diagnostics[0].reason_code) {
+              'partial_bar_aggregate_source' {
+                $allowedTerminalReasons=@('measured_partial_bar_family_conflict_release',
+                  'measured_partial_bar_dominant_octave_release',
+                  'measured_partial_bar_exact_half_recovery_gate')
+              }
+              'partial_bar_topk_source' {
+                $allowedTerminalReasons=@('measured_partial_bar_topk_exact_rational_release',
+                  'measured_partial_bar_topk_exact_center_release')
+              }
+            }
+          }
           if ($diagnostics.Count -ne 1 -or
               $diagnostics[0].reason_code -cnotin @('partial_bar_aggregate_source','partial_bar_topk_source') -or
               $diagnostics[0].metrics.route_matched -ne 1 -or
@@ -584,7 +605,10 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
               $pointer[0].reason_code -cne 'pointer_native_supplemental_consistent' -or
               $pointer[0].parent_candidate_ids.Count -ne 1 -or
               $pointer[0].parent_candidate_ids[0] -cne $sourceId -or
-              $terminal.Count -ne 1 -or $terminal[0].reason_code -cne 'writer_override' -or
+              $terminal.Count -ne 1 -or $terminal[0].reason_code -cnotin $allowedTerminalReasons -or
+              $terminal[0].outcome -cne 'selected' -or
+              $terminal[0].metrics.action_code -ne 3 -or
+              $terminal[0].metrics.score -ne 1 -or $terminal[0].metrics.support -ne 0 -or
               $terminal[0].parent_candidate_ids.Count -ne 1 -or
               $terminal[0].parent_candidate_ids[0] -cne $sourceId -or
               $writer.Count -ne 1 -or $writer[0].reason_code -cne 'mir_writer_override' -or
@@ -926,17 +950,31 @@ try {
   if ((Get-FileHash $installer -Algorithm SHA256).Hash -ine $spec[1]) { throw 'Official host hash mismatch' }
   if ($SupplementalDiscoveryOnly) {
     $discovery=Join-Path $root 'reachability'
-    python ./tools/generate_supplemental_reachability.py --output $discovery
+    $generatorArgs=@('--output',$discovery)
+    $expectedSchema='supplemental_reachability_development_v1'
+    $expectedCases='reach_a,reach_b,reach_c'
+    if ($SupplementalSingleCarrier) {
+      $generatorArgs+= '--single-carrier'
+      $expectedSchema='supplemental_reachability_single_carrier_v1'
+      $expectedCases='single_a,single_b,single_c'
+    }
+    python ./tools/generate_supplemental_reachability.py @generatorArgs
     if ($LASTEXITCODE -ne 0) { throw 'Discovery stimulus generation failed' }
     $manifestPath=Join-Path $discovery 'manifest.json'
     $manifest=Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-    if ($manifest.schema -cne 'supplemental_reachability_development_v1' -or
+    if ($manifest.schema -cne $expectedSchema -or
         $null -ne $manifest.selection_oracle -or $manifest.accuracy_cohort -ne $false -or
-        ($manifest.cases.id -join ',') -cne 'reach_a,reach_b,reach_c') {
+        ($manifest.cases.id -join ',') -cne $expectedCases) {
       throw 'Unexpected development-only stimulus manifest'
     }
     Write-Host ('SUPPLEMENTAL_DISCOVERY_MANIFEST_SHA256='+(Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash.ToLowerInvariant())
     $observedCount=0
+    $discoveryRoutes=@(
+      @{Name='unmatched';Genre='Acapella';File='supplemental_policy_unmatched.cue'},
+      @{Name='matched';Genre='Chill';File='supplemental_policy_chill.cue'})
+    if (-not $SupplementalSingleCarrier) {
+      $discoveryRoutes+= @{Name='high';Genre='Hardcore';File='supplemental_policy_high.cue'}
+    }
     foreach ($case in $manifest.cases) {
       $caseRoot=Join-Path (Join-Path $discovery $case.id) 'synthetic-oracle'
       $wave=Join-Path $caseRoot 'supplemental_policy_pair.wav'
@@ -944,10 +982,7 @@ try {
           (Get-FileHash -LiteralPath $wave -Algorithm SHA256).Hash.ToLowerInvariant() -cne $case.wav_sha256) {
         throw 'Discovery waveform identity or oracle boundary failed'
       }
-      foreach ($route in @(
-        @{Name='unmatched';Genre='Acapella';File='supplemental_policy_unmatched.cue'},
-        @{Name='matched';Genre='Chill';File='supplemental_policy_chill.cue'},
-        @{Name='high';Genre='Hardcore';File='supplemental_policy_high.cue'})) {
+      foreach ($route in $discoveryRoutes) {
         $routeCue=Join-Path $caseRoot $route.File
         if (Test-Path -LiteralPath $routeCue) { throw 'Stale discovery CUE' }
         [IO.File]::WriteAllLines($routeCue,@(
@@ -961,8 +996,13 @@ try {
         $observedCount++
       }
     }
-    if ($observedCount -ne 9) { throw 'Incomplete discovery case observations' }
-    Write-Host ("SUPPLEMENTAL_DISCOVERY_OBSERVATIONS_COMPLETE_{0}=9;PHASE_B=NOT_ATTESTED" -f $Architecture)
+    if ($SupplementalSingleCarrier) {
+      if ($observedCount -ne 6) { throw 'Incomplete single-carrier observations' }
+      Write-Host ("SUPPLEMENTAL_DISCOVERY_OBSERVATIONS_COMPLETE_{0}=6;PHASE_B=NOT_ATTESTED" -f $Architecture)
+    } else {
+      if ($observedCount -ne 9) { throw 'Incomplete discovery case observations' }
+      Write-Host ("SUPPLEMENTAL_DISCOVERY_OBSERVATIONS_COMPLETE_{0}=9;PHASE_B=NOT_ATTESTED" -f $Architecture)
+    }
     return
   }
   $wav=Join-Path $root 'rhythm.wav'

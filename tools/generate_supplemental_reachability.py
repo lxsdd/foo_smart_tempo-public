@@ -44,11 +44,49 @@ def generate(output: Path) -> dict:
     return manifest
 
 
+# Separate coverage-only experiment: remove simultaneous carriers and
+# overlapping accents. Earlier development-only pulse_60 and pulse_120_sparse
+# runs actually reached a 180 BPM incumbent, unlike the dual-carrier series.
+# These exact grid periods are construction settings, not measured outcomes.
+SINGLE_CARRIER_CASES = (
+    ("single_a", 64000, 3, 51221),
+    ("single_b", 32000, 3, 51222),
+    ("single_c", 16000, 3, 51223),
+)
+
+
+def generate_single_carrier(output: Path) -> dict:
+    output.mkdir(parents=True, exist_ok=True)
+    if any(output.iterdir()):
+        raise ValueError("discovery output must be empty")
+    rows = []
+    for case_id, numerator, denominator, seed in SINGLE_CARRIER_CASES:
+        config = dict(CASES[0], id=case_id, duration_seconds=24,
+                      fast_period_numerator_samples=numerator,
+                      slow_period_numerator_samples=2*numerator,
+                      period_denominator=denominator,
+                      fast_amplitude=19000, slow_amplitude=0,
+                      fast_frequency_hz=910., slow_frequency_hz=910.,
+                      flank_accent_delta=0., seed=seed)
+        row = make_case(output, config)
+        # A zero-amplitude construction lane contributes no measured onset.
+        row["slow_family_sample_positions"] = []
+        row["style"] = "route_coverage_only_single_carrier"
+        rows.append(row)
+    manifest = {"schema": "supplemental_reachability_single_carrier_v1",
+                "selection_oracle": None, "accuracy_cohort": False,
+                "cases": rows}
+    (output / "manifest.json").write_text(json.dumps(manifest, sort_keys=True,
+        indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    return manifest
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--single-carrier", action="store_true")
     args = parser.parse_args()
-    generate(args.output)
+    (generate_single_carrier if args.single_carrier else generate)(args.output)
 
 
 if __name__ == "__main__":

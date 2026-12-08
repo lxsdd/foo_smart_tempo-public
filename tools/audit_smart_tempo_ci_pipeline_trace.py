@@ -729,9 +729,10 @@ def validate(rows: list[dict], *, require_windows: bool = False,
                 elif supplemental_pointer:
                     if not parents or ids[parents[0]] != "supplemental_candidate":
                         raise TraceError("selected supplemental pointer lacks its object ID")
+                    # The native recorder emits only the selected object.
+                    # The comparison operand lives in the initial index/BPM
+                    # fields, not in the selected-parent list.
                     expected_parents = [parents[0]]
-                    if initial_id is not None:
-                        expected_parents.append(initial_id)
                 elif initial_id is not None:
                     expected_parents = [initial_id]
                 if (parents != expected_parents or
@@ -1605,6 +1606,15 @@ def validate(rows: list[dict], *, require_windows: bool = False,
     if pointer_supplemental and (not supplemental or
             policy_pointer["parent_candidate_ids"] != [supplemental[0]["candidate_id"]]):
         raise TraceError("supplemental pointer has no native selected source")
+    if pointer_supplemental:
+        selected = supplemental[0]
+        diagnostic = next((row for row in stage_indices["supplemental_diagnostic"]
+                           if row["candidate_id"] == selected["parent_candidate_ids"][0]), None)
+        pm = policy_pointer["metrics"]
+        if (diagnostic is None or diagnostic["reason_code"] != selected["reason_code"] or
+                diagnostic["metrics"]["policy_fullboard_source_index"] != pm["initial_fullboard_source_index"] or
+                abs(diagnostic["metrics"]["policy_fullboard_bpm"] - pm["initial_fullboard_bpm"]) >= .001):
+            raise TraceError("selected Supplemental comparison source mismatch")
     pointer_seen = int(policy_pointer["metrics"]["score"])
     pointer_in_board = int(policy_pointer["metrics"]["support"])
     if (pointer_native and

@@ -418,3 +418,66 @@ actual native process ID, media hash and no-write evidence remain mandatory.
 No resource data are manufactured. Additional negative controls check
 reordered, duplicate and foreign records. Native qualification of this
 combined follow-up is pending. Independent review remains OPEN.
+
+
+### Original Supplemental terminal contract correction
+
+Source review found two blockers that would reject a genuine decoded
+readmission even if its measured branch were reached. The original trace
+emitter `tests/ci_pipeline_trace.h` emits exactly one selected Supplemental
+parent; the initial FullBoard comparison operand is recorded separately as
+index/BPM. The strict normal-mode auditor instead expected an extra parent
+when an initial operand existed, contradicting its own downstream identity
+check. The corrected selected-parent contract retains the one actual
+Supplemental ID, and now also checks the selected diagnostic's comparison
+index/BPM and source kind against the pointer's separate comparison fields.
+The same-BPM FullBoard object cannot stand in for the selected object.
+The existing independent qualification pointer check is preserved.
+
+The PowerShell positive gate also compared the specific native
+`policy_terminal.reason_code` to the generic action token writer_override.
+The original terminal records the actual reason, with action code 3 and
+selected outcome; allow only the five original partial-bar readmission
+reasons, matched to the actual diagnostic source kind, and independently
+require the original action and override flags. The existing positive gain,
+source ID through Policy and writer, final witness, no-write and adversarial
+conditions remain mandatory. No production decision code or frozen source
+changes. Structural regressions cover the original one-parent/initial-index
+case and separate action/reason checks; a native mutation is enabled when
+a real positive selected Supplemental comparison operand is observed.
+Neither fix is itself a native positive observation or Phase-B acceptance.
+
+
+### Second discovery results and single-carrier follow-up
+
+Native source run 48091386800 / job 147565649507, exact SHA
+`49a93dbc912f9b72558700081cecf285212dbe93`, completed all 18 development-only observations
+and then failed the unchanged fixed positive Win32 gate; x64 mandatory
+gate skipped. Zero artifacts. Identical PCM hashes for all routes and
+architectures. The newly added high route produced:
+reach_a incumbent/partial/final 90/90/90 (gain 0),
+reach_b 95.98/113.25/95.98 (gain -0.767502),
+reach_c 112.34/105/105.25 (gain 0.728509).
+All nine paired outcomes agree; no selected Supplemental source, no
+Supplemental pointer, no indexed Supplemental final witness. Exact-half
+current threshold remains unmet in all 18. No positive coverage claim.
+
+The unchanged earlier *development* pilot (not the prospective cohort)
+actually measured a 180 incumbent with partial-bar 120 in pulse_60 and
+pulse_120_sparse on this run. Their existing exact-half relation gate
+failed (30 BPM delta) and neither reached that decision. These observations
+justify a genuinely different audio construction rather than repeating
+overlapping two-carrier energy or metadata variants: a single unaccented
+910 Hz click carrier on three rational grids (construction rates
+45/90/180), no second audible lane, no reference BPM. Both ordinary matched
+and unmatched contexts run on both architectures (12 observations). Prior
+dual-carrier campaign remains reproducible with its original command; the
+source job selects the new campaign. No prospective feedback, no changes
+to production selector, threshold, original fixed positive gate, or accuracy
+denominator. Native outcome is unknown.
+
+Separate v3 run 48091367810 passed at `49a93dbc912f9b72558700081cecf285212dbe93`, 48
+paired host cases, 96 paired views, 672 windows, 19 mutations rejected,
+exact BPM 5/8 versus 4/8 per architecture; zero artifacts. No claim of
+musical superiority or Phase B acceptance. Prepared terminal-contract
+corrections are included in this follow-up and require exact-SHA CI.

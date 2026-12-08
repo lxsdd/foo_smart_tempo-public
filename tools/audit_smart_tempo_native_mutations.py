@@ -407,6 +407,15 @@ def mutations(rows: list[dict]) -> list[tuple[str, list[dict]]]:
         result.append(("missing_policy_rail", altered))
     add("unknown_supplemental", row_stage("supplemental_candidate"),
         lambda a, i: a[i].__setitem__("reason_code", "unregistered_supplemental"))
+    # On a truly selected decoded Supplemental object, its initial comparison
+    # operand must agree with the diagnostic's independent index/BPM fields.
+    # Preserve the measured BPM and terminal parent while hiding the operand.
+    add("selected_supplemental_comparison_operand_lost",
+        lambda row: row["stage"] == "policy_pointer" and
+            row["reason_code"] == "pointer_native_supplemental_consistent" and
+            row["metrics"]["initial_fullboard_source_index"] >= 0,
+        lambda a, i: a[i]["metrics"].update(
+            initial_fullboard_source_index=-1., initial_fullboard_bpm=0.))
     add("decisive_veto_flip", lambda row: (
         row["stage"] == "candidate_filter" and
         row["reason_code"] in (

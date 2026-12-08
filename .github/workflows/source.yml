@@ -278,7 +278,7 @@ jobs:
         shell: pwsh
         run: |
           foreach ($arch in @('Win32','x64')) {
-            & ./tests/diagnostic_live_host_smoke.ps1 -Architecture $arch -ComponentDll ("build/ci-probe/"+$arch+"/foo_smart_tempo.dll") -SupplementalDiscoveryOnly
+            & ./tests/diagnostic_live_host_smoke.ps1 -Architecture $arch -ComponentDll ("build/ci-probe/"+$arch+"/foo_smart_tempo.dll") -SupplementalDiscoveryOnly -SupplementalSingleCarrier
           }
 
       # Product-specific runtime qualification: unlike shared host-load smoke,

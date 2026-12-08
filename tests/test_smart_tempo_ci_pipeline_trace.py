@@ -2147,6 +2147,28 @@ class NativePipelineTraceTests(unittest.TestCase):
         self.assertEqual(result["policy_supplemental_pointer_identity_complete"], 1)
         self.assertEqual(result["supplemental_selected_sources"], 1)
         self.assertEqual(result["indexed_supplemental_final_witness"], 1)
+        # Native selected Supplemental lineage has exactly one selected
+        # parent even when an actual FullBoard comparison operand exists.
+        # Both objects have identical BPM in this structural fixture.
+        by_stage["policy_pointer"]["metrics"].update(
+            initial_fullboard_source_index=0., initial_fullboard_bpm=127.99)
+        diagnostic["metrics"].update(
+            policy_fullboard_source_index=0., policy_fullboard_bpm=127.99)
+        self.assertEqual(validate(rows)["indexed_supplemental_final_witness"], 1)
+        for stage, index_field, bpm_field in (
+                ("policy_pointer", "initial_fullboard_source_index", "initial_fullboard_bpm"),
+                ("supplemental_diagnostic", "policy_fullboard_source_index", "policy_fullboard_bpm")):
+            bad = copy.deepcopy(rows)
+            next(row for row in bad if row["stage"] == stage)["metrics"].update(
+                {index_field: -1., bpm_field: 0.})
+            with self.assertRaisesRegex(TraceError, "selected Supplemental comparison source mismatch"):
+                validate(bad)
+        bad = copy.deepcopy(rows)
+        for row in bad:
+            if row["stage"] in ("policy_pointer", "policy_change"):
+                row["parent_candidate_ids"].append("c2")
+        with self.assertRaisesRegex(TraceError, "policy pointer identity not verified"):
+            validate(bad)
         # Same-BPM FullBoard and supplemental objects are not interchangeable.
         observed = {"kind": 2, "index": 0, "bpm": 127.99}
         self.assertEqual(validate(rows, qualification_policy_pointer=observed)["policy_supplemental_pointer_identity_complete"], 1)

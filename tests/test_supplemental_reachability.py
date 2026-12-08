@@ -48,6 +48,51 @@ class ReachabilityFixtureTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "must be empty"):
                 generate(a)
 
+    def test_single_carrier_campaign_is_deterministic_and_has_no_oracle(self):
+        from generate_supplemental_reachability import generate_single_carrier, SINGLE_CARRIER_CASES
+        import struct
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            a, b = root / "a", root / "b"
+            m, n = generate_single_carrier(a), generate_single_carrier(b)
+            self.assertEqual(m, n)
+            self.assertEqual(m["schema"], "supplemental_reachability_single_carrier_v1")
+            self.assertIsNone(m["selection_oracle"])
+            self.assertIs(m["accuracy_cohort"], False)
+            self.assertEqual([x["id"] for x in m["cases"]], [x[0] for x in SINGLE_CARRIER_CASES])
+            for row, (cid, num, den, seed) in zip(m["cases"], SINGLE_CARRIER_CASES, strict=True):
+                self.assertIsNone(row["reference_bpm"])
+                self.assertEqual(row["slow_amplitude"], 0)
+                self.assertEqual(row["slow_family_sample_positions"], [])
+                self.assertEqual(row["flank_accent_delta"], 0.)
+                self.assertEqual(row["fast_frequency_hz"], 910.)
+                self.assertEqual(row["fast_family_sample_positions"], [
+                    4000+rational_sample(i, num, den)
+                    for i in range(len(row["fast_family_sample_positions"]))])
+                rel = Path(cid) / "synthetic-oracle" / "supplemental_policy_pair.wav"
+                self.assertEqual((a/rel).read_bytes(), (b/rel).read_bytes())
+                self.assertEqual(hashlib.sha256((a/rel).read_bytes()).hexdigest(), row["wav_sha256"])
+                with wave.open(str(a/rel), "rb") as wav:
+                    self.assertEqual((wav.getnchannels(), wav.getsampwidth(),
+                                      wav.getframerate(), wav.getnframes()),
+                                     (1, 2, 16000, 384000))
+                    pcm = struct.unpack("<384000h", wav.readframes(384000))
+                starts = row["fast_family_sample_positions"]
+                active = {i for start in starts for i in range(start, start+120)}
+                self.assertTrue(all(sample == 0 for i, sample in enumerate(pcm) if i not in active))
+                self.assertTrue(all(any(pcm[start:start+120]) for start in starts))
+                self.assertEqual(max(abs(sample) for sample in pcm), max(abs(sample) for sample in pcm[starts[0]:starts[0]+120]))
+            self.assertEqual(len({x["wav_sha256"] for x in m["cases"]}), 3)
+            with self.assertRaisesRegex(ValueError, "must be empty"):
+                generate_single_carrier(a)
+        host = (ROOT / "tests/diagnostic_live_host_smoke.ps1").read_text()
+        workflow = (ROOT / ".github/workflows/source.yml").read_text()
+        self.assertIn("$SupplementalSingleCarrier -and -not $SupplementalDiscoveryOnly", host)
+        self.assertIn("$expectedCases='single_a,single_b,single_c'", host)
+        self.assertIn("if (-not $SupplementalSingleCarrier)", host)
+        self.assertIn("if ($observedCount -ne 6)", host)
+        self.assertIn("-SupplementalDiscoveryOnly -SupplementalSingleCarrier", workflow)
+
     def test_discovery_does_not_replace_original_hard_gate(self):
         host = (ROOT / "tests/diagnostic_live_host_smoke.ps1").read_text()
         workflow = (ROOT / ".github/workflows/source.yml").read_text()
@@ -99,6 +144,32 @@ class ReachabilityFixtureTests(unittest.TestCase):
         self.assertIn("runner_temp", guard)
         config = (ROOT / "src/foo_smart_tempo/preferences.cpp").read_text(encoding="utf-8")
         self.assertIn("Hardcore; Gabber; Mainstream Hardcore = center 180.00, spread 16.00", config)
+
+    def test_positive_terminal_checks_actual_reason_and_action_separately(self):
+        host = (ROOT / "tests/diagnostic_live_host_smoke.ps1").read_text()
+        pipeline = (ROOT / "src/foo_smart_tempo/mir_candidate_pipeline.cpp").read_text()
+        trace = (ROOT / "tests/ci_pipeline_trace.h").read_text()
+        block = host.split("$allowedTerminalReasons=@()", 1)[1].split(
+            "Decoded supplemental readmission lacks route, measured gain, or same-source terminal identity", 1)[0]
+        for reason in ("measured_partial_bar_family_conflict_release",
+                       "measured_partial_bar_dominant_octave_release",
+                       "measured_partial_bar_exact_half_recovery_gate",
+                       "measured_partial_bar_topk_exact_rational_release",
+                       "measured_partial_bar_topk_exact_center_release"):
+            self.assertIn("'" + reason + "'", block)
+            self.assertIn('"' + reason + '"', pipeline)
+        self.assertIn("$terminal[0].reason_code -cnotin $allowedTerminalReasons", block)
+        self.assertNotIn("$terminal[0].reason_code -cne 'writer_override'", block)
+        self.assertIn("$terminal[0].metrics.action_code -ne 3", block)
+        self.assertIn("$terminal[0].outcome -cne 'selected'", block)
+        self.assertIn("$terminal[0].metrics.score -ne 1", block)
+        self.assertIn("$terminal[0].metrics.support -ne 0", block)
+        self.assertIn("$diagnostics[0].metrics.comparison_gain -le 0", block)
+        self.assertIn("$terminal[0].parent_candidate_ids[0] -cne $sourceId", block)
+        self.assertIn("$writer[0].parent_candidate_ids[0] -cne $sourceId", block)
+        self.assertIn("$witness[0].parent_candidate_ids -cnotcontains $sourceId", block)
+        self.assertIn('policy.reason, "", selected_policy_pointer', trace)
+        self.assertIn('"none", "keep_current", "keep_review_hold", "writer_override"', trace)
 
     def test_fixed_positive_resource_identity_and_canonical_report_order(self):
         from audit_smart_tempo_b_resources import CASES as RESOURCE_CASES, self_test
