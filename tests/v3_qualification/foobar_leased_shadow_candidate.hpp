@@ -14,17 +14,17 @@ inline std::string capture_leased_fixture(FixtureLease& lease,const rhythm_r8c::
  auto stage=[&](const char* value){if(diagnostic_stage)diagnostic_stage(value);};
  stage("fixture_validate");(void)rhythm_r8c::fixture_bytes(requested);const rhythm_r8c::ProbeFixture fixture=requested;
  auto check=[&]{if(abort.is_aborting())throw std::runtime_error("shadow aborted");if(checkpoint)checkpoint();if(abort.is_aborting())throw std::runtime_error("shadow aborted");};
- check();stage("lease_verify_initial");lease.verify_current();
+ check();stage("lease_verify_initial");lease.verify_current(stage);
  pfc::string8 canonical;
  bool resolved=false;std::size_t count=0;unsigned subsong=0;
  auto receipt=rhythm_r8a::guarded_receipt(lease.stream(),fixture.carrier,fixture.channel_mask,[&](const rhythm_r6b::CaptureContract& c,const std::function<void()>& guard){
-  guard();stage("lease_verify_before_canonicalize");lease.verify_current();
+  guard();stage("lease_verify_before_canonicalize");lease.verify_current(stage);
   pfc::stringcvt::string_utf8_from_wide path(lease.path().c_str());
   stage("sdk_path_canonicalize");filesystem::g_get_canonical_path(path.get_ptr(),canonical);
   // Reject redirects, virtual carriers, aliases and foreign paths before
   // opening the SDK decoder. The leased expected file remains pinned.
   stage("sdk_path_admission");if(!equal_path(lease.path(),sdk_local_path(canonical.get_ptr())))throw std::invalid_argument("SDK canonical path mismatch");
-  stage("lease_verify_before_decoder");lease.verify_current();guard();
+  stage("lease_verify_before_decoder");lease.verify_current(stage);guard();
   return rhythm_r6b::capture_synthetic_host_path(canonical.get_ptr(),c,abort,
    [&](const char* sdk_path,std::size_t actual_count,unsigned actual_subsong){
     stage("decoder_source_identity");lease.verify_sdk(sdk_path,actual_count,actual_subsong);

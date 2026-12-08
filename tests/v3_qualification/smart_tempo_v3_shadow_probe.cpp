@@ -71,7 +71,8 @@ void CALLBACK run(HWND,UINT,UINT_PTR timer,DWORD){
  const char* failure_code="fixture_capture_failed";
  auto set_stage=[&](const char* value){
   static constexpr const char* allowed[]={"fixture_spec","fixture_lease_open","fixture_validate","lease_verify_initial",
-   "lease_verify_before_canonicalize","sdk_path_canonicalize","sdk_path_admission","lease_verify_before_decoder",
+   "lease_verify_before_canonicalize","lease_directory_identity","lease_directory_final_path","leased_file_identity",
+   "leased_file_final_path","reopen_leased_path","reopened_file_final_path","reopened_file_identity","sdk_path_canonicalize","sdk_path_admission","lease_verify_before_decoder",
    "decoder_open","decoder_subsong_before","decoder_source_identity","decoder_initialize","pcm_capture",
    "decoder_subsong_after","receipt_source_revalidation","receipt_publication_failed"};
   for(const auto* item:allowed)if(std::strcmp(value,item)==0){failure_code=item;return;}

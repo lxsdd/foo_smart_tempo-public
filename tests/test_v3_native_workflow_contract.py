@@ -10,6 +10,7 @@ PROBE_RUNNER = (ROOT / "tests/run_smart_tempo_v3_native_probe.ps1").read_text(en
 RHYTHM_TRACKING = (ROOT / "tests/v3_shadow/rhythm_tracking.hpp").read_text(encoding="utf-8")
 HOST_CAPTURE = (ROOT / "tests/v3_shadow/foobar_shadow_capture_candidate.hpp").read_text(encoding="utf-8")
 LEASED_CAPTURE = (ROOT / "tests/v3_shadow/foobar_leased_shadow_candidate.hpp").read_text(encoding="utf-8")
+LEASE_DIAGNOSTICS = (ROOT / "tests/v3_qualification/windows_fixture_lease.hpp").read_text(encoding="utf-8")
 HOST_RECEIPT = (ROOT / "tests/v3_shadow/rhythm_host_receipt.hpp").read_text(encoding="utf-8")
 RUNNER = (ROOT / "tests/run_smart_tempo_v3_native_probe.ps1").read_text(encoding="utf-8")
 SCORECARD = (ROOT / "tools/audit_smart_tempo_v3_scorecard.py").read_text(encoding="utf-8")
@@ -163,6 +164,8 @@ class V3NativeWorkflowContract(unittest.TestCase):
             "tests/v3_shadow/foobar_leased_shadow_candidate.hpp",
             "tests/v3_qualification/foobar_shadow_capture_candidate.hpp",
             "tests/v3_shadow/foobar_shadow_capture_candidate.hpp",
+            "tests/v3_qualification/windows_fixture_lease.hpp",
+            "tests/v3_shadow/windows_fixture_lease.hpp",
             "Copy-Item -LiteralPath $source -Destination $target -Force",
             "if ($sourceHash -cne $targetHash)",
         ):
@@ -184,10 +187,16 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertIn("'analysis_budget_exhausted','fixture_capture_failed','receipt_publication_failed'", PROBE_RUNNER)
         self.assertNotIn("Get-Content -LiteralPath $failed -Raw | ConvertFrom-Json", PROBE_RUNNER)
         for code in ("fixture_spec","fixture_lease_open","fixture_validate","lease_verify_initial",
+                     "lease_directory_identity","lease_directory_final_path","leased_file_identity",
+                     "leased_file_final_path","reopen_leased_path","reopened_file_final_path","reopened_file_identity",
                      "sdk_path_canonicalize","sdk_path_admission","decoder_open","decoder_subsong_before",
                      "decoder_source_identity","decoder_initialize","pcm_capture","decoder_subsong_after",
                      "receipt_source_revalidation"):
             self.assertIn(code, PROBE_SOURCE + PROBE_RUNNER)
+        for code in ("lease_directory_identity","lease_directory_final_path","leased_file_identity",
+                     "leased_file_final_path","reopen_leased_path","reopened_file_final_path","reopened_file_identity"):
+            self.assertIn(f'diagnostic("{code}")', LEASE_DIAGNOSTICS)
+        self.assertIn("void verify_current()const{verify_current([](const char*){});}", LEASE_DIAGNOSTICS)
         self.assertIn("at fixture index $index, sanitized stage: $failureCode", PROBE_RUNNER)
         self.assertNotIn("e.what()", PROBE_SOURCE.replace('std::strcmp(e.what(),"probe deadline")', ""))
 

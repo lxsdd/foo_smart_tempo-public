@@ -197,3 +197,10 @@ This block also rechecked product `AGENTS.md`, the v3 product contract and exist
 ## Static contract correction — 8 December 2026
 
 The first candidate run, exact PR46 push run `47951315526` / job `147089830128` on `e2d8496bfc0f8eb0f4cae490c5c59876749829a2`, failed in the workflow-contract test step before corpus generation, SDK checkout, compilation or native execution. Two existing assertions still expected the pre-instrumentation no-argument `verify_decoder()` calls and the old generic PowerShell error string. Both expectations were stale after introducing explicit before/after stage names and the synthetic fixture index. The contract tests now assert those actual stage calls and the sanitized index-bearing message. This is a test expectation correction; it is not evidence that the host-capture failure was fixed. Native execution remains NOT_RUN; artifact count was zero.
+
+
+## Lease identity substage isolation — 8 December 2026
+
+Run `47951689455` / job `147091134976` isolates the Win32 failure to the first `FixtureLease::verify_current()` after successful lease construction, at fixture index 0. The SDK path and decoder were not reached. This is an observation about the actual host run; the failing identity subcheck is still UNKNOWN. The separate native lease suite passed its positive stream/read/rewind checks and negative write/delete, binding, extent and hardlink checks on that run. The artifact API returned `total_count=0`.
+
+The next qualification-only overlay adds fixed callbacks before each existing directory, leased-file and reopened-path identity/final-path check so the next native failure identifies only the failing contract stage. Every original check and the no-write share/identity/NTFS requirements stay in force. The overlay is copied only after the unchanged engine subtree pin is asserted and is hash-checked before any tests/build. This is diagnostic instrumentation; no confirmed lease defect or performance/accuracy improvement is claimed yet. Native execution and any root-cause correction remain pending.

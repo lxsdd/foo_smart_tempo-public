@@ -126,7 +126,7 @@ foreach ($row in $manifest.fixtures) {
       if (Test-Path -LiteralPath $failed -PathType Leaf) {
         $failureCode=(Get-Content -LiteralPath $failed -Raw).Trim()
         Remove-Item -LiteralPath $failed -Force
-        if ($failureCode -notin @('analysis_budget_exhausted','fixture_capture_failed','receipt_publication_failed','fixture_spec','fixture_lease_open','fixture_validate','lease_verify_initial','lease_verify_before_canonicalize','sdk_path_canonicalize','sdk_path_admission','lease_verify_before_decoder','decoder_open','decoder_subsong_before','decoder_source_identity','decoder_initialize','pcm_capture','decoder_subsong_after','receipt_source_revalidation')) { throw 'Invalid sanitized v3 host failure marker' }
+        if ($failureCode -notin @('analysis_budget_exhausted','fixture_capture_failed','receipt_publication_failed','fixture_spec','fixture_lease_open','fixture_validate','lease_verify_initial','lease_verify_before_canonicalize','lease_directory_identity','lease_directory_final_path','leased_file_identity','leased_file_final_path','reopen_leased_path','reopened_file_final_path','reopened_file_identity','sdk_path_canonicalize','sdk_path_admission','lease_verify_before_decoder','decoder_open','decoder_subsong_before','decoder_source_identity','decoder_initialize','pcm_capture','decoder_subsong_after','receipt_source_revalidation')) { throw 'Invalid sanitized v3 host failure marker' }
         throw "Native v3 host probe failed at fixture index $index, sanitized stage: $failureCode"
       }
       if (Test-Path -LiteralPath $receipt -PathType Leaf) { break }
