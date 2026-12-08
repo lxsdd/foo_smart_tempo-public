@@ -10,6 +10,8 @@ int main(){try{
  auto stable=sample(false),silence=sample(true);auto record=host_result_json(stable);check(stable.data().rhythm.decision.source.has_value()&&!silence.data().rhythm.decision.source&&host_result_json(silence).find("\"warnings\":[]")!=std::string::npos,"actual stable and silent PCM controls");
  check(host_result_json(stable,{},record.size())==record,"exact receipt size accepted");bool limit=false;try{(void)host_result_json(stable,{},record.size()-1);}catch(const std::length_error&){limit=true;}check(limit,"one byte short rejected");
  auto bad=[&](const CapturedShadow& base,auto edit,const char* name){auto c=base.data();reject([&]{edit(c);(void)smart_tempo::rhythm_r6c::detail::host_result_data_json(c);},name);};
+ check(record.find("\"tactus_phase_evidence\":null")!=std::string::npos,"stable capture has no metric phase assessment");
+ bad(stable,[](auto& c){c.rhythm.tactus.emplace();},"unrelated metric phase assessment rejected");
  bad(stable,[](auto& c){c.format.channel_mask=3;},"invalid physical layout");
  bad(stable,[](auto& c){c.format.channels=c.rhythm.channels=0;},"zero physical channels");
  bad(stable,[](auto& c){++c.frames;++c.rhythm.decoded;++c.rhythm.expected;},"forged capture extent");

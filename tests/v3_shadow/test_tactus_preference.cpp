@@ -21,6 +21,22 @@ int main(){unsigned n=0;
  auto bad=raw;bad.frames[0].rms=std::numeric_limits<double>::quiet_NaN();bool rejected=false;
  try{(void)alternating_energy(fast,bad,rate);}catch(const std::invalid_argument&){rejected=true;}
  check(rejected,"nonfinite observed RMS rejected");
- ShadowResult r;check(!prefer(r,raw),"incomplete or unrelated decisions unchanged");
+ Fusion f;check(!assess(f,{},rate,raw),"unrelated decisions unchanged");
+ auto pairs=collect_energy_pairs(fast,raw,rate);
+ check(pairs.size()==48,"all complete measured pairs retained");
+ auto replay=replay_energy(fast,raw.decoded,rate,pairs);
+ check(replay&&replay->phase==0&&replay->events.size()==48,"retained pairs reproduce phase");
+ auto rejects=[&](auto fn,const char* name){bool rejected=false;try{fn();}catch(const std::invalid_argument&){rejected=true;}check(rejected,name);};
+ auto forged=pairs;forged[0].b+=1;
+ rejects([&]{(void)replay_energy(fast,raw.decoded,rate,forged);},"foreign matched frame rejected");
+ forged=pairs;forged[1]=forged[0];
+ rejects([&]{(void)replay_energy(fast,raw.decoded,rate,forged);},"duplicate pair rejected");
+ forged=pairs;forged[0].y=std::numeric_limits<double>::quiet_NaN();
+ rejects([&]{(void)replay_energy(fast,raw.decoded,rate,forged);},"nonfinite pair rejected");
+ forged=pairs;forged[0].b=fast.matched[3];
+ rejects([&]{(void)replay_energy(fast,raw.decoded,rate,forged);},"nonadjacent grid pair rejected");
+ validate_assessment({},f,{},rate);
+ f.status=Track::Status::ambiguous;f.reason="spectral_cover_grid_conflict";f.spectral_cover_conflict=SpectralCoverConflict{0,fast.id,{1,3},{1,4},{1,5}};
+ rejects([&]{validate_assessment({},f,{},rate);},"omitted eligible assessment rejected");
  std::cout<<"TOTAL "<<n<<" PASS\n";
 }

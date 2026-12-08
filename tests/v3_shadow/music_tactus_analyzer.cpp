@@ -1,5 +1,5 @@
 // Public synthetic development only: fixed PCM16LE stdin, no labels or path.
-#include "rhythm_tactus_research.hpp"
+#include "rhythm_shadow.hpp"
 #include <iostream>
 #include <iomanip>
 #include <locale>
@@ -26,12 +26,7 @@ int main(){try{
   if(!std::isfinite(p.bpm)||!ids.emplace(p.id.analysis,p.id.serial).second)throw std::logic_error("candidate provenance");
   std::cout<<"CANDIDATE "<<v.index<<' '<<p.id.analysis<<' '<<p.id.serial<<' '<<p.bpm<<'\n';
  }
- std::optional<smart_tempo::rhythm_tactus_research::Preference> preference;
- if(d.reason=="spectral_cover_grid_conflict"){
-  // Same original extractor on the same PCM. No oracle input.
-  Extractor ex(rate,1);ex.push(0,pcm.data(),pcm.size());const auto raw=ex.finish();
-  preference=smart_tempo::rhythm_tactus_research::prefer(r,raw.runs.at(0));
- }
+ const auto preference=r.tactus?r.tactus->preference:std::nullopt;
  if(preference){
   const auto& p=*preference;
   std::cout<<"PREFERENCE "<<p.view<<' '<<p.source.analysis<<' '<<p.source.serial<<' '<<p.bpm<<'\n';
