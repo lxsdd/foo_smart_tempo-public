@@ -30,6 +30,36 @@ inline bool tempo_log_near(double a,double b,double tol){return std::abs(std::lo
 // Retain the original decision predicate and optionally expose its covering
 // source and local evidence. No change to decision thresholds or Hold.
 struct RelationEvidence {Relation pair;std::optional<Identity> covering_source;double covering_fraction;std::vector<RelationWindow> windows;};
+// Pass-local measurements of original, immutable candidate objects.
+// The board must outlive the context and must not be modified, including by
+// checkpoint callbacks. No cache in a receipt, no global or cross-track state.
+// Identity equality or BPM equality alone never authorizes reuse.
+class BoardMeasurements {
+ const ResearchResult& board_;std::size_t observation_;unsigned rate_;
+ std::unordered_map<const Pulse*,std::optional<Evidence>> values_;
+ std::size_t computed_=0,hits_=0;
+public:
+ BoardMeasurements(const ResearchResult& board,std::size_t observation,unsigned rate,const Checkpoint& checkpoint={}):
+  board_(board),observation_(observation),rate_(rate){
+  WorkPoll poll(checkpoint);poll.check();
+  validate_research_board(board_,rate_,{},checkpoint);
+  const auto& parent=board_.observations.at(observation_);
+  for(const auto& p:board_.pulses){poll.tick();if(p.observation==parent.id)values_.emplace(&p,std::nullopt);}
+  poll.check();
+ }
+ BoardMeasurements(const BoardMeasurements&)=delete;BoardMeasurements& operator=(const BoardMeasurements&)=delete;
+ bool bound(const ResearchResult& b,std::size_t i,unsigned rate)const{return &b==&board_&&i==observation_&&rate==rate_;}
+ Evidence get(const Pulse& p,const Checkpoint& checkpoint={}){
+  WorkPoll poll(checkpoint);poll.check();
+  auto it=values_.find(&p);
+  if(it==values_.end())throw std::invalid_argument("measurement source outside original board");
+  if(it->second){poll.check();++hits_;return *it->second;}
+  const auto value=measure(p,board_.onsets.at(observation_),board_.observations.at(observation_).decoded,rate_,checkpoint);
+  poll.check();it->second=value;++computed_;return value;
+ }
+ std::size_t computed()const{return computed_;}
+ std::size_t hits()const{return hits_;}
+};
 namespace detail {
 // Only the count is needed. Avoid materializing intersection vectors.
 inline std::size_t exact_shared(const std::vector<Frame>& a,const std::vector<Frame>& b,WorkPoll& poll){
@@ -42,10 +72,11 @@ inline void merge_relation_frames(const std::vector<Frame>& a,const std::vector<
  out.clear();auto i=a.begin(),j=b.begin();
  while(i!=a.end()||j!=b.end()){poll.tick();if(j==b.end()||(i!=a.end()&&*i<*j))out.push_back(*i++);else if(i==a.end()||*j<*i)out.push_back(*j++);else{out.push_back(*i);++i;++j;}}
 }
-inline std::vector<Relation> analyze_valid_relations(const ResearchResult& r,std::size_t i,unsigned rate,std::vector<RelationEvidence>* ledger,const Checkpoint& checkpoint={}){
+inline std::vector<Relation> analyze_valid_relations(const ResearchResult& r,std::size_t i,unsigned rate,std::vector<RelationEvidence>* ledger,const Checkpoint& checkpoint={},BoardMeasurements* measured=nullptr){
  WorkPoll poll(checkpoint);poll.check();
+ if(measured&&!measured->bound(r,i,rate))throw std::invalid_argument("relation measurement scope");
  std::vector<Relation> out;auto span=r.observations.at(i).decoded;auto& ev=r.onsets.at(i);std::vector<const Pulse*> eligible;
- for(auto& p:r.pulses)if(p.observation==r.observations[i].id){auto e=measure(p,ev,span,rate,checkpoint);if(e.occupancy>=.75&&e.phase_coherence>=.8&&e.event_fraction>=.20)eligible.push_back(&p);}
+ for(auto& p:r.pulses)if(p.observation==r.observations[i].id){auto e=measured?measured->get(p,checkpoint):measure(p,ev,span,rate,checkpoint);if(e.occupancy>=.75&&e.phase_coherence>=.8&&e.event_fraction>=.20)eligible.push_back(&p);}
  std::vector<Frame> combined;
  for(auto a:eligible)for(auto b:eligible){poll.tick();if(a->bpm<=b->bpm)continue;double ratio=a->bpm/b->bpm;unsigned num=0,den=0;double err=.015;
  for(unsigned n=3;n<=5;++n)for(unsigned d=2;d<n;++d)if(std::gcd(n,d)==1){double delta=std::abs(std::log(ratio/(double(n)/d)));if(delta<err){err=delta;num=n;den=d;}}
@@ -61,17 +92,17 @@ inline std::vector<Relation> analyze_valid_relations(const ResearchResult& r,std
  poll.check();return out;
 }
 } // namespace detail
-inline std::vector<Relation> analyze_relations(const ResearchResult& r,std::size_t i,unsigned rate,std::vector<RelationEvidence>* ledger,const Checkpoint& checkpoint={}){
+inline std::vector<Relation> analyze_relations(const ResearchResult& r,std::size_t i,unsigned rate,std::vector<RelationEvidence>* ledger,const Checkpoint& checkpoint={},BoardMeasurements* measured=nullptr){
  validate_research_board(r,rate,{},checkpoint);
- if(!ledger)return detail::analyze_valid_relations(r,i,rate,nullptr,checkpoint);
+ if(!ledger)return detail::analyze_valid_relations(r,i,rate,nullptr,checkpoint,measured);
  // No partial public ledger if a cooperative cancellation interrupts a pair.
- std::vector<RelationEvidence> pending;auto out=detail::analyze_valid_relations(r,i,rate,&pending,checkpoint);
+ std::vector<RelationEvidence> pending;auto out=detail::analyze_valid_relations(r,i,rate,&pending,checkpoint,measured);
  if(ledger->empty())ledger->swap(pending);else ledger->insert(ledger->end(),std::make_move_iterator(pending.begin()),std::make_move_iterator(pending.end()));
  return out;
 }
-inline std::vector<Relation> relations(const ResearchResult& r,std::size_t i,unsigned rate,const Checkpoint& checkpoint={}){return analyze_relations(r,i,rate,nullptr,checkpoint);}
-inline std::vector<RelationEvidence> relation_evidence(const ResearchResult& r,std::size_t i,unsigned rate,const Checkpoint& checkpoint={}){
- std::vector<RelationEvidence> out;(void)analyze_relations(r,i,rate,&out,checkpoint);return out;
+inline std::vector<Relation> relations(const ResearchResult& r,std::size_t i,unsigned rate,const Checkpoint& checkpoint={},BoardMeasurements* measured=nullptr){return analyze_relations(r,i,rate,nullptr,checkpoint,measured);}
+inline std::vector<RelationEvidence> relation_evidence(const ResearchResult& r,std::size_t i,unsigned rate,const Checkpoint& checkpoint={},BoardMeasurements* measured=nullptr){
+ std::vector<RelationEvidence> out;(void)analyze_relations(r,i,rate,&out,checkpoint,measured);return out;
 }
 inline double transition_cost(bool a,bool b,double bpm_a,double bpm_b){if(!a&&!b)return 0;if(!a||!b)return .04;return .10*std::min(2.,std::abs(std::log(bpm_a/bpm_b)))+(tempo_log_near(bpm_a,bpm_b,.15)?0:.08);}
 inline double transition(const Node& a,const Node& b){return transition_cost(a.pulse!=nullptr,b.pulse!=nullptr,a.pulse?a.pulse->bpm:0,b.pulse?b.pulse->bpm:0);}
@@ -181,8 +212,9 @@ inline Track track(const ResearchResult& global,const std::vector<LocalSlice>& l
  if(out.stats->covered_interval_fraction<.5){out.status=Track::Status::partial;out.gate=TrackGate::partial_interval_coverage;return out;}
  double lo=1e100,hi=0;for(auto& c:out.choices)if(c.source){lo=std::min(lo,c.bpm);hi=std::max(hi,c.bpm);}
  if(!tempo_log_near(lo,hi,.04)){out.status=Track::Status::variable;out.gate=TrackGate::local_tempo_variation;return out;}
- out.relations=detail::analyze_valid_relations(global,i,rate,nullptr,checkpoint);if(!out.relations.empty()){out.status=Track::Status::ambiguous;out.gate=TrackGate::noninteger_relations;return out;}
- const Pulse* winner=nullptr;double score=0;for(auto& p:global.pulses)if(p.observation==obs.id&&tempo_log_near(p.bpm,(lo+hi)/2,.04)){auto e=measure(p,global.onsets.at(i),obs.decoded,rate,checkpoint);if(e.score>score){winner=&p;score=e.score;}}
+ BoardMeasurements measured(global,i,rate,checkpoint);
+ out.relations=detail::analyze_valid_relations(global,i,rate,nullptr,checkpoint,&measured);if(!out.relations.empty()){out.status=Track::Status::ambiguous;out.gate=TrackGate::noninteger_relations;return out;}
+ const Pulse* winner=nullptr;double score=0;for(auto& p:global.pulses)if(p.observation==obs.id&&tempo_log_near(p.bpm,(lo+hi)/2,.04)){auto e=measured.get(p,checkpoint);if(e.score>score){winner=&p;score=e.score;}}
  if(winner){out.considered_global=winner->id;out.considered_score=score;}
  if(winner&&score>=.65){out.stable_source=winner->id;out.status=Track::Status::stable;out.gate=TrackGate::stable_global_source;}else {out.status=Track::Status::partial;out.gate=TrackGate::global_source_unqualified;}
  return out;

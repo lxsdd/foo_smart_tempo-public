@@ -112,3 +112,45 @@ UI, SDK/license, immutable Legacy, no-write lease and owner acceptance not
 changed. Original source review by implementing context; independent second
 review remains OPEN. Both portable CI legs and actual performance measurement
 pending. No generalized real-music superiority or release claim.
+
+## P1 — shared original candidate measurements
+
+Exact previous consolidation d8fd8d09 / run 48161191913 both portable
+jobs 48/48, 9990 assertions, all 1000 sorted research rows identical to
+d5e3af41 (digest above), no artifacts. Previous matrix steps GCC
+271+271+283=825 s; consolidated step 197 s. Clang 192+191+199=582 s,
+consolidated 175 s. Hosted wall times are observed development-cycle
+measurements, not controlled native engine performance. Native
+receiver 092e4f8b run 48153734220 all steps PASS, 800 actual musical
+observations, 200/200 parity for each engine, 11 mutations per shard,
+zero artifacts. Per arch 160 scalar cases Legacy 82 correct/78 wrong,
+v3 terminal 24 correct/4 wrong/132 held, nonterminal recommendation
+80 correct/4 wrong/76 held; 40 non-scalar v3 held, Legacy 32 accepts.
+This pin is still 793762a8, not the later consolidation/strict research.
+
+Implement pass-local BoardMeasurements / GlobalMeasurements, exact
+original board object, observation, rate and candidate object membership,
+lazy five-axis Evidence from the unchanged measure kernel. Reuse across
+global tracking relation / final score, fusion family and relation/veto
+queries, slower-metric and metric-phase analysis, broad and strict pulse
+research. No selection thresholds, source order, or terminal semantics
+changed. Fresh measurement context for every fusion replay and each
+original independent validation; never accept cached scores supplied by
+a receipt. No persistent cross-track cache; immutable source lifetime
+is an explicit precondition including checkpoint callbacks. Cancelled
+computation does not populate cache; cached access remains cancellable.
+Do not globally cache relation rows or local window scores yet; their
+scope and cost require separate review. Shared observed RMS peak kernel
+uses exact original source clock; missing frame vs measured zero distinct,
+retain original radius and threshold policies. No raw feature re-extraction.
+
+Add direct-vs-cached all-field evidence, exact one measurement per
+global candidate and cache-hit counts, equal-BPM/ID foreign object
+and view/rate/board substitution negatives, cancellation and raw peak
+extent/missing/silence controls. Original 1000-row exact digest remains
+mandatory and all original sanitizer suites stay. Full portable CI
+and native parity/performance of this new P1 change pending. No new
+BPM recommendations claimed; next P2 consolidate relation/temporal
+evidence and compare a single policy on all original candidates.
+Independent second review OPEN; no changes to native receiver pin,
+Legacy writer, receipt schema, product thresholds or release.

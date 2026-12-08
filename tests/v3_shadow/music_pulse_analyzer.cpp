@@ -13,10 +13,12 @@ int main(){try{
   throw std::invalid_argument("PCM extent");
  std::vector<float> pcm(frames);
  for(unsigned i=0;i<frames;++i){int q=int(bytes[2*i])+(int(bytes[2*i+1])<<8);if(q>=32768)q-=65536;pcm[i]=float(q)/32768;}
- smart_tempo::rhythm_pulse_research::Assessment pulse;
+ smart_tempo::rhythm_pulse_research::Assessment pulse,strict;
  ShadowSession session(rate,1,frames);session.push(0,pcm.data(),pcm.size());
  const auto r=session.finish([&](const ShadowResult& captured,const FeatureRun& raw,const Checkpoint& checkpoint){
-  pulse=smart_tempo::rhythm_pulse_research::assess(captured,raw,checkpoint);
+  GlobalMeasurements measured(captured.views,captured.rate);
+  pulse=smart_tempo::rhythm_pulse_research::assess(captured,raw,checkpoint,&measured);
+  strict=smart_tempo::rhythm_pulse_research::qualify(pulse,captured,checkpoint,&measured);
  });
  if(!r.complete||r.decoded!=frames||r.views.size()!=8)throw std::logic_error("incomplete engine result");
  std::cout.imbue(std::locale::classic());std::cout<<std::setprecision(17);
@@ -43,7 +45,6 @@ int main(){try{
   const auto& p=*pulse.layers;
   std::cout<<"LAYERS 4 "<<p.a.analysis<<' '<<p.a.serial<<' '<<p.bpm_a<<" 4 "<<p.b.analysis<<' '<<p.b.serial<<' '<<p.bpm_b<<'\n';
  }else std::cout<<"LAYERS "<<(pulse.unresolved_layers?"UNRESOLVED":"NONE")<<'\n';
- const auto strict=smart_tempo::rhythm_pulse_research::qualify(pulse,r);
  if(strict.preference){
   const auto& p=*strict.preference;
   std::cout<<"STRICT_PULSE 4 "<<p.source.analysis<<' '<<p.source.serial<<' '<<p.bpm<<'\n';

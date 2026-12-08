@@ -24,6 +24,29 @@ int main(){try{
  calls=0;auto checked=fuse(views,rate,[&]{++calls;});validate_fusion(checked,views,rate);check(calls>20&&checked.source==f.source&&checked.bpm==f.bpm&&checked.reason==f.reason,"checkpointed fusion retains exact decision");
  unsigned seen=0;bool stopped=false;try{(void)fuse(views,rate,[&]{if(++seen==calls)throw Cancelled{};});}catch(const Cancelled&){stopped=true;}check(stopped&&seen==calls,"fusion final return boundary cancellable");
  calls=0;validate_fusion(f,views,rate,[&]{++calls;});seen=0;stopped=false;try{validate_fusion(f,views,rate,[&]{if(++seen==calls)throw Cancelled{};});}catch(const Cancelled&){stopped=true;}check(stopped&&seen==calls,"fusion replay final boundary cancellable");validate_fusion(f,views,rate);
+ // Same original evidence reused across family, relation and metric consumers.
+ GlobalMeasurements shared(views,rate);
+ auto reused=fuse(views,rate,{},&shared);validate_fusion(reused,views,rate);
+ std::size_t global_count=0;for(const auto& v:views)global_count+=v.global.pulses.size();
+ check(shared.computed()==global_count&&shared.hits()>0,"each global candidate measured once in fusion and reused by relation queries");
+ const auto& original=views[0].global.pulses.front();
+ auto direct=measure(original,views[0].global.onsets[0],views[0].global.observations[0].decoded,rate);
+ const auto before=shared.computed(),hits=shared.hits();
+ auto cached=shared.board(0).get(original);
+ check(same_evidence(direct,cached)&&shared.computed()==before&&shared.hits()==hits+1,"all five original evidence fields exact on cache hit");
+ auto copy=original;
+ reject([&]{(void)shared.board(0).get(copy);},"equal ID and BPM copy is not original source object");
+ reject([&]{(void)shared.board(4).get(original);},"foreign view object not admitted");
+ reject([&]{(void)fuse(views,rate+1,{},&shared);},"wrong clock cannot reuse evidence context");
+ auto foreign=views;
+ reject([&]{(void)fuse(foreign,rate,{},&shared);},"other capture cannot reuse evidence context");
+ reject([&]{(void)relations(views[4].global,0,rate,{},&shared.board(0));},"relation scope cannot borrow other board");
+ BoardMeasurements fresh(views[0].global,0,rate);
+ stopped=false;try{(void)fresh.get(original,[]{throw Cancelled{};});}catch(const Cancelled&){stopped=true;}
+ check(stopped&&fresh.computed()==0&&fresh.hits()==0,"cancelled first measurement publishes no value");
+ check(same_evidence(fresh.get(original),direct)&&fresh.computed()==1,"fresh context computes exact original evidence");
+ stopped=false;try{(void)fresh.get(original,[]{throw Cancelled{};});}catch(const Cancelled&){stopped=true;}
+ check(stopped&&fresh.hits()==0&&fresh.computed()==1,"cached lookup remains cancellable");
  auto alt=selected(views[4]);check(alt&&alt->bpm==f.bpm&&!(alt->id==*f.source),"same BPM independent source mutation fixture");auto bad=f;bad.source=alt->id;reject([&]{validate_fusion(bad,views,rate);},"reject same BPM swapped source");
  bad=f;bad.view=4;reject([&]{validate_fusion(bad,views,rate);},"reject view substitution");bad=f;bad.bpm+=.001;reject([&]{validate_fusion(bad,views,rate);},"reject synthetic BPM change");bad=f;bad.families[0].members[0].score-=.01;reject([&]{validate_fusion(bad,views,rate);},"reject fabricated score");bad=f;bad.families[0].anchor.matched[0]++;reject([&]{validate_fusion(bad,views,rate);},"reject changed phase witness");bad=f;bad.families[0].members.push_back(bad.families[0].members[0]);reject([&]{validate_fusion(bad,views,rate);},"reject duplicate family member");bad=f;bad.families.clear();reject([&]{validate_fusion(bad,views,rate);},"reject missing ledger");bad=f;bad.decision_witnesses.push_back(*f.source);reject([&]{validate_fusion(bad,views,rate);},"reject invented decision witness");
  // C++17 optional equality uses the exact witness fields, including absence.

@@ -147,6 +147,19 @@ class Extractor {
  }
  Features finish(){if(finished_||failed_||busy_)throw std::logic_error("extractor closed or busy");finished_=true;return std::move(out_);}
 };
+namespace feature_detail {
+// Borrow the already validated acoustic run; callers choose their own
+// radius but use one observation kernel. Missing windows are not zero energy.
+inline std::optional<double> observed_rms_peak(const FeatureRun& raw,Frame t,Frame radius,WorkPoll& poll){
+ if(t<raw.decoded.begin||t>=raw.decoded.end)throw std::invalid_argument("energy observation extent");
+ const auto begin=t>radius?t-radius:0,end=t+std::min(radius,raw.decoded.end-1-t);
+ auto it=std::lower_bound(raw.frames.begin(),raw.frames.end(),begin,[](const Feature& f,Frame p){return f.center<p;});
+ if(it==raw.frames.end()||it->center>end)return std::nullopt;
+ double peak=0;
+ for(;it!=raw.frames.end()&&it->center<=end;++it){poll.tick();peak=std::max(peak,it->rms);}
+ return peak;
+}
+} // namespace feature_detail
 struct Event {Frame frame; double strength; Band flux;};
 namespace feature_detail {
 inline std::vector<Event> events_range(Span decoded,FeatureIterator first,FeatureIterator last,
