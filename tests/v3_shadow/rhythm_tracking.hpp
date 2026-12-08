@@ -23,7 +23,9 @@ inline Evidence measure(const Pulse& p,const std::vector<Event>& ev,Span span,un
 struct Node {const Pulse* pulse=nullptr;Evidence evidence;};
 struct SliceChoice {Span support,owned;std::optional<Identity> source;double bpm=0;Evidence evidence;std::vector<Frame> matched;};
 struct Relation {Identity a,b;unsigned numerator,denominator;double exclusive_a,exclusive_b;};
-struct Track { Identity observation;std::vector<SliceChoice> choices;std::vector<BeatSegment> segments;std::vector<Relation> relations;std::vector<Identity> alternative_sources;double coverage=0;std::optional<TempoStats> stats;enum class Status{insufficient,ambiguous,stable,variable,partial} status=Status::insufficient;std::optional<Identity> stable_source;};
+// First decisive original branch, descriptive only. No new selection rule.
+enum class TrackGate {no_windows,no_observed_intervals,insufficient_selected_coverage,competitive_local_sources,partial_selected_coverage,partial_interval_coverage,local_tempo_variation,noninteger_relations,global_source_unqualified,stable_global_source};
+struct Track { Identity observation;std::vector<SliceChoice> choices;std::vector<BeatSegment> segments;std::vector<Relation> relations;std::vector<Identity> alternative_sources;double coverage=0;std::optional<TempoStats> stats;enum class Status{insufficient,ambiguous,stable,variable,partial} status=Status::insufficient;std::optional<Identity> stable_source;TrackGate gate=TrackGate::no_windows;std::optional<Identity> considered_global;double considered_score=0;};
 inline bool tempo_log_near(double a,double b,double tol){return std::abs(std::log(a/b))<=tol;}
 // Retain the original decision predicate and optionally expose its covering
 // source and local evidence. No change to decision thresholds or Hold.
@@ -174,14 +176,17 @@ inline Track track(const ResearchResult& global,const std::vector<LocalSlice>& l
  for(auto& alt:nodes[j])if(alt.pulse&&!(alt.pulse->id==n.pulse->id)&&alt.evidence.score>=n.evidence.score-.08&&!tempo_log_near(alt.pulse->bpm,c.bpm,.08))out.alternative_sources.push_back(alt.pulse->id);
  }flush();out.coverage=double(covered_frames)/(obs.decoded.end-obs.decoded.begin);
  if(!out.segments.empty())out.stats=rhythm_r0::detail::tempo_stats_segments(out.segments,coverage({obs.decoded},obs.decoded.end),rate,checkpoint);
- if(!out.stats||out.coverage<.5)return out;
- if(!out.alternative_sources.empty()){out.status=Track::Status::ambiguous;return out;}
- if(out.coverage<.95||out.stats->covered_interval_fraction<.5){out.status=Track::Status::partial;return out;}
+ if(!out.stats){out.gate=TrackGate::no_observed_intervals;return out;}
+ if(out.coverage<.5){out.gate=TrackGate::insufficient_selected_coverage;return out;}
+ if(!out.alternative_sources.empty()){out.status=Track::Status::ambiguous;out.gate=TrackGate::competitive_local_sources;return out;}
+ if(out.coverage<.95){out.status=Track::Status::partial;out.gate=TrackGate::partial_selected_coverage;return out;}
+ if(out.stats->covered_interval_fraction<.5){out.status=Track::Status::partial;out.gate=TrackGate::partial_interval_coverage;return out;}
  double lo=1e100,hi=0;for(auto& c:out.choices)if(c.source){lo=std::min(lo,c.bpm);hi=std::max(hi,c.bpm);}
- if(!tempo_log_near(lo,hi,.04)){out.status=Track::Status::variable;return out;}
- out.relations=detail::analyze_valid_relations(global,i,rate,nullptr,checkpoint);if(!out.relations.empty()){out.status=Track::Status::ambiguous;return out;}
+ if(!tempo_log_near(lo,hi,.04)){out.status=Track::Status::variable;out.gate=TrackGate::local_tempo_variation;return out;}
+ out.relations=detail::analyze_valid_relations(global,i,rate,nullptr,checkpoint);if(!out.relations.empty()){out.status=Track::Status::ambiguous;out.gate=TrackGate::noninteger_relations;return out;}
  const Pulse* winner=nullptr;double score=0;for(auto& p:global.pulses)if(p.observation==obs.id&&tempo_log_near(p.bpm,(lo+hi)/2,.04)){auto e=measure(p,global.onsets.at(i),obs.decoded,rate,checkpoint);if(e.score>score){winner=&p;score=e.score;}}
- if(winner&&score>=.65){out.stable_source=winner->id;out.status=Track::Status::stable;}else out.status=Track::Status::partial;
+ if(winner){out.considered_global=winner->id;out.considered_score=score;}
+ if(winner&&score>=.65){out.stable_source=winner->id;out.status=Track::Status::stable;out.gate=TrackGate::stable_global_source;}else {out.status=Track::Status::partial;out.gate=TrackGate::global_source_unqualified;}
  return out;
 }
 // Replay all derived decision evidence, not merely the terminal BPM and IDs.
@@ -200,10 +205,26 @@ inline void validate_track(const Track& t,const ResearchResult& g,const std::vec
  auto o=std::find_if(g.observations.begin(),g.observations.end(),[&](const Observation& x){return x.id==t.observation;});if(o==g.observations.end())throw std::invalid_argument("foreign observation");
  auto expected=track(g,local,std::size_t(o-g.observations.begin()),rate,checkpoint);
  if(t.status!=expected.status||!(t.stable_source==expected.stable_source)||t.choices.size()!=expected.choices.size()||t.segments.size()!=expected.segments.size())throw std::invalid_argument("terminal/source mismatch");
+ if(t.gate!=expected.gate||!(t.considered_global==expected.considered_global)||t.considered_score!=expected.considered_score)throw std::invalid_argument("tracking first decisive gate mismatch");
  if(t.coverage!=expected.coverage||!same_tempo_stats(t.stats,expected.stats)||t.alternative_sources!=expected.alternative_sources||t.relations.size()!=expected.relations.size())throw std::invalid_argument("track evidence mismatch");
  for(std::size_t i=0;i<t.relations.size();++i)if(!same_relation(t.relations[i],expected.relations[i]))throw std::invalid_argument("relation witness mismatch");
  for(std::size_t i=0;i<t.choices.size();++i){auto& a=t.choices[i];auto& b=expected.choices[i];if(!same_evidence(a.evidence,b.evidence)||!(a.source==b.source)||a.bpm!=b.bpm||a.matched!=b.matched||a.support.begin!=b.support.begin||a.support.end!=b.support.end||a.owned.begin!=b.owned.begin||a.owned.end!=b.owned.end)throw std::invalid_argument("path source mismatch");}
  for(std::size_t i=0;i<t.segments.size();++i)if(t.segments[i].beats!=expected.segments[i].beats)throw std::invalid_argument("beat witness mismatch");
+}
+inline const char* track_gate_name(TrackGate gate){
+ switch(gate){
+ case TrackGate::no_windows:return "no_windows";
+ case TrackGate::no_observed_intervals:return "no_observed_intervals";
+ case TrackGate::insufficient_selected_coverage:return "insufficient_selected_coverage";
+ case TrackGate::competitive_local_sources:return "competitive_local_sources";
+ case TrackGate::partial_selected_coverage:return "partial_selected_coverage";
+ case TrackGate::partial_interval_coverage:return "partial_interval_coverage";
+ case TrackGate::local_tempo_variation:return "local_tempo_variation";
+ case TrackGate::noninteger_relations:return "noninteger_relations";
+ case TrackGate::global_source_unqualified:return "global_source_unqualified";
+ case TrackGate::stable_global_source:return "stable_global_source";
+ }
+ throw std::invalid_argument("unknown tracking gate");
 }
 inline const char* status_name(Track::Status s){switch(s){case Track::Status::stable:return "stable_research";case Track::Status::variable:return "variable_research";case Track::Status::ambiguous:return "ambiguous";case Track::Status::partial:return "partial";default:return "insufficient";}}
 } // namespace

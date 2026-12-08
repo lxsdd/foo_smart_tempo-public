@@ -44,6 +44,8 @@ int main(int argc,char** argv){try{
   check(c.data().eof_observed&&r.complete&&r.views.size()==8&&c.data().frames==pcm.size()&&r.sections.size()==81,"actual complete eight-view PCM capture and section rows");
   auto evidence=section_json(r);auto record=host_result_json(c);check(record.find("\"section_context_evidence\":"+evidence)!=std::string::npos&&record.find("\"write_enabled\":false")!=std::string::npos,"actual receipt includes section context and no writer");
   check(exact_source_ledger(record,r),"exact outer and nested measured BPM provenance");
+  bool diagnostics=true;for(const auto& view:r.views){std::ostringstream o;o.imbue(std::locale::classic());o<<std::setprecision(17);tracking_diagnostics_json(o,view);diagnostics=diagnostics&&record.find("\"tracking_diagnostics\":"+o.str())!=std::string::npos;}
+  check(diagnostics&&record.find("\"selected_evidence\":")!=std::string::npos,"actual eight-view first-gate and local evidence serialization");
   if(!rounding_witness){
    for(const auto& view:r.views)for(const auto& p:view.global.pulses){
     if(rounding_witness||number_token(p.bpm,12)==number_token(p.bpm,17))continue;

@@ -44,14 +44,42 @@ inline void receipt_json(std::ostream& o,const CapturedShadow& c){const auto dat
 inline void decision_events_json(std::ostream& o,const std::vector<Event>& events){
  o<<'[';bool sep=false;for(const auto& e:events){if(sep)o<<',';sep=true;if(!std::isfinite(e.strength)||e.strength<0)throw std::invalid_argument("invalid onset strength");o<<'['<<e.frame<<','<<e.strength<<']';}o<<']';
 }
+// Diagnostic fields retain the actual first decisive tracking gate and
+// original scores. No fallback BPM, calibration or writer authorization.
+inline void tracking_score_json(std::ostream& o,const Evidence& e){
+ o<<"{\"occupancy\":"<<e.occupancy<<",\"event_fraction\":"<<e.event_fraction
+  <<",\"phase_coherence\":"<<e.phase_coherence<<",\"fourier\":"<<e.fourier<<",\"score\":"<<e.score<<'}';
+}
+inline void tracking_diagnostics_json(std::ostream& o,const View& v){
+ const auto& t=v.track;
+ o<<"{\"schema\":\"rhythm-tracking-gate-v1\",\"gate\":\""<<track_gate_name(t.gate)
+  <<"\",\"selected_coverage\":"<<t.coverage<<",\"stats\":";
+ if(!t.stats)o<<"null";else {const auto& s=*t.stats;
+  o<<"{\"mean_rate_bpm\":"<<s.mean_rate_bpm<<",\"median_interval_bpm\":"<<s.median_interval_bpm
+   <<",\"p90_relative_interval_deviation\":"<<s.p90_relative_interval_deviation
+   <<",\"covered_interval_fraction\":"<<s.covered_interval_fraction
+   <<",\"supported_frames\":"<<s.supported_frames<<",\"interval_count\":"<<s.interval_count<<'}';}
+ o<<",\"considered_global\":";
+ if(!t.considered_global)o<<"null";else {const auto ix=source_index(v.global.pulses,*t.considered_global);
+  o<<"{\"index\":"<<ix<<",\"id\":";id_json(o,*t.considered_global);
+  o<<",\"bpm\":"<<v.global.pulses[ix].bpm<<",\"score\":"<<t.considered_score<<'}';}
+ o<<",\"alternative_sources\":[";bool sep=false;
+ for(auto id:t.alternative_sources){if(sep)o<<',';sep=true;id_json(o,id);}
+ o<<"],\"relations\":[";sep=false;
+ for(const auto& rel:t.relations){if(sep)o<<',';sep=true;o<<"{\"a\":";id_json(o,rel.a);o<<",\"b\":";id_json(o,rel.b);
+  o<<",\"numerator\":"<<rel.numerator<<",\"denominator\":"<<rel.denominator
+   <<",\"exclusive_a\":"<<rel.exclusive_a<<",\"exclusive_b\":"<<rel.exclusive_b<<'}';}
+ o<<"]}";
+}
 inline void decision_evidence_json(std::ostream& o,const CapturedShadowData& c){
  const auto& r=c.rhythm;
  o<<std::setprecision(17)<<"{\"schema\":\"rhythm-decision-evidence-v1\",\"views\":[";
  for(std::size_t i=0;i<r.views.size();++i){const auto& v=r.views[i];if(i)o<<',';
   if(v.local.size()!=v.track.choices.size())throw std::invalid_argument("decision evidence windows");
-  o<<"{\"view\":"<<v.index<<",\"status\":\""<<status_name(v.track.status)<<"\",\"events\":";decision_events_json(o,v.global.onsets.at(0));o<<",\"windows\":[";
+  o<<"{\"view\":"<<v.index<<",\"status\":\""<<status_name(v.track.status)<<"\",\"events\":";decision_events_json(o,v.global.onsets.at(0));o<<",\"tracking_diagnostics\":";tracking_diagnostics_json(o,v);o<<",\"windows\":[";
   for(std::size_t j=0;j<v.local.size();++j){const auto& w=v.local[j];const auto& s=v.track.choices[j];if(j)o<<',';
    o<<"{\"support\":";span_json(o,w.support);o<<",\"owned\":";span_json(o,s.owned);o<<",\"selected_index\":";if(s.source)o<<source_index(w.analysis.pulses,*s.source);else o<<"null";
+   o<<",\"selected_evidence\":";if(s.source)tracking_score_json(o,s.evidence);else o<<"null";
    o<<",\"events\":";decision_events_json(o,w.analysis.onsets.at(0));o<<",\"board\":[";for(std::size_t k=0;k<w.analysis.pulses.size();++k){if(k)o<<',';pulse_json(o,w.analysis.pulses[k],k);}o<<"]}";
   }o<<"]}";
  }o<<"]}";
