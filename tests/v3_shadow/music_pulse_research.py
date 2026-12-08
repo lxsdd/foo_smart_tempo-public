@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import music_matrix as matrix
 import music_tactus_research as metric
+import music_prospective_matrix as prospective
 
 ROOT=Path(__file__).resolve().parent
 
@@ -194,8 +195,9 @@ def evaluate_section(case,receipt,row,actual):
     return {"case_id":row["case_id"],"family":row["family"],"source":None if actual is None else list(actual[0]),
             "before":previous,"after":candidate,"pcm_sha256":row["pcm_sha256"]}
 
-def run_case(binary,case):
-    pcm=matrix.render(case)
+def analyze_pcm(binary,pcm,case):
+    if len(pcm)!=matrix.FRAMES*2:
+        raise ValueError("analysis PCM extent")
     p=subprocess.run([str(binary)],input=pcm,capture_output=True,timeout=90)
     if p.returncode or p.stderr:
         raise RuntimeError(f"{case[0]} analyzer failed: {p.stderr[-500:]!r}")
@@ -203,6 +205,9 @@ def run_case(binary,case):
     row=evaluate_strict(case,receipt)
     row["pcm_sha256"]=hashlib.sha256(pcm).hexdigest()
     return row,profile,evaluate_section(case,receipt,row,actual)
+
+def run_case(binary,case):
+    return analyze_pcm(binary,matrix.render(case),case)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -216,6 +221,7 @@ def main():
                         str(ROOT/"music_pulse_analyzer.cpp"),"-o",str(binary)],check=True,timeout=300)
         with ThreadPoolExecutor(max_workers=a.jobs) as pool:
             captures=list(pool.map(lambda c:run_case(binary,c),expected))
+        prospective_rows=prospective.evaluate(binary,analyze_pcm,a.jobs)
     rows=[row for row,_,_ in captures]
     if [r["case_id"] for r in rows]!=[c[0] for c in expected]:
         raise ValueError("matrix coverage")
@@ -238,6 +244,9 @@ def main():
     if profile_digest!="d1cc2e5ab09620a488c01a8ac5589ed8b622256a1374d58297395ced73d22f89":
         raise ValueError("original section profiles drift")
     section_rows=[item for _,_,item in captures]
+    section_digest=hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False) for r in section_rows).encode("ascii")).hexdigest()
+    if section_digest!="516a00a6131c44ace7988ad5757642c6a61e80397ac8719cb48a1606ed2883c0":
+        raise ValueError("qualified P4 comparison drift")
     section_counts=defaultdict(Counter)
     for item in section_rows:
         a,b=item["before"]["result"],item["after"]["result"]
@@ -255,9 +264,13 @@ def main():
             print(json.dumps({"schema":"v3_music_section_research_row_v1",**item},sort_keys=True,allow_nan=False))
     print(json.dumps({"schema":"v3_music_section_research_v1","cases":len(section_rows),
                       "by_family":{k:dict(v) for k,v in section_counts.items()},
-                      "result_rows_sha256":hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False) for r in section_rows).encode("ascii")).hexdigest(),
+                      "result_rows_sha256":section_digest,
                       "pcm_manifest_sha256":digest,"profile_sha256":profile_digest,
                       "product_change":"NONE","native":"NOT_RUN","acceptance":"NOT_ATTESTED"},sort_keys=True,allow_nan=False))
+    prospective_report=prospective.summarize(prospective_rows,{r["pcm_sha256"] for r in rows})
+    for item in prospective_rows:
+        print(json.dumps({"schema":"v3_music_prospective_stress_row_v1",**item},sort_keys=True,allow_nan=False))
+    print(json.dumps(prospective_report,sort_keys=True,allow_nan=False))
     for item in diagnostics:
         print(json.dumps({"schema":"v3_music_section_profile_row_v1",**item},sort_keys=True,allow_nan=False))
     print(json.dumps({"schema":"v3_music_section_profile_v1","selected_cases":len(diagnostics),

@@ -247,3 +247,29 @@ change, no native writer or Hold bypass, no tuning of frozen labels or
 thresholds. New exact CI pending. Next independent prospective and native
 qualification before any production arbitration; performance NOT_MEASURED,
 second independent context OPEN.
+
+
+## P5 — frozen prospective public stress corpus
+
+P4 exact 846194cb / run 48178584862: GCC and Clang 48/48 full original
+ASan/UBSan suites, 10026 assertions each, complete 1000-case paired report
+identical digest 516a00a6131c44ace7988ad5757642c6a61e80397ac8719cb48a1606ed2883c0.
+15 wrong octaves corrected (13 breaks, 1 straight, 1 meter7), zero new wrong
+or lost correct, 5 wrong remain. No hold bypass. No artifacts. Existing
+frozen Legacy native diagnostic still fails separately.
+
+New P5 separate deterministic 300-case public stress corpus: six previously
+unused tempi, five variations, ten families (accent variation, stronger
+subdivision, alternating backbeat, two off-grid gaps, syncopation, section
+gain change, octave tempo switch, tempo ramp, simultaneous 3:2, irregular).
+Different transient envelopes, timbres, phase, noise, and seed. Same original
+compiled C++ analyzer reused; only PCM reaches it. Fixed declared generator
+reference policy: scalar for first six families, non-scalar for last four,
+separate dual-layer pair measurement. Exact 300-case inventory, unique PCM,
+no overlap with original 1000, full baseline/P3/P4 paired per-case results
+and adverse changes logged without imposing an accuracy PASS. Keep original
+1000 row, section profile and qualified P4 paired digests mandatory. No
+algorithm, threshold, hold, writer or native code changes. This is a new
+public development corpus frozen before its first measurement, not an
+independent reviewer or private blind acceptance. P5 actual results pending;
+performance NOT_MEASURED, independent second review OPEN.
