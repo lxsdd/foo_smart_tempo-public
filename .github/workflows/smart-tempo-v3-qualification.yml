@@ -353,7 +353,9 @@ jobs:
       - name: Run first ten balanced public musical shards through both original engines
         shell: pwsh
         run: |
-          for ($shard=0; $shard -lt 10; $shard++) {
+          # Reproduce the first unqualified shard before repeating the
+          # already admitted first five. All ten remain mandatory for PASS.
+          foreach ($shard in @(5,0,1,2,3,4,6,7,8,9)) {
             $corpus = Join-Path $env:V3_MUSIC_CORPUS ('shard-{0:D2}' -f $shard)
             $manifest = Join-Path $corpus 'input_manifest.json'
             $sha = (Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash.ToLowerInvariant()

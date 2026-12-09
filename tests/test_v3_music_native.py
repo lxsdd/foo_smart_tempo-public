@@ -226,6 +226,40 @@ class MusicNativeTests(unittest.TestCase):
         self.assertEqual(len(wav),768044)
         self.assertNotEqual(hashlib.sha256(pcm).hexdigest(),normalized_float32_pcm_sha256(pcm))
 
+    def test_legacy_parity_failure_localizes_admitted_synthetic_observations(self):
+        import json
+        import score_smart_tempo_v3_music_shard as s
+        current=manifest(5);current["schema"]=m.EXTENDED_SCHEMA
+        for i,row in enumerate(current["fixtures"],m.index_base(5,m.EXTENDED_SCHEMA)):
+            row.update(index=i,file=f"fixture_{i:03d}.wav")
+        ids=m.validate_manifest(current)
+        # Isolated post-admission gate test, not original-host evidence.
+        def selected(cid):
+            return {"case_id":cid,"held":False,"bpm":120.,
+                    "source":{"source_id":"c5","index":2,"stage":"policy_eligibility"},
+                    "sdk_returned_frames":320000,"analysis_consumed_frames":320000,
+                    "seek_count":1,"unique_covered_seconds":20.}
+        maps=[{cid:selected(cid) for cid in ids} for _ in range(2)]
+        first,second,third=list(ids)[:3]
+        maps[1][first]["bpm"]=120.19
+        maps[1][third]["source"]["index"]=3
+        s.require_legacy_terminal_parity(current,maps,"123","1")
+        maps[1][first]["bpm"]=120.21
+        maps[1][second].update(held=True,bpm=None,source=None)
+        with self.assertRaisesRegex(ValueError,"Legacy music shard terminal architecture mismatch") as exc:
+            s.require_legacy_terminal_parity(current,maps,"123","1")
+        d=json.loads(str(exc.exception).split(": ",1)[1])
+        self.assertEqual((d["shard"],d["run_id"],d["attempt"]),(5,"123","1"))
+        self.assertEqual([x["case_id"] for x in d["mismatches"]],[first,second])
+        self.assertEqual([x["kind"] for x in d["mismatches"]],["terminal_bpm","hold_state"])
+        a,b=d["mismatches"]
+        self.assertEqual((a["index"],a["pcm16_sha256"]),(ids[first]["index"],ids[first]["pcm16_sha256"]))
+        self.assertEqual((a["x86"]["bpm"],a["x64"]["bpm"]),(120.,120.21))
+        self.assertEqual(a["x86"]["source"]["index"],2)
+        self.assertIsNone(b["x64"]["source"])
+        self.assertNotIn("reference",json.dumps(d))
+        self.assertNotIn("file",json.dumps(d))
+
     def test_scoring_after_original_admission(self):
         import score_smart_tempo_v3_music_shard as s
         from unittest.mock import patch

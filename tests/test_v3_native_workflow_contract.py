@@ -78,7 +78,7 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertIn("Oracle leaked into combined carrier header",render)
         step=WORKFLOW.split("Run first ten balanced public musical shards through both original engines",1)[1].split(
             "Assert source-only and no uploaded-artifact boundary",1)[0]
-        for token in ("$shard -lt 10","@('Win32','x64')","-Variant legacy","-MusicManifestSha $sha",
+        for token in ("foreach ($shard in @(5,0,1,2,3,4,6,7,8,9))","@('Win32','x64')","-Variant legacy","-MusicManifestSha $sha",
                       "score_smart_tempo_v3_music_shard.py score","score_smart_tempo_v3_music_batch.py",
                       "--two-batches","--qualification-sha $env:GITHUB_SHA","if ($LASTEXITCODE -ne 0)"):
             self.assertIn(token,step)

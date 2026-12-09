@@ -35,6 +35,29 @@ def outcome(case,bpm):
         return "held"
     return "correct" if any(abs(bpm-t)<=shard.matrix.TOLERANCE for t in ref) else "wrong"
 
+def require_legacy_terminal_parity(m,maps,run_id,attempt):
+    """Report only admitted public synthetic carrier observations before failing.
+
+    The parity predicate is unchanged. No reference BPM, raw trace, file path,
+    or invented common Legacy result is used to explain a divergence.
+    """
+    conflicts=[]
+    def terminal(c):
+        return {key:c[key] for key in ("held","bpm","source","sdk_returned_frames",
+                                      "analysis_consumed_frames","seek_count","unique_covered_seconds")}
+    for cid,carrier in shard.validate_manifest(m).items():
+        a,b=maps[0][cid],maps[1][cid]
+        if a["held"]!=b["held"] or (not a["held"] and abs(a["bpm"]-b["bpm"])>.20):
+            conflicts.append({"case_id":cid,"index":carrier["index"],
+                              "pcm16_sha256":carrier["pcm16_sha256"],
+                              "kind":"hold_state" if a["held"]!=b["held"] else "terminal_bpm",
+                              "x86":terminal(a),"x64":terminal(b)})
+    if conflicts:
+        raise ValueError("Legacy music shard terminal architecture mismatch: "+
+                         json.dumps({"schema":"smart_tempo_v3_legacy_parity_failure_v1",
+                                     "shard":m["shard"],"run_id":run_id,"attempt":attempt,
+                                     "mismatches":conflicts},sort_keys=True,allow_nan=False))
+
 def admit(m,runs,run_id,attempt):
     if len(runs)!=4:
         raise ValueError("four native runs required")
@@ -43,10 +66,7 @@ def admit(m,runs,run_id,attempt):
     old=[audit_legacy(m,r,run_id,attempt,a,music_shard=True)
          for r,a in zip((lw,lx),("x86","x64"))]
     maps=[{c["case_id"]:c for c in r["cases"]} for r in old]
-    for cid in shard.validate_manifest(m):
-        a,b=maps[0][cid],maps[1][cid]
-        if a["held"]!=b["held"] or (not a["held"] and abs(a["bpm"]-b["bpm"])>.20):
-            raise ValueError("Legacy music shard terminal architecture mismatch")
+    require_legacy_terminal_parity(m,maps,run_id,attempt)
     return p,maps
 
 def reject_mutations(m,runs,run_id,attempt):

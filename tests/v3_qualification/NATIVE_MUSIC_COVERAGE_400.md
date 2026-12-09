@@ -20,3 +20,24 @@ permissions or artifact upload. The 120-minute existing timeout remains;
 actual runtime, all new shard witness controls and qualification are
 NOT_RUN until the new exact-SHA workflow completes. Local source review
 is not an independent second review; performance NOT_MEASURED.
+
+
+## Observed architecture divergence — 2026-12-09
+
+Exact run 48324273687, job 148374983076, receiver c3ade778: shards
+0–4 each emitted admitted paired score receipts; shard 5 completed four
+40-case original-host runs, then failed the unchanged Legacy terminal
+architecture parity predicate in admit(). V3 architecture audit and
+both Legacy receipt audits precede that predicate. The failed run did
+not log case-level divergence values. No complete 400-case PASS, no
+proof of a V3 divergence, no conclusion about root cause.
+
+Receiver-only correction: identify every divergent admitted synthetic
+case, exact carrier hash and compiled index, actual per-architecture
+BPM/Hold/source and sampling counters before rejecting the shard. The
+existing Legacy parity predicate and all mandatory gates are unchanged.
+Run shard 5 first to avoid repeating the previously admitted five
+before reproducing this blocker; all ten are still required for any
+complete PASS. If the divergence is confirmed, preserve it as a frozen
+reference limitation and do not claim a successful 400-case gate or
+modify the frozen comparator. No engine-pin or production change.
