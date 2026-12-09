@@ -165,6 +165,8 @@ def summarize(corpus,rows,baseline):
         raise ValueError("layer trial paired cohort")
     totals=defaultdict(Counter)
     topology=defaultdict(Counter)
+    frame_totals=defaultdict(Counter)
+    frame_rows=[]
     discrete=[]
     for r in rows:
         c=totals[r["family"]];c["cases"]+=1
@@ -184,6 +186,27 @@ def summarize(corpus,rows,baseline):
                 topo["incident_witness_pair_reference"]+=int(r["pair_reference"])
             if trial["strict"] is not None:
                 topo[graph["category"]+"_"+r["strict"]["result"]]+=1
+        frame=frame_totals[r["family"]]
+        frame["cases"]+=1
+        witness=None if trial is None else trial["frame_witness"]
+        frame_rows.append({"case_id":r["case_id"],"pcm_sha256":r["pcm_sha256"],
+                           "frame_sha256":None if witness is None else witness["frame_sha256"]})
+        if witness is not None:
+            pairs=witness["pairs"]
+            frame["qualified_cases"]+=1
+            frame["qualified_"+r["strict"]["result"]]+=1
+            frame["compared_rivals"]+=len(pairs)
+            frame["rivals_exact_subset"]+=sum(x["rival_only"]==0 for x in pairs)
+            frame["rivals_exact_duplicate"]+=sum(x["rival_only"]==x["proposed_only"]==0 for x in pairs)
+            frame["rivals_with_region"]+=sum(bool(x["regions"][1]) for x in pairs)
+            frame["rivals_with_separate_region"]+=sum(x["separate_regions"] for x in pairs)
+            for name,predicate in (("all_rivals_subset",all(x["rival_only"]==0 for x in pairs)),
+                                  ("rival_region",any(x["regions"][1] for x in pairs)),
+                                  ("separate_region",any(x["separate_regions"] for x in pairs))):
+                if predicate:
+                    frame["case_"+name]+=1
+                    frame["case_"+name+"_"+r["strict"]["result"]]+=1
+                    frame["case_"+name+"_pair_reference"]+=int(r["pair_reference"])
         if trial:
             c["energy_route_"+trial["energy_route"]]+=1
             c["strict_gate_"+trial["strict_gate"]]+=1
@@ -202,13 +225,25 @@ def summarize(corpus,rows,baseline):
                          "edges":None if trial is None else [{k:e[k] for k in ("sources","ratio","measured","distinct","regions")} for e in trial["edges"]]})
         if trial and (r["family"] in ("syncopation","syncopated") or r["guarded"]["source"] is not None):
             print(json.dumps({"schema":"v3_music_layer_trial_row_v1","corpus":corpus,**r},sort_keys=True,allow_nan=False))
+    digest=hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False) for r in discrete).encode("ascii")).hexdigest()
+    frozen={"original":"15b6bbd4b1cc810ebbd37dc11cb862b765b036581659b4322695611d0abe3336",
+            "prospective":"cf21f9c6df7b8d04b5d53ce0448e6999d890d39656cb73efe1d5af0b62c1518b"}
+    if digest!=frozen.get(corpus):
+        raise ValueError("qualified P9 outcome drift: "+digest)
     print(json.dumps({"schema":"v3_music_layer_trial_v1","corpus":corpus,"cases":len(rows),
          "by_family":{k:dict(v) for k,v in totals.items()},
-         "discrete_sha256":hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False) for r in discrete).encode("ascii")).hexdigest(),
+         "discrete_sha256":digest,
          "native":"NOT_RUN","product_change":"NONE","acceptance":"NOT_ATTESTED"},sort_keys=True,allow_nan=False))
 
     print(json.dumps({"schema":"v3_music_layer_topology_v1","corpus":corpus,"cases":len(rows),
          "by_family":{k:dict(v) for k,v in topology.items()},
          "scope":"admitted_edge_connectivity_and_incident_witness_only",
          "decision_change":"NONE","equivalence":"NOT_INFERRED","native":"NOT_RUN"},
+         sort_keys=True,allow_nan=False))
+
+    print(json.dumps({"schema":"v3_music_conflict_frames_v1","corpus":corpus,"cases":len(rows),
+         "by_family":{k:dict(v) for k,v in frame_totals.items()},
+         "frame_identity_sha256":hashlib.sha256(json.dumps(frame_rows,separators=(",",":"),sort_keys=True).encode("ascii")).hexdigest(),
+         "scope":"original raw matched-frame sets and existing exclusive regional witness",
+         "region_reextraction":"NOT_INDEPENDENT","decision_change":"NONE","native":"NOT_RUN"},
          sort_keys=True,allow_nan=False))

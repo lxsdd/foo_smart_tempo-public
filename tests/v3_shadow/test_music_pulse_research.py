@@ -289,6 +289,46 @@ class PulseResearchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             trial.conflict_topology(a,[],False)
 
+    def test_conflict_frame_witness_complete_source_partition(self):
+        import music_conflict_frame_witness as w
+        a,b,c=([4,32769,i] for i in (2,3,4))
+        board={tuple(a):72.,tuple(b):48.,tuple(c):144.}
+        # 40 original frames, two disjoint sections of exclusive evidence.
+        observed=list(range(1,39,2))
+        pa=[1,3,5,7,9,11,13,15,17,19]
+        pb=[1,3,5,7]
+        pc=[21,23,25,27,29,31,33,35,37]
+        trial={"strict":a,"edges":[{"sources":[a,b],"regions":[1,0]},
+                                  {"sources":[b,c],"regions":[0,0]}]}
+        def row(prefix,key,values):
+            return " ".join(map(str,[prefix,*key[1:],len(values),*values]))
+        rows=[row("LAYER_WITNESS",a,observed),row("WITNESS_SOURCE",a,pa),
+              row("WITNESS_SOURCE",b,pb),row("WITNESS_SOURCE",c,pc),
+              "WITNESS_REGIONS 32769 3 1 0","WITNESS_REGIONS 32769 4 1 2"]
+        result=w.admit(rows,trial,board,40)
+        self.assertEqual(result["pairs"][0]["shared"],4)
+        self.assertEqual(result["pairs"][0]["rival_only"],0)
+        self.assertEqual(result["pairs"][1]["proposed_only"],10)
+        self.assertTrue(result["pairs"][1]["separate_regions"])
+        for x in result["pairs"]:
+            self.assertEqual(sum(sum(b) for b in x["bins"]),len(observed))
+        self.assertEqual(w.split(["LAYER_EDGE placeholder",*rows]),(["LAYER_EDGE placeholder"],rows))
+        self.assertEqual(w.admit(["LAYER_WITNESS NONE"],None,board,40),None)
+        for bad in (rows[:-1],rows+[rows[-1]],rows[:2]+rows[3:],
+                    [row("LAYER_WITNESS",b,observed),*rows[1:]],
+                    rows[:3]+[row("WITNESS_SOURCE",c,[2,23])]+rows[4:],
+                    rows[:3]+[row("WITNESS_SOURCE",c,[21,21])]+rows[4:],
+                    rows[:4]+["WITNESS_REGIONS 32769 3 1 2",rows[5]],
+                    rows[:4]+["WITNESS_REGIONS 32769 3 2 0",rows[5]],
+                    rows[:-1]+["WITNESS_REGIONS 32769 99 1 2"],
+                    rows[:1]+[rows[2],rows[1]]+rows[3:]):
+            with self.assertRaises(ValueError):
+                w.admit(bad,trial,board,40)
+        with self.assertRaises(ValueError):
+            w.admit(rows,None,board,40)
+        with self.assertRaises(ValueError):
+            w.split(rows+rows)
+
     def test_existing_metric_preference_unchanged(self):
         r=pulse.parse(receipt(head="HOLD spectral_cover_grid_conflict",previous="PREFERENCE 4 32769 2 72"))
         x=pulse.evaluate(pulse.matrix.cases()[0],r)

@@ -14,6 +14,7 @@ import music_tactus_research as metric
 import music_prospective_matrix as prospective
 import music_pulse_fates as fates
 import music_layer_conflict_trial as conflicts
+import music_conflict_frame_witness as frame_witness
 
 ROOT=Path(__file__).resolve().parent
 
@@ -311,10 +312,14 @@ def analyze_pcm(binary,pcm,case):
     if p.returncode or p.stderr:
         raise RuntimeError(f"{case[0]} analyzer failed: {p.stderr[-500:]!r}")
     original,trial_rows=conflicts.split_trial(p.stdout.decode("ascii"))
+    trial_rows,witness_rows=frame_witness.split(trial_rows)
     original,trace_rows=fates.split_trace(original)
     receipt,profile,actual,witness,observed=parse_transition_research(original)
     trace=fates.admit(trace_rows,receipt)
     trial=conflicts.admit(trial_rows,receipt,trace)
+    witness=frame_witness.admit(witness_rows,trial,receipt[0][0][2],matrix.FRAMES)
+    if trial is not None:
+        trial["frame_witness"]=witness
     row=evaluate_strict(case,receipt)
     row["pcm_sha256"]=hashlib.sha256(pcm).hexdigest()
     section=evaluate_section(case,receipt,row,actual)

@@ -460,3 +460,26 @@ pass, no threshold, engine, native protocol or decision change; existing
 P9 discrete outcome digests untouched. Positive and negative graph tests
 added to the existing portable CI contract. New full CI and independent
 review pending; performance NOT_MEASURED.
+
+
+## P11 — direct observed-event relation to every conflict rival
+
+P10 adds descriptive graph topology, but a graph edge is not proof of
+acoustic equivalence. P11 collects the actual raw-board matched-frame sets
+for the qualified proposal and every distinct original conflict endpoint.
+On incident edges reuse the already captured regional witness; for all
+other endpoints evaluate the same existing exclusive-frame regional
+witness against the proposal directly. No new FFT/decoder pass or threshold.
+The new portable-only receipt includes the observed raw onset frames,
+ordered source identities, exact matched frames, and regional masks.
+Independent Python admission verifies source set/order, observed membership,
+unique sorted frame extent, incident-mask equality and minimum exclusive
+support. Four disjoint observed-time sections partition shared, proposal-only,
+rival-only and neither frames; report exact subsets, duplicates, separately
+witnessed rivals and case-level outcomes after reference scoring. These
+are descriptive counts, not equivalence, causality or a release arm.
+Raw onset/match and spectral masks come from original capture; this is not
+independent re-extraction of the audio or native host evidence. Existing P9
+full outcome digests now explicitly pinned for both cohorts. P10 and P11
+do not modify terminal decisions or frozen Legacy source. Performance
+NOT_MEASURED; original-host P11 and independent review OPEN.
