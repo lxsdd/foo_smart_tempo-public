@@ -41,3 +41,33 @@ before reproducing this blocker; all ten are still required for any
 complete PASS. If the divergence is confirmed, preserve it as a frozen
 reference limitation and do not claim a successful 400-case gate or
 modify the frozen comparator. No engine-pin or production change.
+
+
+## Confirmed frozen Legacy divergence and complete diagnostic collection
+
+Exact receiver 38d5254094d033abbdbc01b1edb1abc958191ca9, native run
+48335849337 / job 148416561125: the initial frozen 48-observation
+comparison and all preceding original-host gates passed. Shard 5 then
+completed all four 40-case original-host runs; V3 architecture parity
+and both Legacy receipt audits preceded the rejection. One divergent
+synthetic case m1_0614, compiled index 238, PCM16 SHA256
+544a3599e700b634b5620fcba9e40430d08c7a0c0826dd9563c75544d7896676:
+Legacy x86 204.99 BPM, c38/index 0/policy_eligibility; x64 204.75 BPM,
+c43/index 17/candidate_transform. Both consumed 16000000 analysis
+frames, returned 16012800 SDK frames, 50 seeks and 20 seconds unique
+coverage. Difference 0.24 BPM exceeds the unchanged 0.20 predicate.
+Zero artifacts. This is a confirmed frozen reference limitation, not
+a V3 parity failure or a proven explanation of the Legacy root cause.
+
+The receiver now distinguishes the typed Legacy-only parity exception
+from all other failures. Only that exception yields diagnostic exit 3
+after original receipt admission; no score receipt or label scoring is
+emitted for the rejected shard. The existing job continues collecting
+the remaining mandatory shards on the same run and attempt, while
+every other scorer error still aborts. Any recorded parity rejection
+throws before batch aggregation, so a failed shard can never produce
+an admitted 400-case report. No Legacy, engine pin, parity predicate,
+threshold, writer, timeout, runner, trigger, permissions or artifact
+policy change. The new tests cover typed vs generic failure and the
+workflow ordering. Native execution and independent second review of
+this change are pending; no product acceptance or performance claim.

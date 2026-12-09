@@ -35,6 +35,11 @@ def outcome(case,bpm):
         return "held"
     return "correct" if any(abs(bpm-t)<=shard.matrix.TOLERANCE for t in ref) else "wrong"
 
+LEGACY_PARITY_REJECTED_EXIT=3
+
+class LegacyTerminalParityError(ValueError):
+    """Both original receipt sets were admitted, but frozen Legacy disagrees."""
+
 def require_legacy_terminal_parity(m,maps,run_id,attempt):
     """Report only admitted public synthetic carrier observations before failing.
 
@@ -53,7 +58,7 @@ def require_legacy_terminal_parity(m,maps,run_id,attempt):
                               "kind":"hold_state" if a["held"]!=b["held"] else "terminal_bpm",
                               "x86":terminal(a),"x64":terminal(b)})
     if conflicts:
-        raise ValueError("Legacy music shard terminal architecture mismatch: "+
+        raise LegacyTerminalParityError("Legacy music shard terminal architecture mismatch: "+
                          json.dumps({"schema":"smart_tempo_v3_legacy_parity_failure_v1",
                                      "shard":m["shard"],"run_id":run_id,"attempt":attempt,
                                      "mismatches":conflicts},sort_keys=True,allow_nan=False))
@@ -159,7 +164,7 @@ def score(m,runs,run_id,attempt,qualification_sha):
             "actual_mutations_rejected":rejected,"pulse_mutations_rejected":pulse_mutations,
             "research_is_nonterminal":True,"performance_comparison":"NOT_MEASURED","product_acceptance":"NOT_ATTESTED"}
 
-def main():
+def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     sub=p.add_subparsers(dest="action",required=True)
     for action in ("validate","score"):
@@ -171,14 +176,20 @@ def main():
                 a.add_argument("--"+name,type=Path,required=True)
             for name in ("run-id","attempt","qualification-sha"):
                 a.add_argument("--"+name,required=True)
-    a=p.parse_args()
+    a=p.parse_args(argv)
     m=checked_manifest(a.manifest,a.sha)
     if a.action=="score":
         runs=[json.loads(path.read_text(encoding="utf-8-sig")) for path in
               (a.v3_win32,a.v3_x64,a.legacy_win32,a.legacy_x64)]
-        report=score(m,runs,a.run_id,a.attempt,a.qualification_sha)
+        try:
+            report=score(m,runs,a.run_id,a.attempt,a.qualification_sha)
+        except LegacyTerminalParityError as exc:
+            # Diagnostic only: do not emit a score receipt or access labels.
+            print(str(exc))
+            return LEGACY_PARITY_REJECTED_EXIT
         report["manifest_sha256"]=a.sha
         print(json.dumps(report,sort_keys=True,allow_nan=False))
+    return 0
 
 if __name__=="__main__":
-    main()
+    raise SystemExit(main())

@@ -85,6 +85,30 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertNotIn("continue-on-error",step)
         self.assertIn("smart_tempo_v3_music_shard_inputs_v3",RUNNER)
 
+    def test_legacy_parity_diagnostic_continuation_cannot_admit_batch(self):
+        step=WORKFLOW.split("Run first ten balanced public musical shards through both original engines",1)[1].split(
+            "Assert source-only and no uploaded-artifact boundary",1)[0]
+        self.assertIn("$legacyParityRejected = @()",step)
+        for token in ("$scoreExit = $LASTEXITCODE","if ($scoreExit -eq 3)",
+                      "$legacyParityRejected += $shard","              continue\n",
+                      "if ($scoreExit -ne 0) { throw",
+                      "Set-Content -LiteralPath (Join-Path $corpus 'score.json')",
+                      "if ($legacyParityRejected.Count -gt 0) {",
+                      "throw ('Frozen Legacy architecture parity rejected music shards:",
+                      "score_smart_tempo_v3_music_batch.py"):
+            self.assertIn(token,step)
+        ordered=("$scoreExit = $LASTEXITCODE","if ($scoreExit -eq 3)",
+                 "$legacyParityRejected += $shard","              continue\n",
+                 "if ($scoreExit -ne 0) { throw","Set-Content -LiteralPath",
+                 "if ($legacyParityRejected.Count -gt 0) {",
+                 "throw ('Frozen Legacy architecture parity rejected music shards:",
+                 "score_smart_tempo_v3_music_batch.py")
+        positions=[step.index(token) for token in ordered]
+        self.assertEqual(positions,sorted(positions))
+        self.assertNotIn("continue-on-error",step)
+        self.assertEqual(step.count("$legacyParityRejected = @()"),1)
+        self.assertEqual(step.count("score_smart_tempo_v3_music_batch.py"),1)
+
     def test_both_real_host_architectures_and_exact_receipt_audits_are_mandatory(self):
         for token in ("Run real Win32 foobar2000 decoder", "Run real x64 foobar2000 decoder",
                       "Audit exact Win32 native receipts", "Audit exact x64 native receipts",

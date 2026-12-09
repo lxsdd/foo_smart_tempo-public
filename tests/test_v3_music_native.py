@@ -246,7 +246,7 @@ class MusicNativeTests(unittest.TestCase):
         s.require_legacy_terminal_parity(current,maps,"123","1")
         maps[1][first]["bpm"]=120.21
         maps[1][second].update(held=True,bpm=None,source=None)
-        with self.assertRaisesRegex(ValueError,"Legacy music shard terminal architecture mismatch") as exc:
+        with self.assertRaisesRegex(s.LegacyTerminalParityError,"Legacy music shard terminal architecture mismatch") as exc:
             s.require_legacy_terminal_parity(current,maps,"123","1")
         d=json.loads(str(exc.exception).split(": ",1)[1])
         self.assertEqual((d["shard"],d["run_id"],d["attempt"]),(5,"123","1"))
@@ -259,6 +259,33 @@ class MusicNativeTests(unittest.TestCase):
         self.assertIsNone(b["x64"]["source"])
         self.assertNotIn("reference",json.dumps(d))
         self.assertNotIn("file",json.dumps(d))
+
+    def test_only_typed_legacy_parity_rejection_gets_diagnostic_exit(self):
+        import io
+        import json
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+        import score_smart_tempo_v3_music_shard as s
+        args=["score","--manifest","input_manifest.json","--sha","b"*64,
+              "--v3-win32","v3-w.json","--v3-x64","v3-x.json",
+              "--legacy-win32","legacy-w.json","--legacy-x64","legacy-x.json",
+              "--run-id","123","--attempt","1","--qualification-sha","a"*40]
+        with patch.object(s,"checked_manifest",return_value=manifest()), \
+                patch.object(s.Path,"read_text",return_value="{}"):
+            output=io.StringIO()
+            message="Legacy music shard terminal architecture mismatch: {}"
+            with patch.object(s,"score",side_effect=s.LegacyTerminalParityError(message)), \
+                    redirect_stdout(output):
+                self.assertEqual(s.main(args),3)
+            self.assertEqual(output.getvalue().strip(),message)
+            self.assertNotIn("manifest_sha256",output.getvalue())
+            with patch.object(s,"score",side_effect=ValueError("native receipt invalid")):
+                with self.assertRaisesRegex(ValueError,"native receipt invalid"):
+                    s.main(args)
+            output=io.StringIO()
+            with patch.object(s,"score",return_value={"schema":"test"}),redirect_stdout(output):
+                self.assertEqual(s.main(args),0)
+            self.assertEqual(json.loads(output.getvalue()),{"schema":"test","manifest_sha256":"b"*64})
 
     def test_scoring_after_original_admission(self):
         import score_smart_tempo_v3_music_shard as s

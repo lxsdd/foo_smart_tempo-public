@@ -353,8 +353,10 @@ jobs:
       - name: Run first ten balanced public musical shards through both original engines
         shell: pwsh
         run: |
-          # Reproduce the first unqualified shard before repeating the
-          # already admitted first five. All ten remain mandatory for PASS.
+          # All ten remain mandatory. Only a typed, already-audited frozen
+          # Legacy parity rejection permits diagnostic collection to continue.
+          # Any such rejection still fails the job before batch admission.
+          $legacyParityRejected = @()
           foreach ($shard in @(5,0,1,2,3,4,6,7,8,9)) {
             $corpus = Join-Path $env:V3_MUSIC_CORPUS ('shard-{0:D2}' -f $shard)
             $manifest = Join-Path $corpus 'input_manifest.json'
@@ -363,8 +365,19 @@ jobs:
               ./tests/run_smart_tempo_v3_native_probe.ps1 -Architecture $arch -ComponentDll "build/v3-host/$arch/foo_smart_tempo.dll" -CorpusRoot $corpus -OutputPath (Join-Path $corpus "music-v3-$arch.json") -EngineSha $env:V3_ENGINE_SHA -MusicManifestSha $sha
               ./tests/run_smart_tempo_v3_native_probe.ps1 -Architecture $arch -ComponentDll "build/legacy-comparator/$arch/foo_smart_tempo.dll" -CorpusRoot $corpus -OutputPath (Join-Path $corpus "music-legacy-$arch.json") -EngineSha '6b7c5445225707848b1fb42bd0bcb89bc04f4e33' -Variant legacy -MusicManifestSha $sha
             }
-            & $env:V3_PYTHON_EXE tools/score_smart_tempo_v3_music_shard.py score --manifest $manifest --sha $sha --run-id $env:GITHUB_RUN_ID --attempt $env:GITHUB_RUN_ATTEMPT --qualification-sha $env:GITHUB_SHA --v3-win32 (Join-Path $corpus 'music-v3-Win32.json') --v3-x64 (Join-Path $corpus 'music-v3-x64.json') --legacy-win32 (Join-Path $corpus 'music-legacy-Win32.json') --legacy-x64 (Join-Path $corpus 'music-legacy-x64.json') | Tee-Object -FilePath (Join-Path $corpus 'score.json')
-            if ($LASTEXITCODE -ne 0) { throw 'Music shard original-host comparison rejected' }
+            $scoreOutput = @(& $env:V3_PYTHON_EXE tools/score_smart_tempo_v3_music_shard.py score --manifest $manifest --sha $sha --run-id $env:GITHUB_RUN_ID --attempt $env:GITHUB_RUN_ATTEMPT --qualification-sha $env:GITHUB_SHA --v3-win32 (Join-Path $corpus 'music-v3-Win32.json') --v3-x64 (Join-Path $corpus 'music-v3-x64.json') --legacy-win32 (Join-Path $corpus 'music-legacy-Win32.json') --legacy-x64 (Join-Path $corpus 'music-legacy-x64.json'))
+            $scoreExit = $LASTEXITCODE
+            $scoreOutput | Write-Host
+            if ($scoreExit -eq 3) {
+              $legacyParityRejected += $shard
+              Write-Host ("SMART_TEMPO_MUSIC_SHARD_LEGACY_PARITY_REJECTED="+$shard)
+              continue
+            }
+            if ($scoreExit -ne 0) { throw 'Music shard original-host comparison rejected' }
+            $scoreOutput | Set-Content -LiteralPath (Join-Path $corpus 'score.json') -Encoding utf8
+          }
+          if ($legacyParityRejected.Count -gt 0) {
+            throw ('Frozen Legacy architecture parity rejected music shards: '+($legacyParityRejected -join ','))
           }
           & $env:V3_PYTHON_EXE tools/score_smart_tempo_v3_music_batch.py --root $env:V3_MUSIC_CORPUS --two-batches --run-id $env:GITHUB_RUN_ID --attempt $env:GITHUB_RUN_ATTEMPT --qualification-sha $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { throw 'Complete disjoint batch comparison rejected' }
