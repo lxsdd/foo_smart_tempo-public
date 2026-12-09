@@ -43,9 +43,9 @@ int main(){try{
  if(where!=std::string::npos)stripped.erase(where,stripped.size()-where-2);
  check(where!=std::string::npos&&stripped==record,"opt-in adds only research evidence without altering original receipt");
  auto corrupted=re;corrupted.pulse_research->sections[0].source.serial+=100000;
- reject([&]{(void)detail::host_result_data_json(corrupted);},"foreign research board identity rejected");
+ reject([&]{(void)smart_tempo::rhythm_r6c::detail::host_result_data_json(corrupted);},"foreign research board identity rejected");
  corrupted=re;corrupted.pulse_research->sections[0].bins[0].matched++;
- reject([&]{(void)detail::host_result_data_json(corrupted);},"forged research matched count rejected");
+ reject([&]{(void)smart_tempo::rhythm_r6c::detail::host_result_data_json(corrupted);},"forged research matched count rejected");
  corrupted=re;corrupted.pulse_research.reset();check(host_result_json(researched)==new_record,"detached research edits cannot alter sealed native receipt");
  auto silence=run(signal(rate,1,false),rate,ResearchCapture::enabled);
  check(silence.data().pulse_research&&silence.data().pulse_research->sections.empty()&&silence.data().pulse_research->research_sections.empty(),

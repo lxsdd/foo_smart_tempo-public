@@ -352,3 +352,23 @@ P6 actual exact 8ab807a2 portable CI 48185122453: both GCC and Clang
 (two of six octave-switch accepts removed, zero lost correct, four remain).
 Both complete evidence digests now hard gates for the P7 behavior-preserving
 consolidation. No analytical superiority, native P6 or real music claim.
+
+
+## P7 build correction and native P4 closure
+
+P7 11f6fc23, run 48186838994: both compiler jobs failed compiling
+ test_capture_ownership.cpp:46,48 (ambiguous detail namespace). Qualify
+ the two calls with smart_tempo::rhythm_r6c::detail. All assertions and
+ previously frozen evidence gates remain intact; no acoustic/policy edit.
+ No completed P7 corpus or runtime evidence yet. Frozen Legacy diagnostic
+ remains separately red. Zero artifacts.
+
+Native P4 receiver 9e136157, push run 48183742928, job 147893214164:
+ all 29 steps PASS, zero artifacts, original P4 MSVC Win32/x64 PASS;
+ engine 846194cba946f392c59643758240672cac561e7a, 200 paired music cases
+ and 800 host observations, exact per-case architecture parity, 11 rejected
+ actual mutations per shard. Legacy 82/160 correct, 78 wrong; v3 terminal
+ 24 correct, 4 wrong, 132 held; metric recommendation 80 correct, 4 wrong,
+ 76 held, all 40 nonscalar held (Legacy 32 accepts). This is P4 source
+ qualification, not native P4 pulse or P6 recommendation evidence. P7
+ receiver integration remains pending. Independent review OPEN.
