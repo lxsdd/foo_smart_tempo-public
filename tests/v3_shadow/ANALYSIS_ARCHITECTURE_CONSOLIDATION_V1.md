@@ -483,3 +483,18 @@ independent re-extraction of the audio or native host evidence. Existing P9
 full outcome digests now explicitly pinned for both cohorts. P10 and P11
 do not modify terminal decisions or frozen Legacy source. Performance
 NOT_MEASURED; original-host P11 and independent review OPEN.
+
+
+### P11 integration correction
+
+Exact P11 4b8396b5 / run 48322734412: both portable full C++ manifest
+and 18 Python component contracts PASS; both complete matrix steps FAIL
+with transition scalar profile coverage. Source-confirmed integration
+regression: the newly admitted conflict frame witness overwrote the
+existing section transition witness in analyze_pcm. Separate these two
+values by name and add full analyzer-output-to-evaluation regression
+fixtures for terminal scalar/no conflict witness and held conflict/no
+transition witness, with negative missing profile and forged region cases.
+The regression uses simulated process output; actual PCM parity still
+requires the complete real matrix on both compilers. No gate weakened,
+no DSP or decision change. New exact CI pending.

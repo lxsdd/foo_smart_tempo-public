@@ -329,6 +329,56 @@ class PulseResearchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             w.split(rows+rows)
 
+    def test_analysis_keeps_transition_and_conflict_witnesses_separate(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        case=pulse.matrix.cases()[0]
+        pcm=bytes(pulse.matrix.FRAMES*2)
+        def run(rows):
+            output=SimpleNamespace(returncode=0,stderr=b"",stdout=("\n".join(rows)+"\n").encode("ascii"))
+            with patch.object(pulse.subprocess,"run",return_value=output):
+                return pulse.analyze_pcm("unused-test-process",pcm,case)
+        # Terminal case: a section profile exists, a conflict witness does not.
+        rows=receipt(head="SELECT 4 32769 2 72 base_unchanged").splitlines()
+        sections=[]
+        for serial in (2,3,4):
+            for i in range(4):
+                start=i*96000
+                sections.append(f"SECTION 4 32769 {serial} {start} {start+96000} 4 2 2 2.0 1.0 0.5 {start+1} {start+2}")
+        terminal=rows[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS NONE","SECTION_PREFERENCE NONE"]+sections+[
+            "TRANSITION NONE","FATE_ROUTE terminal not_applicable NONE",
+            "LAYER_TRIAL NONE","LAYER_WITNESS NONE",rows[-1]]
+        result=run(terminal)
+        self.assertEqual(result[3]["profile"],result[1])
+        self.assertIsNotNone(result[3]["profile"])
+        self.assertEqual(result[3]["after"]["bpm"],72.)
+        self.assertIsNone(result[5]["trial"])
+        # Conflict case: a conflict frame witness exists, but no scalar
+        # transition profile may be fabricated for the original Hold.
+        rows=receipt(layers="LAYERS 4 32769 2 72 4 32769 3 48").splitlines()
+        conflict=rows[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS UNRESOLVED","SECTION_PREFERENCE NONE",
+            "TRANSITION NONE","FATE_ROUTE layer_conflict layer_rejected NONE",
+            "LAYER_TRIAL 32769 2 32769 2 32769 2 1",
+            "TRY_FATE_ROUTE recommended qualified 32769 2",
+            "TRY_FATE 4 32769 2 72 admitted .8 .9 .5 .8 .8",
+            "TRY_FATE 4 32769 3 48 admitted .8 .9 .5 .5 .5",
+            "TRY_FATE 4 32769 4 144 occupancy .5 .9 .5 - -",
+            "LAYER_EDGE 32769 2 32769 3 3 2 1 1 1 0 4 .8 .5 .8 .5 .8 .5 .8 .5",
+            "LAYER_WITNESS 32769 2 12 1 2 3 4 5 6 7 8 9 10 11 12",
+            "WITNESS_SOURCE 32769 2 10 1 2 3 4 5 6 7 8 9 10",
+            "WITNESS_SOURCE 32769 3 4 1 2 3 4",
+            "WITNESS_REGIONS 32769 3 1 0",rows[-1]]
+        result=run(conflict)
+        self.assertIsNone(result[3]["profile"])
+        self.assertIsNone(result[3]["after"]["bpm"])
+        self.assertEqual(result[5]["trial"]["frame_witness"]["pairs"][0]["proposed_only"],6)
+        self.assertEqual(result[5]["strict"]["bpm"],72.)
+        bad=conflict[:-2]+[conflict[-2].replace("1 0","1 2"),conflict[-1]]
+        with self.assertRaises(ValueError):
+            run(bad)
+        with self.assertRaises(ValueError):
+            run([x for x in terminal if not x.startswith("SECTION ")])
+
     def test_existing_metric_preference_unchanged(self):
         r=pulse.parse(receipt(head="HOLD spectral_cover_grid_conflict",previous="PREFERENCE 4 32769 2 72"))
         x=pulse.evaluate(pulse.matrix.cases()[0],r)

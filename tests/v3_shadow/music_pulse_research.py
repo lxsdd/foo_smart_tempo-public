@@ -314,16 +314,16 @@ def analyze_pcm(binary,pcm,case):
     original,trial_rows=conflicts.split_trial(p.stdout.decode("ascii"))
     trial_rows,witness_rows=frame_witness.split(trial_rows)
     original,trace_rows=fates.split_trace(original)
-    receipt,profile,actual,witness,observed=parse_transition_research(original)
+    receipt,profile,actual,transition_witness,observed=parse_transition_research(original)
     trace=fates.admit(trace_rows,receipt)
     trial=conflicts.admit(trial_rows,receipt,trace)
-    witness=frame_witness.admit(witness_rows,trial,receipt[0][0][2],matrix.FRAMES)
+    conflict_witness=frame_witness.admit(witness_rows,trial,receipt[0][0][2],matrix.FRAMES)
     if trial is not None:
-        trial["frame_witness"]=witness
+        trial["frame_witness"]=conflict_witness
     row=evaluate_strict(case,receipt)
     row["pcm_sha256"]=hashlib.sha256(pcm).hexdigest()
     section=evaluate_section(case,receipt,row,actual)
-    transition=evaluate_transition(case,receipt,section,witness,observed)
+    transition=evaluate_transition(case,receipt,section,transition_witness,observed)
     return row,profile,section,transition,fates.evaluate(case,receipt,trace,row["pcm_sha256"],transition["after"]["result"]),conflicts.evaluate(case,receipt,trial,transition)
 
 def run_case(binary,case):
