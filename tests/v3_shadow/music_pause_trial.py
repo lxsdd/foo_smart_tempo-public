@@ -47,6 +47,25 @@ def pcm_peak(pcm,begin,end):
         peak=max(peak,total)
     return math.sqrt(peak/n)/32768
 
+def replay_gaps(events,pcm):
+    # Replay every adjacent pair on the emitted original raw event clock.
+    # This proves gap completeness relative to that clock, not independent
+    # onset extraction. All acoustic RMS values come from the input PCM.
+    radius=int(.045*matrix.RATE);guard=2*radius
+    gaps=[]
+    for a,b in zip(events,events[1:]):
+        if b-a<2*matrix.RATE+2*guard:
+            continue
+        lo,hi=a+guard,b-guard
+        left=pcm_peak(pcm,max(0,a-radius),min(matrix.FRAMES,a+radius+1))
+        right=pcm_peak(pcm,max(0,b-radius),min(matrix.FRAMES,b+radius+1))
+        if min(left,right)<=1e-12:
+            continue
+        peak=pcm_peak(pcm,lo,hi)
+        if peak<=.1*min(left,right):
+            gaps.append((a,b,lo,hi,peak,left,right))
+    return gaps
+
 def spans(gaps):
     if not gaps:
         return []
@@ -99,11 +118,22 @@ def admit(lines,board,pcm):
             raise ValueError("pause foreign global source")
         return list(key)
     proposed=source(h[4:6]);chosen=source(h[6:8])
-    if ng<0 or nr<0 or len(lines)!=1+ng+nr:
+    if ng<0 or nr<0 or len(lines)!=2+ng+nr:
         raise ValueError("pause receipt extent")
+    e=lines[1].split()
+    if len(e)<2 or e[0]!="PAUSE_EVENTS":
+        raise ValueError("pause raw event inventory missing")
+    count=int(e[1]);events=list(map(int,e[2:]))
+    if (count!=len(events) or count>matrix.FRAMES or
+            any(not 0<=f<matrix.FRAMES for f in events) or
+            any(a>=b for a,b in zip(events,events[1:]))):
+        raise ValueError("pause raw event clock")
+    expected_gaps=replay_gaps(events,pcm)
+    if ng!=len(expected_gaps):
+        raise ValueError("pause complete quiet gap inventory")
     gaps=[];previous=-1
     radius=int(.045*matrix.RATE);guard=2*radius
-    for line in lines[1:1+ng]:
+    for line,expected_gap in zip(lines[2:2+ng],expected_gaps):
         f=line.split()
         if len(f)!=8 or f[0]!="PAUSE_GAP":
             raise ValueError("pause gap row")
@@ -111,9 +141,9 @@ def admit(lines,board,pcm):
         if not (0<=a<b<matrix.FRAMES and a>=previous and lo==a+guard and hi==b-guard and hi-lo>=2*matrix.RATE and
                 all(math.isfinite(x) for x in (peak,left,right)) and 0<=peak<=.1*min(left,right) and min(left,right)>1e-12):
             raise ValueError("pause gap geometry or energy")
-        actual=(pcm_peak(pcm,lo,hi),pcm_peak(pcm,max(0,a-radius),min(matrix.FRAMES,a+radius+1)),
-                pcm_peak(pcm,max(0,b-radius),min(matrix.FRAMES,b+radius+1)))
-        if any(not math.isclose(x,y,rel_tol=1e-10,abs_tol=1e-12) for x,y in zip(actual,(peak,left,right))):
+        if (a,b,lo,hi)!=expected_gap[:4]:
+            raise ValueError("pause adjacent raw event source")
+        if any(not math.isclose(x,y,rel_tol=1e-10,abs_tol=1e-12) for x,y in zip(expected_gap[4:],(peak,left,right))):
             raise ValueError("pause PCM energy mismatch")
         gaps.append(dict(before=a,after=b,begin=lo,end=hi,peak=peak,left=left,right=right));previous=b
     active=spans(gaps)
@@ -121,7 +151,7 @@ def admit(lines,board,pcm):
     if nr!=len(expected):
         raise ValueError("pause complete raw board")
     roles=[]
-    for key,line in zip(expected,lines[1+ng:]):
+    for key,line in zip(expected,lines[2+ng:]):
         f=line.split()
         if len(f)<7 or f[0]!="PAUSE_ROLE":
             raise ValueError("pause role row")
@@ -214,6 +244,7 @@ def summarize(original,stress,projected):
             "discrete_sha256":hashlib.sha256("\n".join(json.dumps(r,sort_keys=True) for r in rows).encode("ascii")).hexdigest(),
             "pcm_manifest_sha256":hashlib.sha256("\n".join(r["pcm"] for r in rows).encode("ascii")).hexdigest(),
             "scope":"observed_quiet_interior_raw_active_regions","pcm_rms_replay":"PASS",
+            "gap_inventory_replay":"PASS_RELATIVE_TO_EMITTED_RAW_EVENTS",
             "local_and_onset_replay":"NOT_RUN","native":"NOT_RUN","timing":"NOT_MEASURED",
             "blind_holdout":"NO","product_change":"NONE","acceptance":"NOT_ATTESTED"}
     print(json.dumps(report,sort_keys=True,allow_nan=False),flush=True)

@@ -145,9 +145,11 @@ inline Trial collect(const ShadowResult& r,const FeatureRun& raw,GlobalMeasureme
  if(section_transition(profiles,p->id,p->id,r.rate,checkpoint)){out.reason="tempo_structure_conflict";return out;}
  out.source=p->id;out.reason="unique_role";poll.check();return out;
 }
-inline void write(std::ostream& o,const Trial& t){
+inline void write(std::ostream& o,const Trial& t,const std::vector<Event>& events){
  auto id=[&](const auto& v){if(v)o<<v->analysis<<' '<<v->serial;else o<<"0 0";};
  o<<"PAUSE_HEADER "<<t.reason<<' '<<t.gaps.size()<<' '<<t.roles.size()<<' ';id(t.proposed);o<<' ';id(t.source);o<<'\n';
+ // Bind the gap inventory to the actual captured raw event clock, even on Hold.
+ o<<"PAUSE_EVENTS "<<events.size();for(const auto& e:events)o<<' '<<e.frame;o<<'\n';
  for(const auto& g:t.gaps)o<<"PAUSE_GAP "<<g.before<<' '<<g.after<<' '<<g.quiet.begin<<' '<<g.quiet.end<<' '<<g.peak<<' '<<g.left<<' '<<g.right<<'\n';
  for(const auto& r:t.roles){o<<"PAUSE_ROLE "<<r.source.analysis<<' '<<r.source.serial<<' '<<r.bpm<<' '<<r.gate<<' '<<r.local<<' '<<r.scores.size();for(auto s:r.scores)o<<' '<<s;o<<'\n';}
 }

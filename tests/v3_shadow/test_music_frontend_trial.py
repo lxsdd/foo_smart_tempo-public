@@ -210,18 +210,28 @@ class FrontendTrialTests(unittest.TestCase):
         bins=pause.bin_count(pause.spans([dict(begin=lo,end=hi)]))
         first=f"PAUSE_ROLE 32769 1 120 eligible 1 {bins} "+" ".join([".8"]*bins)
         rival=f"PAUSE_ROLE 32769 2 60 eligible 0 {bins} "+" ".join([".5"]*bins)
-        good=["PAUSE_HEADER unique_role 1 2 32769 1 32769 1",gap,first,rival]
+        events=f"PAUSE_EVENTS 2 {a} {b}"
+        good=["PAUSE_HEADER unique_role 1 2 32769 1 32769 1",events,gap,first,rival]
         self.assertEqual(pause.admit(good,board,pcm)["source"],[4,32769,1])
-        for bad in ([good[0],gap.replace(str(lo),str(lo+1),1),first,rival],
-                    [good[0],f"PAUSE_GAP {a} {b} {lo} {hi} 0 {left} {right}",first,rival],
-                    [good[0],gap,first,rival.replace("32769 2","32769 3")],
-                    [good[0],gap,first,rival.replace(".5",".79")],
-                    [good[0],gap,first.replace("eligible 1","eligible 0"),rival]):
+        for bad in ([good[0],events,gap.replace(str(lo),str(lo+1),1),first,rival],
+                    [good[0],events,f"PAUSE_GAP {a} {b} {lo} {hi} 0 {left} {right}",first,rival],
+                    [good[0],events,gap,first,rival.replace("32769 2","32769 3")],
+                    [good[0],events,gap,first,rival.replace(".5",".79")],
+                    [good[0],events,gap,first.replace("eligible 1","eligible 0"),rival],
+                    [good[0],gap,first,rival],
+                    [good[0],f"PAUSE_EVENTS 3 {a} {b}",gap,first,rival],
+                    [good[0],f"PAUSE_EVENTS 2 {b} {a}",gap,first,rival],
+                    [good[0],f"PAUSE_EVENTS 2 {a} {a}",gap,first,rival],
+                    [good[0],f"PAUSE_EVENTS 2 {a} {frontend.matrix.FRAMES}",gap,first,rival],
+                    [good[0],f"PAUSE_EVENTS 3 {a} {(a+b)//2} {b}",gap,first,rival],
+                    ["PAUSE_HEADER no_observed_pause 0 0 0 0 0 0",events]):
             with self.assertRaises(ValueError):
                 pause.admit(bad,board,pcm)
-        held=["PAUSE_HEADER layer_structure_conflict 1 2 32769 1 0 0",gap,first,rival]
+        held=["PAUSE_HEADER layer_structure_conflict 1 2 32769 1 0 0",events,gap,first,rival]
         self.assertIsNone(pause.admit(held,board,pcm)["source"])
-        self.assertEqual(pause.admit(["PAUSE_HEADER no_observed_pause 0 0 0 0 0 0"],board,pcm)["gaps"],[])
+        no_pause="PAUSE_HEADER no_observed_pause 0 0 0 0 0 0"
+        self.assertEqual(pause.admit([no_pause,"PAUSE_EVENTS 0"],board,pcm)["gaps"],[])
+        self.assertEqual(pause.admit([no_pause,f"PAUSE_EVENTS 3 {a} {(a+b)//2} {b}"],board,pcm)["gaps"],[])
         text="original\n"+"\n".join(good)+"\nCOMPLETE 384000"
         self.assertEqual(pause.split(text),("original\nCOMPLETE 384000",good))
 

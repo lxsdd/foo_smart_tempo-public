@@ -124,7 +124,7 @@ int main(){try{
   for(const auto& w:witnesses)std::cout<<"WITNESS_REGIONS "<<w.rival.analysis<<' '<<w.rival.serial<<' '<<w.proposed_regions<<' '<<w.rival_regions<<'\n';
  }
 #ifdef ST3_TRIAL_LATE
- smart_tempo::rhythm_pause_trial::write(std::cout,pause);
+ smart_tempo::rhythm_pause_trial::write(std::cout,pause,r.views.at(4).global.onsets.at(0));
  smart_tempo::rhythm_late_selection::write(std::cout,late);
 #endif
  std::cout<<"COMPLETE "<<frames<<'\n';

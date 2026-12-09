@@ -211,3 +211,33 @@ forged energy rejected. Test quiet vs energetic no-onset interval,
 incomplete feature capture, competition, cancellation, receipt
 mutations and structural veto. New tests/native/independent review
 pending; timing and real music NOT_MEASURED.
+
+
+## Exact B1b result and gap-inventory qualification follow-up
+
+Engine 3db5c4ef6826b768b236d2a12315f4ac20e9b6a9, run 48415821891,
+GCC 148703472630 and Clang 148703472805 both SUCCESS, 49/49 suites
+and 11250 assertions each; 27 musical contract tests, all 1300 cases,
+identical B1b discrete digest
+bb90150864de0451f81616995e4d1d4f0bcdcf8bfacba234b32ca801007f11ee.
+Zero artifacts. Single-reference R01 P4/P6 573 correct/5 wrong/202 held
+vs B1b 589/2/189: 13 held-to-correct, 3 wrong-to-correct, no new wrong
+or correct losses. Original breaks 57 to 72/100, prospective dropout
+25 to 26/30. All 85 pre-veto proposals correct on these seen synthetic
+cases, 46 selected, 39 vetoed by layer structure. Pair-reference 230/230
+remain scalar-held; other non-scalar 286/290 held, 4 unchanged accepts.
+No tuning or release from prospective results. B1b remains isolated.
+
+Original receiver validated individual reported quiet intervals but accepted
+an omitted qualifying interval (even a no-observed-pause header), and did
+not require its endpoints to be adjacent actual raw events. Add full raw
+event-clock row to the research receipt, independently enumerate every
+adjacent interval from that row and replay PCM energy; reject missing,
+reordered, duplicate, out-of-bounds or inconsistent gap claims. This is
+completeness relative to the emitted clock, NOT independent onset
+extraction or independent replay of section/local scores and structural
+vetoes. No acoustic kernel, threshold, original decision, frozen digest,
+Legacy, native workflow, or production source change. New exact CI must
+confirm unchanged outcomes. The next selection experiment must distinguish
+real active-region layer conflict from gap-induced global ambiguity, with
+negative dual-layer and non-scalar controls, not bypass the layer veto.
