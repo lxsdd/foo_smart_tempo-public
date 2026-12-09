@@ -7,6 +7,8 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import re
+import math
 from pathlib import Path
 import subprocess
 import tempfile
@@ -20,13 +22,26 @@ ARMS=(("R01",("ST3_TRIAL_PHASE",)),("R02",("ST3_TRIAL_ONSETS",)),
 
 def project(original,stress):
     result=[]
+    def admit(case,row,transition,kind):
+        cid,family=case[:2]
+        if (row["case_id"],row["family"])!=(cid,family) or (transition["case_id"],transition["family"])!=(cid,family):
+            raise ValueError("front-end capture identity")
+        if (not re.fullmatch(r"[0-9a-f]{64}",row["pcm_sha256"]) or
+                transition["pcm_sha256"]!=row["pcm_sha256"]):
+            raise ValueError("front-end capture PCM binding")
+        if "reference_kind" in row and row["reference_kind"]!=kind:
+            raise ValueError("front-end reference kind")
     for case,(row,_,_,transition,_,_) in zip(matrix.cases(),original):
+        refs=matrix.reference(case)
+        kind="pair_reference" if len(refs)==2 else "scalar" if refs else "non_scalar"
+        admit(case,row,transition,kind)
         result.append({"id":case[0],"family":case[1],
-                       "kind":"pair_reference" if len(matrix.reference(case))==2 else
-                              "scalar" if matrix.reference(case) else "non_scalar",
+                       "kind":kind,
                        "pcm":row["pcm_sha256"],"terminal":row["baseline"],
                        "p4p6":transition["after"],"pair":row["strict_layer_outcome"]})
     for case,(row,transition,_,_) in zip(prospective.cases(),stress):
+        kind="non_scalar" if case[1] in prospective.NON_SCALAR else "scalar"
+        admit(case,row,transition,kind)
         result.append({"id":case[0],"family":case[1],"kind":row["reference_kind"],
                        "pcm":row["pcm_sha256"],"terminal":row["baseline"],
                        "p4p6":transition["after"],"pair":row["strict_pair"]})
@@ -36,9 +51,20 @@ def project(original,stress):
     if len({x["pcm"] for x in result})!=len(result):
         raise ValueError("front-end duplicate PCM")
     for x in result:
+        if x["pair"] not in (None,"correct_pair","unexpected_pair"):
+            raise ValueError("front-end layer outcome")
         for name in ("terminal","p4p6"):
-            if x[name]["case_id"]!=x["id"] or x[name]["family"]!=x["family"]:
+            outcome=x[name]
+            if outcome["case_id"]!=x["id"] or outcome["family"]!=x["family"]:
                 raise ValueError("front-end result identity")
+            status=category(outcome)
+            if (status.startswith("non_scalar_"))!=(x["kind"]=="non_scalar"):
+                raise ValueError("front-end result reference kind")
+            held=status in ("held","non_scalar_hold")
+            bpm=outcome["bpm"]
+            if held!=(bpm is None) or (not held and
+                    (type(bpm) not in (int,float) or not math.isfinite(bpm) or bpm<=0)):
+                raise ValueError("front-end result BPM binding")
     return result
 
 def category(r):
@@ -84,7 +110,19 @@ def summarize(arm,baseline,rows,seconds):
             "paired_vs_A0":{k:dict(v) for k,v in paired.items()},
             "matrix_wall_seconds":seconds,"timing_scope":"render_capture_admission_scoring_parallel_not_DSP",
             "native":"NOT_RUN","blind_holdout":"NO","product_change":"NONE","acceptance":"NOT_ATTESTED"}
+    # Log paired category changes with actual BPMs, not an unexplained net
+    # hit count. References remain strictly downstream of the analyzer.
+    if arm!="A0":
+        for a,b in zip(baseline,rows):
+            if a["pair"]!=b["pair"] or any(category(a[k])!=category(b[k]) for k in ("terminal","p4p6")):
+                print(json.dumps({"schema":"v3_frontend_ablation_change_v1","arm":arm,
+                                  "id":b["id"],"family":b["family"],"kind":b["kind"],
+                                  "pcm":b["pcm"],
+                                  "before":{k:a[k] for k in ("terminal","p4p6","pair")},
+                                  "after":{k:b[k] for k in ("terminal","p4p6","pair")}},
+                                 sort_keys=True,allow_nan=False))
     print(json.dumps(report,sort_keys=True,allow_nan=False),flush=True)
+    return report
 
 def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm):
     baseline=project(original,stress)
