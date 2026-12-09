@@ -9,14 +9,21 @@ int main(){unsigned n=0;
  for(unsigned i=0;i<96;++i){const Frame t=800+i*4000;fast.matched.push_back(t);if(i%2==0)slow.matched.push_back(t);events.push_back({t,i%2?.1:.8});}
  auto a=support(fast,events,span,rate),b=support(slow,events,span,rate);
  check(a&&b&&b->score[0]>a->score[0]&&b->score[1]>a->score[1],"strong repeated cells outrank weak denser grid");
- auto w=unique_winner({*a,*b});check(w&&w->source==slow.id,"original slower source preferred");
+ const char* fate=nullptr;
+ auto w=unique_winner({*a,*b},&fate);check(w&&w->source==slow.id&&std::string(fate)=="unique","original slower source preferred with actual gate");
+ check(!unique_winner({},&fate)&&std::string(fate)=="no_support","empty competition trace");
+ check(!unique_winner({{fast.id,240,{.8,.4}},{slow.id,120,{.4,.8}}},&fate)&&std::string(fate)=="half_change","opposing halves traced");
+ check(!unique_winner({{fast.id,240,{.8,.8}},{slow.id,120,{.75,.75}}},&fate)&&std::string(fate)=="half_tie","actual competition gate traced");
+ check(!unique_winner({{fast.id,240,{0.,0.}}},&fate)&&std::string(fate)=="zero_score","zero energy gate traced");
  for(auto& e:events)e.rms*=.1;
  auto scaled=support(slow,events,span,rate);
  check(scaled&&std::abs(scaled->score[0]-b->score[0])<1e-12,"uniform gain invariant");
  check(!unique_winner({{fast.id,240,{.8,.4}},{slow.id,120,{.4,.8}}}),"opposing halves abstain");
  check(!unique_winner({{fast.id,240,{.8,.8}},{slow.id,120,{.75,.75}}}),"competitive pulse margin abstains");
  auto gap=slow;gap.matched.erase(gap.matched.begin()+12,gap.matched.begin()+24);
- check(!support(gap,events,span,rate),"missing sustained bin abstains");
+ check(!support(gap,events,span,rate,{},&fate)&&std::string(fate)=="bins","missing sustained bin traced");
+ check(!support(slow,{},span,rate,{},&fate)&&std::string(fate)=="half_energy","missing weighted energy traced");
+ check(support(slow,events,span,rate,{},&fate)&&std::string(fate)=="admitted","actual energy admission traced");
  auto broken=events;broken[2].rms=std::numeric_limits<double>::quiet_NaN();bool rejected=false;
  try{(void)support(slow,broken,span,rate);}catch(const std::invalid_argument&){rejected=true;}
  check(rejected,"nonfinite original observation rejected");
@@ -87,5 +94,21 @@ int main(){unsigned n=0;
  View v{};check(!local_corroboration(slow,v,rate),"absent local windows abstain");
  auto q=qualify(none,r);
  check(!q.preference&&!q.layers,"strict arm preserves original abstention");
+ auto scored=conflict_scores(choices[0],choices[1],rate);
+ EdgeTrial edge{{fast.id,slow.id,3,2,true,false},std::make_pair(0u,1u),scored};
+ check(guard_conflict(slow.id,edge),"positive exclusive region and all-section dominance");
+ check(!guard_conflict(fast.id,edge)&&!guard_conflict(Identity{1,99},edge),"rival or foreign source not released");
+ edge.regions=std::make_pair(2u,1u);
+ check(!guard_conflict(slow.id,edge),"independently witnessed rival prevents release");
+ edge.regions=std::make_pair(0u,0u);
+ check(!guard_conflict(slow.id,edge),"missing rival witness alone is insufficient");
+ edge.regions=std::make_pair(0u,1u);edge.scores[1]=std::make_pair(.8,.8);
+ check(!guard_conflict(slow.id,edge),"one competing section prevents release");
+ edge.scores.clear();check(!guard_conflict(slow.id,edge),"missing energy evidence prevents release");
+ auto inconsistent=choices[1];inconsistent.bins[0].total+=.1;
+ rejected=false;try{(void)conflict_scores(choices[0],inconsistent,rate);}catch(const std::invalid_argument&){rejected=true;}
+ check(rejected,"foreign shared energy rejected");
+ auto sparse_conflict=choices[1];sparse_conflict.bins[0].weighted_matched=2;
+ check(conflict_scores(choices[0],sparse_conflict,rate).empty(),"sparse rival cannot prove dominance");
  std::cout<<"TOTAL "<<n<<" PASS\n";
 }

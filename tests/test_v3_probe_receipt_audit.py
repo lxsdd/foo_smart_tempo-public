@@ -64,7 +64,7 @@ def make_fixture(index=0):
                "terminal_index": 0, "terminal_source": source, "terminal_bpm": 120.0,
                "status": "stable_research", "views": views, "coverage": 1.0,
                "windows": windows, "segments": [list(global_matches)]}
-    result = {"rate": 16000, "decoded": 384000, "complete": True, "status": "stable_research",
+    result = {"frontend_arm": audit_module.PINNED_FRONTEND_ARM, "rate": 16000, "decoded": 384000, "complete": True, "status": "stable_research",
               "source": source, "bpm": 120.0, "reason": "measured", "warnings": [], "sources": [],
               "write_enabled": False, "confidence": None, "pcm_sha256": pcm_hash,
               "data_blocks": 1, "eof_observed": True, "receipt": receipt,
@@ -129,6 +129,18 @@ class ProbeReceiptAuditTests(unittest.TestCase):
     def _audit_pair(self, manifest, win32, x64):
         return audit_module.audit_architecture_pair(manifest, win32, x64,
                                                     run_id="42", run_attempt="1")
+
+    def test_actual_frontend_arm_is_mandatory(self):
+        manifest, run = manifest_and_run()
+        self.assertEqual(audit_module.audit(manifest,run)["frontend_arm"],"R01")
+        for arm in (None,"A0","R02","A1"):
+            bad=copy.deepcopy(run)
+            if arm is None:
+                bad["fixtures"][0]["result"].pop("frontend_arm")
+            else:
+                bad["fixtures"][0]["result"]["frontend_arm"]=arm
+            with self.assertRaisesRegex(audit_module.ReceiptError,"front-end arm mismatch"):
+                audit_module.audit(manifest,bad)
 
     def test_architecture_pair_requires_current_run_and_complete_receipts(self):
         manifest, win32, x64 = self._architecture_pair()

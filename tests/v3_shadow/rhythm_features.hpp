@@ -2,6 +2,9 @@
 // Portable read-only PCM research engine; no foobar SDK or metadata input.
 #include "rhythm_contract.hpp"
 #include "rhythm_work.hpp"
+#ifdef ST3_TRIAL_ONSETS
+#include "rhythm_frontend_trial.hpp"
+#endif
 #include <array>
 #include <complex>
 #include <deque>
@@ -172,7 +175,12 @@ inline std::vector<Event> events_range(Span decoded,FeatureIterator first,Featur
  std::vector<Event> e;if(count<3)return e;
  // Band normalization is computed once per observed run; no oracle or metadata.
  Band peak{};for(auto it=first;it!=last;++it){poll.tick();const auto& f=*it;for(std::size_t b=0;b<bands;++b)peak[b]=std::max(peak[b],f.flux[b]);}
+#ifdef ST3_TRIAL_ONSETS
+ peak=frontend_trial::block_reference(peak,first,last,std::size_t(6ULL*rate/hop),poll);
+ std::vector<double> x;x.reserve(count);for(auto it=first;it!=last;++it){poll.tick();const auto& f=*it;double s=0;for(std::size_t b=0;b<bands;++b)if(peak[b]>1e-5)s+=std::min(1.,f.flux[b]/peak[b]);x.push_back(s/bands);}
+#else
  std::vector<double> x;x.reserve(count);for(auto it=first;it!=last;++it){poll.tick();const auto& f=*it;double s=0;for(std::size_t b=0;b<bands;++b)if(peak[b]>1e-5)s+=f.flux[b]/peak[b];x.push_back(s/bands);}
+#endif
  double max=*std::max_element(x.begin(),x.end());if(max<1e-4)return e;
  auto radius=std::max<std::size_t>(1,static_cast<std::size_t>(.035*rate/hop));
  for(std::size_t i=1;i+1<x.size();++i){poll.tick();if(x[i]<.12*max||x[i]<=x[i-1]||x[i]<x[i+1])continue;

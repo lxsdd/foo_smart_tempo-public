@@ -9,6 +9,14 @@ struct WeightedEvent {Frame frame;double rms;};
 struct PulseSupport {Identity source;double bpm;std::array<double,2> score;};
 struct LayerPair {Identity a,b;double bpm_a,bpm_b;};
 struct Assessment {std::optional<PulseSupport> preference;std::optional<LayerPair> layers;bool unresolved_layers=false;};
+// Optional portable diagnostic. Values are recorded at the actual original
+// branch; no second scorer or label input. Absent measurement is not zero.
+struct CandidateFate {Identity source;double bpm;const char* gate;
+ std::optional<Evidence> measured;std::optional<PulseSupport> energy;};
+struct ConflictEdge {Identity a,b;unsigned numerator,denominator;bool measured,distinct;};
+struct AssessmentTrace {const char* route="not_evaluated";const char* strict="not_evaluated";
+ std::optional<Identity> winner;std::vector<CandidateFate> candidates;
+ std::vector<ConflictEdge> conflicts;};
 inline std::vector<WeightedEvent> weighted_events(const std::vector<Event>& events,
  const FeatureRun& raw,unsigned rate,const Checkpoint& checkpoint={}){
  WorkPoll poll(checkpoint);poll.check();
@@ -179,9 +187,9 @@ inline bool sustained_bins(const Pulse& p,Span span,unsigned rate,const Checkpoi
  return true;
 }
 inline std::optional<PulseSupport> support(const Pulse& p,const std::vector<WeightedEvent>& events,
- Span span,unsigned rate,const Checkpoint& checkpoint={}){
+ Span span,unsigned rate,const Checkpoint& checkpoint={},const char** fate=nullptr){
  WorkPoll poll(checkpoint);poll.check();
- if(!sustained_bins(p,span,rate,checkpoint))return std::nullopt;
+ if(!sustained_bins(p,span,rate,checkpoint)){if(fate)*fate="bins";return std::nullopt;}
  const auto mid=span.begin+(span.end-span.begin)/2;
  double total[2]{},peak[2]{},matched[2]{};
  std::size_t count[2]{};
@@ -195,19 +203,20 @@ inline std::optional<PulseSupport> support(const Pulse& p,const std::vector<Weig
  }
  PulseSupport r{p.id,p.bpm,{}};
  for(unsigned h=0;h<2;++h){
-  if(count[h]<6||total[h]<=1e-12||peak[h]<=1e-12||!std::isfinite(total[h]))return std::nullopt;
+  if(count[h]<6||total[h]<=1e-12||peak[h]<=1e-12||!std::isfinite(total[h])){if(fate)*fate="half_energy";return std::nullopt;}
   const auto extent=h?span.end-mid:mid-span.begin;
   // Joint energy coverage and energy per expected cell; neither a dense
   // grid that explains weak subdivisions nor a sparse loud accent is enough.
   r.score[h]=energy_cell_score(total[h],matched[h],peak[h],extent,p.bpm,rate);
  }
- poll.check();return r;
+ poll.check();if(fate){*fate="admitted";}
+ return r;
 }
 // Same unique winner in both chronological halves. Reuse the existing .08
 // exploratory competition margin, applied relative to winner strength;
 // no label-dependent margin or tempo preference.
-inline std::optional<PulseSupport> unique_winner(const std::vector<PulseSupport>& board){
- if(board.empty())return std::nullopt;
+inline std::optional<PulseSupport> unique_winner(const std::vector<PulseSupport>& board,const char** fate=nullptr){
+ if(board.empty()){if(fate)*fate="no_support";return std::nullopt;}
  const PulseSupport* winner[2]{};
  for(unsigned h=0;h<2;++h){
   for(const auto& p:board){
@@ -216,17 +225,63 @@ inline std::optional<PulseSupport> unique_winner(const std::vector<PulseSupport>
     throw std::invalid_argument("pulse support board");
    if(!winner[h]||p.score[h]>winner[h]->score[h])winner[h]=&p;
   }
-  if(winner[h]->score[h]<=0)return std::nullopt;
-  for(const auto& p:board)if(&p!=winner[h]&&p.score[h]>=.92*winner[h]->score[h])return std::nullopt;
+  if(winner[h]->score[h]<=0){if(fate)*fate="zero_score";return std::nullopt;}
+  for(const auto& p:board)if(&p!=winner[h]&&p.score[h]>=.92*winner[h]->score[h]){if(fate)*fate="half_tie";return std::nullopt;}
  }
- if(!(winner[0]->source==winner[1]->source))return std::nullopt;
+ if(!(winner[0]->source==winner[1]->source)){if(fate)*fate="half_change";return std::nullopt;}
+ if(fate){*fate="unique";}
  return *winner[0];
 }
-inline Assessment assess(const ShadowResult& r,const FeatureRun& raw,const Checkpoint& checkpoint={},GlobalMeasurements* shared=nullptr){
+// Exactly the existing post-layer energy branch, shared by the original
+// assessment and a separately reported counterfactual. Never changes Fusion.
+inline Assessment assess_energy(const ShadowResult& r,const std::vector<WeightedEvent>& weights,
+ GlobalMeasurements& measured,const Checkpoint& checkpoint={},AssessmentTrace* trace=nullptr){
  WorkPoll poll(checkpoint);poll.check();Assessment out;
+ if(!r.complete||r.decision.source||!r.rate||!measured.bound(r.views,r.rate))throw std::invalid_argument("energy assessment scope");
+ const auto& v=r.views.at(4);const auto span=v.global.observations.at(0).decoded;
+ auto source=[&](Identity id)->const Pulse&{
+  auto it=std::find_if(v.global.pulses.begin(),v.global.pulses.end(),[&](const Pulse& p){poll.tick();return p.id==id;});
+  if(it==v.global.pulses.end())throw std::invalid_argument("energy source identity");
+  return *it;
+ };
+ std::vector<PulseSupport> board;
+ for(const auto& p:v.global.pulses){poll.tick();
+  auto record=[&](const char* gate,std::optional<Evidence> e={},std::optional<PulseSupport> energy={}){
+   if(trace)trace->candidates.push_back({p.id,p.bpm,gate,e,energy});
+  };
+  if(p.bpm<30||p.bpm>360){record("range");continue;}
+  const auto e=measured.board(4,checkpoint).get(p,checkpoint);
+  if(e.occupancy<.65){record("occupancy",e);continue;}
+  if(e.phase_coherence<.8){record("coherence",e);continue;}
+  if(e.event_fraction<.20){record("event_fraction",e);continue;}
+  const char* fate="not_evaluated";
+  auto s=support(p,weights,span,r.rate,checkpoint,trace?&fate:nullptr);
+  record(fate,e,s);if(!s)continue;
+  // Require actual phase-aligned regional corroboration. Do not remove a
+  // competing pulse from the board merely because it lacks corroboration.
+  board.push_back(*s);
+ }
+ auto winner=unique_winner(board,trace?&trace->route:nullptr);if(!winner)return out;
+ if(trace){trace->winner=winner->source;trace->route="region_missing";}
+ const auto& p=source(winner->source);
+ for(unsigned i=5;i<8;++i)for(const auto& q:r.views[i].global.pulses){poll.tick();
+  if(!aligned(p,q,r.rate,checkpoint))continue;
+  const auto e=measured.board(i,checkpoint).get(q,checkpoint);
+  if(e.occupancy>=.65&&e.phase_coherence>=.8&&e.event_fraction>=.20&&sustained_bins(q,span,r.rate,checkpoint)){
+   out.preference=winner;if(trace)trace->route="recommended";poll.check();return out;
+  }
+ }
+ poll.check();return out;
+}
+inline Assessment assess(const ShadowResult& r,const FeatureRun& raw,const Checkpoint& checkpoint={},GlobalMeasurements* shared=nullptr,AssessmentTrace* trace=nullptr){
+ WorkPoll poll(checkpoint);poll.check();Assessment out;
+ if(trace)*trace=AssessmentTrace{};
  const auto& d=r.decision;
  if(!r.complete||d.source||(d.status!=Track::Status::ambiguous&&d.status!=Track::Status::partial)||
-    (d.reason!="base_unchanged"&&d.reason!="recovery_conflict"))return out;
+    (d.reason!="base_unchanged"&&d.reason!="recovery_conflict")){
+  if(trace)trace->route=d.source?"terminal":"ineligible";
+  return out;
+ }
  if(!r.rate||r.views.size()!=8)throw std::invalid_argument("pulse research view clock");
  GlobalMeasurements local(r.views,r.rate);auto& measured=shared?*shared:local;
  if(!measured.bound(r.views,r.rate))throw std::invalid_argument("pulse research measurement scope");
@@ -246,34 +301,17 @@ inline Assessment assess(const ShadowResult& r,const FeatureRun& raw,const Check
   const auto layer=layer_relation(v.global,0,row,checkpoint);
   if(!layer.sustained)continue;
   out.unresolved_layers=true;
+  if(trace)trace->conflicts.push_back({row.pair.a,row.pair.b,row.pair.numerator,row.pair.denominator,layer.spectrum.measured,layer.spectrum.distinct});
   if(!layer.spectrum.distinct)continue;
   const auto& a=source(row.pair.a);const auto& b=source(row.pair.b);
   if(!sustained_bins(a,span,r.rate,checkpoint)||!sustained_bins(b,span,r.rate,checkpoint))continue;
   ++distinct;if(distinct==1)out.layers=LayerPair{a.id,b.id,a.bpm,b.bpm};else out.layers.reset();
  }
- if(out.unresolved_layers)return out;
+ if(out.unresolved_layers){if(trace)trace->route="layer_conflict";return out;}
  const auto weights=weighted_events(v.global.onsets.at(0),raw,r.rate,checkpoint);
- std::vector<PulseSupport> board;
- for(const auto& p:v.global.pulses){poll.tick();
-  if(p.bpm<30||p.bpm>360)continue;
-  const auto e=measured.board(4,checkpoint).get(p,checkpoint);
-  if(e.occupancy<.65||e.phase_coherence<.8||e.event_fraction<.20)continue;
-  auto s=support(p,weights,span,r.rate,checkpoint);if(!s)continue;
-  // Require actual phase-aligned regional corroboration. Do not remove a
-  // competing pulse from the board merely because it lacks corroboration.
-  board.push_back(*s);
- }
- auto winner=unique_winner(board);if(!winner)return out;
- const auto& p=source(winner->source);
- for(unsigned i=5;i<8;++i)for(const auto& q:r.views[i].global.pulses){poll.tick();
-  if(!aligned(p,q,r.rate,checkpoint))continue;
-  const auto e=measured.board(i,checkpoint).get(q,checkpoint);
-  if(e.occupancy>=.65&&e.phase_coherence>=.8&&e.event_fraction>=.20&&sustained_bins(q,span,r.rate,checkpoint)){
-   out.preference=winner;poll.check();return out;
-  }
- }
- poll.check();return out;
+ return assess_energy(r,weights,measured,checkpoint,trace);
 }
+
 // Second, stricter research arm. A global candidate must have its own
 // measured local counterpart in every original tracking window. This is
 // independent temporal corroboration, not another weighted view vote.
@@ -326,8 +364,9 @@ inline bool separate_regions(unsigned a,unsigned b){
  for(unsigned i=0;i<3;++i)for(unsigned j=0;j<3;++j)if(i!=j&&(a&(1u<<i))&&(b&(1u<<j)))return true;
  return false;
 }
-inline Assessment qualify(const Assessment& original,const ShadowResult& r,const Checkpoint& checkpoint={},GlobalMeasurements* shared=nullptr){
+inline Assessment qualify(const Assessment& original,const ShadowResult& r,const Checkpoint& checkpoint={},GlobalMeasurements* shared=nullptr,AssessmentTrace* trace=nullptr){
  WorkPoll poll(checkpoint);poll.check();Assessment out;out.unresolved_layers=original.unresolved_layers;
+ if(trace)trace->strict="not_applicable";
  if(!original.preference&&!original.layers)return out;
  if(!r.complete||!r.rate||r.views.size()!=8||r.decision.source)throw std::invalid_argument("strict research capture");
  GlobalMeasurements local(r.views,r.rate);auto& measured=shared?*shared:local;
@@ -343,12 +382,109 @@ inline Assessment qualify(const Assessment& original,const ShadowResult& r,const
   if(a.bpm!=original.layers->bpm_a||b.bpm!=original.layers->bpm_b)throw std::invalid_argument("strict layer BPM");
   const auto ra=witnessed_regions(a,exclusive_matches(a,b,checkpoint),r,checkpoint,&measured);
   const auto rb=witnessed_regions(b,exclusive_matches(b,a,checkpoint),r,checkpoint,&measured);
-  if(separate_regions(ra,rb))out.layers=original.layers;
+  if(separate_regions(ra,rb)){out.layers=original.layers;if(trace)trace->strict="layer_qualified";}
+  else if(trace)trace->strict="layer_rejected";
  }else if(original.preference&&!original.unresolved_layers){
   const auto& p=source(original.preference->source);
   if(p.bpm!=original.preference->bpm)throw std::invalid_argument("strict pulse BPM");
-  if(local_corroboration(p,v,r.rate,checkpoint)&&witnessed_regions(p,p.matched,r,checkpoint,&measured))out.preference=original.preference;
+  if(!local_corroboration(p,v,r.rate,checkpoint)){if(trace)trace->strict="local_missing";}
+  else if(!witnessed_regions(p,p.matched,r,checkpoint,&measured)){if(trace)trace->strict="region_missing";}
+  else{out.preference=original.preference;if(trace)trace->strict="qualified";}
  }
+ poll.check();return out;
+}
+// Separate research only: the original conflict remains intact, including
+// all original pair decisions. Missing independent support is not proof of
+// absence. Require positive exclusive support for the proposed scalar and
+// sustained energy dominance against EVERY observed sustained conflict.
+struct EdgeTrial {
+ ConflictEdge edge;
+ std::optional<std::pair<unsigned,unsigned>> regions;
+ std::vector<std::pair<double,double>> scores; // A,B, actual chronological bins
+};
+struct LayerTrial {
+ AssessmentTrace trace;
+ std::optional<PulseSupport> energy,strict,guarded;
+ std::vector<EdgeTrial> edges;
+};
+inline std::vector<std::pair<double,double>> conflict_scores(const SectionCandidate& a,const SectionCandidate& b,unsigned rate,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
+ if(!rate||a.source==b.source||a.bins.size()!=b.bins.size()||a.bins.empty()||
+    !std::isfinite(a.bpm)||!std::isfinite(b.bpm)||a.bpm<30||a.bpm>360||b.bpm<30||b.bpm>360)
+  throw std::invalid_argument("conflict score identity/clock");
+ std::vector<std::pair<double,double>> scores;
+ for(std::size_t i=0;i<a.bins.size();++i){
+  poll.tick();const auto& x=a.bins[i];const auto& y=b.bins[i];
+  if(x.span.begin!=y.span.begin||x.span.end!=y.span.end||x.span.begin>=x.span.end||
+     x.observed!=y.observed||x.total!=y.total||x.peak!=y.peak||
+     !std::isfinite(x.total)||!std::isfinite(x.peak)||x.total<0||x.peak<0||x.peak>x.total||
+     !std::isfinite(x.matched_energy)||!std::isfinite(y.matched_energy)||
+     x.matched_energy<0||y.matched_energy<0||x.matched_energy>x.total||y.matched_energy>x.total||
+     x.weighted_matched>std::min(x.matched,x.observed)||y.weighted_matched>std::min(y.matched,y.observed))
+   throw std::invalid_argument("conflict shared section evidence");
+  if(x.observed<3||x.weighted_matched<3||y.weighted_matched<3||x.total<=0||x.peak<=0)return {};
+  const auto n=x.span.end-x.span.begin;
+  scores.emplace_back(energy_cell_score(x.total,x.matched_energy,x.peak,n,a.bpm,rate),
+                      energy_cell_score(y.total,y.matched_energy,y.peak,n,b.bpm,rate));
+ }
+ poll.check();return scores;
+}
+inline bool guard_conflict(Identity proposed,const EdgeTrial& e,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
+ const bool a=e.edge.a==proposed,b=e.edge.b==proposed;
+ if(a==b||!e.regions||e.scores.empty())return false;
+ const auto own=a?e.regions->first:e.regions->second;
+ const auto rival=a?e.regions->second:e.regions->first;
+ if(!own||rival||own>7||rival>7)return false;
+ for(const auto& row:e.scores){poll.tick();
+  const double x=a?row.first:row.second,y=a?row.second:row.first;
+  if(!std::isfinite(x)||!std::isfinite(y)||x<=0||y<0||x>1.00000000001||y>1.00000000001||y>=.92*x)return false;
+ }
+ poll.check();return true;
+}
+inline std::optional<LayerTrial> resolve_conflicts(const ShadowResult& r,const FeatureRun& raw,
+ GlobalMeasurements& measured,const Assessment& original,const Assessment& strict,
+ const AssessmentTrace& trace,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
+ if(!original.unresolved_layers){if(!trace.conflicts.empty())throw std::logic_error("unexpected conflict trace");return std::nullopt;}
+ if(trace.conflicts.empty()||!r.complete||r.decision.source||!measured.bound(r.views,r.rate))
+  throw std::invalid_argument("conflict research scope");
+ LayerTrial out;
+ const auto& v=r.views.at(4);const auto span=v.global.observations.at(0).decoded;
+ if(span.begin!=raw.decoded.begin||span.end!=raw.decoded.end)throw std::invalid_argument("conflict research extent");
+ const auto weights=weighted_events(v.global.onsets.at(0),raw,r.rate,checkpoint);
+ const auto alternative=assess_energy(r,weights,measured,checkpoint,&out.trace);
+ out.energy=alternative.preference;
+ out.strict=qualify(alternative,r,checkpoint,&measured,&out.trace).preference;
+ auto source=[&](Identity id)->const Pulse&{
+  auto it=std::find_if(v.global.pulses.begin(),v.global.pulses.end(),[&](const Pulse& p){poll.tick();return p.id==id;});
+  if(it==v.global.pulses.end())throw std::invalid_argument("conflict source");
+  return *it;
+ };
+ std::vector<SectionCandidate> profiles;
+ if(out.strict)for(const auto& p:v.global.pulses){
+  poll.tick();
+  if(std::any_of(trace.conflicts.begin(),trace.conflicts.end(),[&](const ConflictEdge& e){poll.tick();return e.a==p.id||e.b==p.id;}))
+   profiles.push_back({p.id,p.bpm,section_profile(p,weights,span,r.rate,checkpoint)});
+ }
+ auto profile=[&](Identity id)->const SectionCandidate&{
+  auto it=std::find_if(profiles.begin(),profiles.end(),[&](const SectionCandidate& c){poll.tick();return c.source==id;});
+  if(it==profiles.end())throw std::logic_error("missing conflict profile");
+  return *it;
+ };
+ bool accepted=bool(out.strict)&&!strict.layers;
+ for(const auto& edge:trace.conflicts){
+  poll.tick();EdgeTrial row{edge,std::nullopt,{}};
+  if(out.strict){
+   const auto& a=source(edge.a);const auto& b=source(edge.b);
+   row.regions=std::make_pair(witnessed_regions(a,exclusive_matches(a,b,checkpoint),r,checkpoint,&measured),
+                              witnessed_regions(b,exclusive_matches(b,a,checkpoint),r,checkpoint,&measured));
+   row.scores=conflict_scores(profile(edge.a),profile(edge.b),r.rate,checkpoint);
+   accepted=accepted&&guard_conflict(out.strict->source,row,checkpoint);
+  }
+  out.edges.push_back(std::move(row));
+ }
+ if(accepted)out.guarded=out.strict;
  poll.check();return out;
 }
 // One value-owned observation from the original capture. The portable and
@@ -362,12 +498,12 @@ struct ResearchEvidence {
  unsigned research_view=0,transition_view=0;
 };
 inline ResearchEvidence collect_research(const ShadowResult& r,const FeatureRun& raw,
- GlobalMeasurements& measured,const Checkpoint& checkpoint={}){
+ GlobalMeasurements& measured,const Checkpoint& checkpoint={},AssessmentTrace* trace=nullptr){
  WorkPoll poll(checkpoint);poll.check();
  if(!r.complete||!r.rate||!measured.bound(r.views,r.rate))throw std::invalid_argument("research capture scope");
  ResearchEvidence out;
- out.pulse=assess(r,raw,checkpoint,&measured);
- out.strict=qualify(out.pulse,r,checkpoint,&measured);
+ out.pulse=assess(r,raw,checkpoint,&measured,trace);
+ out.strict=qualify(out.pulse,r,checkpoint,&measured,trace);
  const auto& d=r.decision;
  if(d.source){
   out.sections=collect_section_board(r,raw,measured,d.view,checkpoint);

@@ -18,7 +18,7 @@ jobs:
     runs-on: windows-2025-vs2026
     timeout-minutes: 120
     env:
-      V3_ENGINE_SHA: e7b26678fa11af87d9f586851643b7d10cc47382
+      V3_ENGINE_SHA: 6a8415a7fef9ccb25c62c624e06a455d20a5e876
     steps:
       - name: Checkout exact pushed qualification commit
         uses: actions/checkout@v4
@@ -34,7 +34,7 @@ jobs:
           if ($env:GITHUB_REF -cne 'refs/heads/work/smart-tempo-v3-qualification') { throw 'Wrong qualification branch' }
           if ($expected -notmatch '^[0-9a-f]{40}$' -or $expected -cne $actual) { throw "Exact source checkout mismatch: expected $expected, got $actual" }
           $tree = ((git rev-parse 'HEAD:tests/v3_shadow') | Out-String).Trim().ToLowerInvariant()
-          if ($tree -cne '054c863ffc9b4ce6d13289c01fda43e1ce0783b9') { throw "v3 source subtree differs from reviewed pin: $tree" }
+          if ($tree -cne 'bb4ba123cd1e2a6c632d20c53ba637e55a24537d') { throw "v3 source subtree differs from reviewed pin: $tree" }
           Write-Host "SMART_TEMPO_QUALIFICATION_SHA=$actual"
           Write-Host "SMART_TEMPO_ENGINE_SHA=$env:V3_ENGINE_SHA"
           Write-Host "SMART_TEMPO_ENGINE_SUBTREE=$tree"
@@ -198,7 +198,7 @@ jobs:
         run: |
           $wtl = Join-Path $env:GITHUB_WORKSPACE 'wtl/Include'
           $env:INCLUDE = $wtl + ';' + $env:INCLUDE
-          $env:CL = '/Zc:twoPhase- /I"' + $wtl + '" ' + $env:CL
+          $env:CL = '/Zc:twoPhase- /DST3_TRIAL_PHASE /I"' + $wtl + '" ' + $env:CL
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
           $msbuild = @(& $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe')[0]
           if (-not $msbuild -or -not (Test-Path $msbuild)) { throw 'MSBuild is unavailable' }
@@ -212,6 +212,8 @@ jobs:
             $dll = Join-Path $out 'foo_smart_tempo.dll'
             if (-not (Test-Path $dll)) { throw "v3 probe DLL missing for $arch" }
             Write-Host "SMART_TEMPO_V3_PROBE_BUILD_$arch=PASS"
+            $digest = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant()
+            Write-Host "SMART_TEMPO_V3_R01_BUILD_ARCH=$arch;SHA256=$digest;ENGINE=$env:V3_ENGINE_SHA;QUALIFICATION=$env:GITHUB_SHA"
           }
 
       - name: Run native Windows fixture-lease adversarial controls
@@ -267,6 +269,30 @@ jobs:
               $lines | Write-Host
               if ($code -ne 0 -or @($lines | Where-Object { $_ -match '^TOTAL [1-9][0-9]* PASS$' }).Count -ne 1) { throw "P4 original regression failed for $arch" }
               Write-Host ("SMART_TEMPO_P4_MSVC_ORIGINAL_"+$arch+"=PASS")
+            } finally { Pop-Location; Remove-Item -LiteralPath $work -Recurse -Force }
+          }
+
+      - name: Compile and run original front-end repair controls on MSVC Win32 and x64
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = @(& $vswhere -latest -products '*' -property installationPath)[0]
+          $devcmd = Join-Path $vs 'Common7/Tools/VsDevCmd.bat'
+          if (-not (Test-Path -LiteralPath $devcmd)) { throw 'MSVC developer environment unavailable' }
+          $source = (Resolve-Path 'tests/v3_shadow/test_frontend_trial.cpp').Path
+          foreach ($arch in @('x86','x64')) {
+            $work = Join-Path $env:RUNNER_TEMP ("v3-frontend-controls-"+$arch)
+            New-Item -ItemType Directory -Path $work -ErrorAction Stop | Out-Null
+            Push-Location $work
+            try {
+              $cmd = '"' + $devcmd + '" -no_logo -arch=' + $arch + ' -host_arch=x64 && cl /nologo /std:c++17 /EHsc /W4 /O2 "' + $source + '" /Fe:frontend.exe /link /SUBSYSTEM:CONSOLE'
+              & cmd.exe /d /s /c $cmd
+              if ($LASTEXITCODE -ne 0) { throw "Original front-end MSVC compilation failed for $arch" }
+              $lines = @(& ./frontend.exe)
+              $code = $LASTEXITCODE
+              $lines | Write-Host
+              if ($code -ne 0 -or @($lines | Where-Object { $_ -match '^TOTAL [1-9][0-9]* PASS / 0 FAIL$' }).Count -ne 1) { throw "Original front-end controls failed for $arch" }
+              Write-Host ("SMART_TEMPO_FRONTEND_MSVC_ORIGINAL_"+$arch+"=PASS")
             } finally { Pop-Location; Remove-Item -LiteralPath $work -Recurse -Force }
           }
 
@@ -371,6 +397,9 @@ jobs:
             if ($scoreExit -eq 3) {
               $legacyParityRejected += $shard
               Write-Host ("SMART_TEMPO_MUSIC_SHARD_LEGACY_PARITY_REJECTED="+$shard)
+              # Separate V3-only diagnostic; it must never produce score.json.
+              & $env:V3_PYTHON_EXE tools/score_smart_tempo_v3_music_shard.py diagnose-v3 --manifest $manifest --sha $sha --run-id $env:GITHUB_RUN_ID --attempt $env:GITHUB_RUN_ATTEMPT --qualification-sha $env:GITHUB_SHA --v3-win32 (Join-Path $corpus 'music-v3-Win32.json') --v3-x64 (Join-Path $corpus 'music-v3-x64.json') --legacy-win32 (Join-Path $corpus 'music-legacy-Win32.json') --legacy-x64 (Join-Path $corpus 'music-legacy-x64.json')
+              if ($LASTEXITCODE -ne 0) { throw 'Rejected-shard V3-only diagnostic failed' }
               continue
             }
             if ($scoreExit -ne 0) { throw 'Music shard original-host comparison rejected' }

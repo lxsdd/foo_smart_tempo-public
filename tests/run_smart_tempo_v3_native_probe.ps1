@@ -100,7 +100,11 @@ $exe=Join-Path $hostBase 'foobar2000.exe'
 Assert-PE $exe $spec[2]
 $componentDir=Join-Path $hostBase 'components'
 New-Item -ItemType Directory -Force -Path $componentDir | Out-Null
-Copy-Item -LiteralPath $component -Destination (Join-Path $componentDir 'foo_smart_tempo.dll')
+$componentCopy=Join-Path $componentDir 'foo_smart_tempo.dll'
+Copy-Item -LiteralPath $component -Destination $componentCopy
+$componentHash=(Get-FileHash -LiteralPath $component -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($componentHash -cne (Get-FileHash -LiteralPath $componentCopy -Algorithm SHA256).Hash.ToLowerInvariant()) { throw 'Native probe DLL copy hash mismatch' }
+Write-Host ("SMART_TEMPO_NATIVE_DLL_SHA256={0};VARIANT={1};ARCH={2};ENGINE={3}" -f $componentHash,$Variant,$spec[3],$EngineSha)
 New-Item -ItemType File -Path (Join-Path $hostBase 'portable_mode_enabled') -Force | Out-Null
 $fixtures=[Collections.Generic.List[object]]::new()
 foreach ($row in $manifest.fixtures) {
@@ -199,6 +203,8 @@ foreach ($row in $manifest.fixtures) {
   $expectedNames=@($name,('receipt-{0:D3}.json' -f $index)) | Sort-Object
   if (Compare-Object $names $expectedNames) { throw "Unexpected file/metadata/CUE output in isolated fixture directory at index $index" }
   $result=Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json -AsHashtable
+  if ($Variant -ceq 'v3' -and (-not $result.Contains('frontend_arm') -or $result['frontend_arm'] -cne 'R01')) { throw 'Native v3 front-end arm mismatch' }
+  if ($Variant -ceq 'legacy' -and $result.Contains('frontend_arm')) { throw 'Legacy comparator emitted V3 front-end arm' }
   if ($null -eq $resource) { throw 'Missing live native host resource observation' }
   $resource.decode_frames=[long]$result['decoded']
   $fixtures.Add(@{

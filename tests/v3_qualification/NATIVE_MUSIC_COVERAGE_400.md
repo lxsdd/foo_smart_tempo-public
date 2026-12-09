@@ -71,3 +71,89 @@ threshold, writer, timeout, runner, trigger, permissions or artifact
 policy change. The new tests cover typed vs generic failure and the
 workflow ordering. Native execution and independent second review of
 this change are pending; no product acceptance or performance claim.
+
+
+## Complete ten-shard execution, frozen reference limitation and V3-only diagnostic
+
+Exact receiver 41e4f0ac0461702d0f4c19de9ab839eefd3daee8, run
+48394246072, job 148626150298: all earlier native steps and the
+original frozen 48-observation gate passed. All ten musical shards
+executed all four hosts (400 synthetic cases per architecture,
+1600 engine/architecture observations). Eight emitted the original
+admitted shard score; the combined 400 gate FAILS before aggregation.
+Zero uploaded artifacts. The V3 original paired audit passed all ten;
+P4/P6 research proof admission and label score available for eight
+only. No partial score promoted to a complete batch.
+
+Legacy rejected shards 5 and 6. The prior m1_0614 result reproduced
+exactly. Additional m1_0725, index 281, carrier PCM16 SHA256
+0df017c734f12e4d563084f4bdf2af4afffb5d6889b7b5b81d2de5625ccd957b:
+x86 80.58 BPM (c16/index 2/candidate_transform), x64 137.99 BPM
+(c39/index 18/candidate_transform). Both consumed 16000000 analysis
+frames, returned 16012800 SDK frames, 50 seeks and 20 s unique
+coverage. Difference 57.41 BPM; not a rounding-only issue. Root
+cause not established. Frozen reference and .20 gate unchanged.
+
+Descriptive reaggregation of the eight admitted same-run shards
+0,1,2,3,4,7,8,9 (320 cases per arch); both architectures have identical
+outcome counts. No complete batch gate or real music inference:
+192 scalar-reference cases, correct/wrong/Hold:
+Legacy 104/88/0, V3 terminal 39/6/147, strict research 137/6/49,
+P4/P6 141/2/49. P4/P6 vs Legacy correct by family (each 32):
+straight 31/18, swing 32/13, meter5 31/19, meter7 29/20,
+syncopation 4/16, breaks 14/18. All 192 correct candidates exist.
+64 pair-reference cases: strict research 46 correct pairs
+(poly32 32/32, poly43 14/32), no scalar release. Legacy scalar
+match to either member is not a pair detection. Other 64 non-scalar
+cases: V3 64 Holds; Legacy 55 accepts/9 Holds.
+
+Separate receiver-only diagnose-v3 action is permitted only after
+the actual typed Legacy rejection has been reproduced via the four
+original audits. It additionally runs existing native P4/P6 proof
+admission, source/frame parity and mutation controls, then scores
+ONLY V3 with scalar, pair-reference and non-scalar denominators.
+No Legacy reference score; a distinct diagnostic schema cannot
+be consumed by the existing batch aggregate. Any V3-only failure
+is a hard error. The original score action still exits 3 with
+no labels or score.json for rejected shards; the workflow logs
+diagnostic output separately and still fails before aggregation.
+No new audio runs inside this action or changed donor/Legacy code.
+Do not rerun old P7 solely for these diagnostics; integrate the
+prepared receiver change with a reviewed next native donor.
+New tests and actual native execution/independent review remain OPEN.
+
+
+## First native R01 front-end ablation (separate no-write qualification)
+
+Portable donor 6a8415a7fef9ccb25c62c624e06a455d20a5e876, subtree bb4ba123cd1e2a6c632d20c53ba637e55a24537d; actual
+PR45 run 48406048509 GCC 148668478419 and Clang 148668478505 complete
+PASS (49/49 suites, 11226 assertions each, 1300 paired synthetic
+cases in each arm, identical discrete results, zero artifacts).
+R01 original pair recognition 199/200 vs A0 139/200, but prospective
+dual-layer 0/30 and one new terminal non-scalar acceptance. This is
+an experiment, not product activation. R02, B1a and pending B1b are
+not enabled or imported as new native selectors. No claim that this
+single R01 capture is the two-capture R01_PAIR_ONLY projection.
+
+Transfer the exact reviewed donor subtree, preserving all receiver
+diagnostic overlays after the subtree assertion. The existing native
+job now builds the isolated V3 probe with ST3_TRIAL_PHASE only, for
+both original architectures. Compile-time checks forbid accidental
+A0/R02/late or phase repair on the immutable Legacy comparator.
+Every actual V3 host receipt carries frontend_arm=R01, checked before
+scoring; wrong/missing arm is rejected. The actual probe DLL digest
+is recorded and the runner verifies the copy. Original P4 MSVC
+regressions retained, plus both MSVC executions of the original
+front-end controls (phase and onset control test executable, NOT
+onset-normalization activation in the V3 probe). Existing frozen
+12-case native comparison, ten original balanced shards, labels
+separation, actual leases, no-write, full candidate/frame and
+architecture parity, immutable Legacy, no artifacts all remain
+mandatory. Both audited original engines still run in the current
+attempt. Earlier P7 native evidence is a historical same-PCM
+reference, not a simultaneous A0/R01 resource comparison. Report
+case-level changes and non-scalar/pair roles separately. The previously
+prepared rejected-Legacy diagnostic action scores only fully admitted
+V3 receipts, even if frozen Legacy parity prevents paired scoring.
+No diagnostic output can satisfy the original batch gate. Actual
+MSVC, native R01, timing and independent second review remain open.

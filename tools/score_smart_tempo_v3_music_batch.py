@@ -8,12 +8,12 @@ import math
 from pathlib import Path
 import re
 import music_matrix_native as bridge
-from audit_smart_tempo_v3_probe_receipts import PINNED_ENGINE_SHA
+from audit_smart_tempo_v3_probe_receipts import PINNED_ENGINE_SHA, PINNED_FRONTEND_ARM
 from audit_smart_tempo_v3_scorecard import FROZEN_LEGACY_SHA
 from score_smart_tempo_v3_music_shard import checked_manifest
 import project_smart_tempo_v3_music_pulse as pulse
 
-MUTATIONS={"missing_v3_case","forged_v3_pcm","forged_legacy_frames","stale_legacy_run",
+MUTATIONS={"missing_v3_case","forged_v3_pcm","wrong_frontend_arm","forged_legacy_frames","stale_legacy_run",
            "frozen_v3_gate_rejects_shard","frozen_legacy_gate_rejects_shard",
            "omitted_metric_phase","forged_metric_source_index","forged_metric_pair_frame",
            "omitted_spectral_cover","omitted_metric_preference"}
@@ -40,6 +40,7 @@ def aggregate(batch,records,run_id,attempt,qualification_sha,*,schema=bridge.BAT
         if (report["schema"]!="smart_tempo_v3_music_native_shard_v1" or
             report["shard"]!=shard or report["manifest_sha256"]!=sha or
             report["qualification_sha"]!=qualification_sha or report["engine_sha"]!=PINNED_ENGINE_SHA or
+            report.get("frontend_arm")!=PINNED_FRONTEND_ARM or
             report["legacy_sha"]!=FROZEN_LEGACY_SHA or report["run_id"]!=run_id or report["attempt"]!=attempt or
             report["cases_per_arch"]!=bridge.COUNT or report["host_observations"]!=4*bridge.COUNT or
             report["v3_architecture_parity"]!=bridge.COUNT or report["legacy_architecture_parity"]!=bridge.COUNT or
@@ -111,7 +112,7 @@ def aggregate(batch,records,run_id,attempt,qualification_sha,*,schema=bridge.BAT
         raise ValueError("batch outcome architecture mismatch")
     return {"schema":"smart_tempo_v3_music_native_batch_v1","batch":batch,"shards":shards,
             "cases_per_arch":len(expected),"host_observations":4*len(expected),"matrix_total":1000,
-            "full_matrix":False,"qualification_sha":qualification_sha,"engine_sha":PINNED_ENGINE_SHA,
+            "full_matrix":False,"qualification_sha":qualification_sha,"engine_sha":PINNED_ENGINE_SHA,"frontend_arm":PINNED_FRONTEND_ARM,
             "legacy_sha":FROZEN_LEGACY_SHA,"run_id":run_id,"attempt":attempt,
             "manifest_sha256":manifest_hashes,"reports":reports,
             "v3_architecture_parity":len(expected),"legacy_architecture_parity":len(expected),
@@ -168,7 +169,7 @@ def aggregate_two_batches(records,run_id,attempt,qualification_sha):
     return {"schema":"smart_tempo_v3_music_native_two_batches_v1","batches":[0,1],
             "shards":list(range(2*bridge.BATCH_SHARDS)),"cases_per_arch":n,
             "matrix_total":1000,"full_matrix":False,"host_observations":4*n,
-            "qualification_sha":qualification_sha,"engine_sha":PINNED_ENGINE_SHA,
+            "qualification_sha":qualification_sha,"engine_sha":PINNED_ENGINE_SHA,"frontend_arm":PINNED_FRONTEND_ARM,
             "legacy_sha":FROZEN_LEGACY_SHA,"run_id":run_id,"attempt":attempt,
             "manifest_sha256":[sha for _,sha,_ in records],
             "v3_architecture_parity":n,"legacy_architecture_parity":n,

@@ -372,3 +372,129 @@ Native P4 receiver 9e136157, push run 48183742928, job 147893214164:
  76 held, all 40 nonscalar held (Legacy 32 accepts). This is P4 source
  qualification, not native P4 pulse or P6 recommendation evidence. P7
  receiver integration remains pending. Independent review OPEN.
+
+
+## P8a — candidate fate instrumentation before syncopation changes
+
+P7 portable e7b26678 / 48295291018: both full GCC/Clang sanitizer
+jobs 48/48, 10045 assertions each, all original and prospective digests
+unchanged, zero artifacts. In the 130 syncopation/syncopated signals,
+13 correct research recommendations and 117 holds with correct candidate
+present on some original view. Every one of those 117 holds has terminal
+reason base_unchanged; no evidence yet identifies the dominant pulse gate.
+The candidate generator is not the first investigation target. Native P7
+receiver 285852f7 published on its separate route; do not interrupt it.
+
+P8 records the actual early branch, first raw-view candidate exclusion,
+measured occupancy/coherence/event fraction, sustained bin vs half energy
+admission, actual half competition outcome, region corroboration outcome,
+and strict local/region or layer result. No threshold, ranking, candidate,
+terminal or writer change; optional trace only in portable analyzer. No
+new extraction, no additional PCM run. Exact raw board order/identity,
+finite measurements, first decisive evidence, competition and strict
+projection checked in Python BEFORE evaluating reference membership.
+Separate per-family gate inventory, held raw reference coverage and
+syncopation case details; multiple matching candidates may contribute
+multiple gate classes (not exclusive case counts). Energy and bin failure
+are descriptive original branches, not independently re-extracted RMS.
+All existing P3-P6 evidence digests retained. Additional positive/negative
+original test cases for actual competition, missing bins/energy, forged
+fates and missing/duplicate rows. Native opt-in unchanged; P8 actual
+qualification pending, independent review OPEN, performance NOT_MEASURED.
+
+
+## P9 — separate layer-conflict counterfactual, no decision change
+
+P8 d246a42e / run 48297959653: both portable jobs 48/48, 10051
+assertions, identical discrete fate digests now frozen. All 117 remaining
+syncopation holds (89 original, 28 prospective) have correct raw candidate
+and actual sustained layer_conflict before energy scoring. Original
+syncopation 40 strict layer rejects, 49 no original pair; prospective
+2 strict layer rejects, 26 no pair. This is a gate diagnosis, not proof
+that all competing pulses are spurious. Native P7 remains separate.
+
+P9 factors the unchanged original post-conflict energy branch once.
+Only for actual original unresolved-layer observations, an optional
+portable experiment evaluates the same energy branch and same strict
+local/regional filter. The third, guarded arm retains every existing
+strict pair and requires the proposed original source in EVERY sustained
+uncovered relation edge, positive exclusive local/regional witness for
+that source, no such witness for the rival, and strict energy dominance
+in every disjoint original section (.92 original competition margin,
+shared energy and observed counts). No fabricated candidate or BPM, no
+production Hold change, no new FFT or PCM decode. All other cases unchanged.
+Lack of rival witness is not proof of absence; genuine coexisting controls
+are evaluated separately, including any scalar release in the two-reference
+families (even if scalar matches one reference). Report all 1300 paired
+outcomes for each arm; reject a missing original pair, foreign IDs, invalid
+rational relation, fabricated competition, invalid region/score, and
+inconsistent guard outcome. The diagnostic edge ledger is emitted from the
+actual original loop; acoustic region and RMS measures remain descriptive
+not independently re-extracted. Do not select any arm for production based
+on this experiment. Native, performance, independent review OPEN.
+
+
+## P10 — conflict graph topology and direct witness accounting
+
+P9 exact e4058090 / run 48302799613: both complete portable jobs PASS,
+48/48 suites, 10059 assertions each, matching two corpus outcome digests,
+zero artifacts. For original/prospective syncopation, 89/20 correctly
+qualified scalar proposals all have at least one nonincident edge; 34/16
+have no incident edge at all. The four prospective wrong scalar proposals
+also have nonincident edges. The P9 guard rejects all releases, and neither
+unrestricted energy nor strict-local qualification is safe: the latter
+adds 137 correct non-pair scalars, 34 wrong releases and 200 scalar releases
+on two-reference cases across both cohorts. Do not equate any arm with a
+production decision. Current P7 native PR46 285852f7 / run 48297062048
+remains a separate positive 200-case-per-architecture qualification; not P9/P10.
+
+P10 adds source-ID graph connectivity and incident-only witness accounting
+on the complete already-admitted 1300-case evaluation. Distinguish an
+absent source, an indirect relation in a connected graph, a separate
+component and an all-incident graph; count all vertices/edges/components
+and preserve pairs. Reuse the original guard on incident edges solely as
+a diagnostic, never a new release arm. Connectivity does not imply acoustic
+equivalence, and a disconnected relation is not proof of irrelevance.
+Reference labels enter only the report after original admission. No new PCM
+pass, no threshold, engine, native protocol or decision change; existing
+P9 discrete outcome digests untouched. Positive and negative graph tests
+added to the existing portable CI contract. New full CI and independent
+review pending; performance NOT_MEASURED.
+
+
+## P11 — direct observed-event relation to every conflict rival
+
+P10 adds descriptive graph topology, but a graph edge is not proof of
+acoustic equivalence. P11 collects the actual raw-board matched-frame sets
+for the qualified proposal and every distinct original conflict endpoint.
+On incident edges reuse the already captured regional witness; for all
+other endpoints evaluate the same existing exclusive-frame regional
+witness against the proposal directly. No new FFT/decoder pass or threshold.
+The new portable-only receipt includes the observed raw onset frames,
+ordered source identities, exact matched frames, and regional masks.
+Independent Python admission verifies source set/order, observed membership,
+unique sorted frame extent, incident-mask equality and minimum exclusive
+support. Four disjoint observed-time sections partition shared, proposal-only,
+rival-only and neither frames; report exact subsets, duplicates, separately
+witnessed rivals and case-level outcomes after reference scoring. These
+are descriptive counts, not equivalence, causality or a release arm.
+Raw onset/match and spectral masks come from original capture; this is not
+independent re-extraction of the audio or native host evidence. Existing P9
+full outcome digests now explicitly pinned for both cohorts. P10 and P11
+do not modify terminal decisions or frozen Legacy source. Performance
+NOT_MEASURED; original-host P11 and independent review OPEN.
+
+
+### P11 integration correction
+
+Exact P11 4b8396b5 / run 48322734412: both portable full C++ manifest
+and 18 Python component contracts PASS; both complete matrix steps FAIL
+with transition scalar profile coverage. Source-confirmed integration
+regression: the newly admitted conflict frame witness overwrote the
+existing section transition witness in analyze_pcm. Separate these two
+values by name and add full analyzer-output-to-evaluation regression
+fixtures for terminal scalar/no conflict witness and held conflict/no
+transition witness, with negative missing profile and forged region cases.
+The regression uses simulated process output; actual PCM parity still
+requires the complete real matrix on both compilers. No gate weakened,
+no DSP or decision change. New exact CI pending.

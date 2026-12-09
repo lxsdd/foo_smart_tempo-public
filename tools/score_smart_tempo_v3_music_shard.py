@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import re
 import music_matrix_native as shard
-from audit_smart_tempo_v3_probe_receipts import audit_architecture_pair, audit as audit_v3
+from audit_smart_tempo_v3_probe_receipts import PINNED_FRONTEND_ARM, audit_architecture_pair, audit as audit_v3
 from audit_smart_tempo_v3_legacy_probe_receipts import audit as audit_legacy
 from generate_smart_tempo_v3_corpus import normalized_float32_pcm_sha256
 
@@ -63,7 +63,8 @@ def require_legacy_terminal_parity(m,maps,run_id,attempt):
                                      "shard":m["shard"],"run_id":run_id,"attempt":attempt,
                                      "mismatches":conflicts},sort_keys=True,allow_nan=False))
 
-def admit(m,runs,run_id,attempt):
+def admit_original(m,runs,run_id,attempt):
+    """Admit all four original receipts without reference labels."""
     if len(runs)!=4:
         raise ValueError("four native runs required")
     w,x,lw,lx=runs
@@ -71,6 +72,10 @@ def admit(m,runs,run_id,attempt):
     old=[audit_legacy(m,r,run_id,attempt,a,music_shard=True)
          for r,a in zip((lw,lx),("x86","x64"))]
     maps=[{c["case_id"]:c for c in r["cases"]} for r in old]
+    return p,maps
+
+def admit(m,runs,run_id,attempt):
+    p,maps=admit_original(m,runs,run_id,attempt)
     require_legacy_terminal_parity(m,maps,run_id,attempt)
     return p,maps
 
@@ -87,6 +92,8 @@ def reject_mutations(m,runs,run_id,attempt):
     reject("missing_v3_case",lambda:audit_v3(m,v,music_shard=True))
     v=copy.deepcopy(runs[0]);v["fixtures"][0]["pcm_sha256"]="0"*64
     reject("forged_v3_pcm",lambda:audit_v3(m,v,music_shard=True))
+    v=copy.deepcopy(runs[0]);v["fixtures"][0]["result"]["frontend_arm"]="A0"
+    reject("wrong_frontend_arm",lambda:audit_v3(m,v,music_shard=True))
     v=copy.deepcopy(runs[2]);v["fixtures"][0]["runtime"]["decode_frames"]+=1
     reject("forged_legacy_frames",lambda:audit_legacy(m,v,run_id,attempt,"x86",music_shard=True))
     v=copy.deepcopy(runs[2]);v["run_id"]+="-stale"
@@ -157,36 +164,117 @@ def score(m,runs,run_id,attempt,qualification_sha):
         reports.append({"architecture":arch,"by_family":{k:dict(v) for k,v in counts.items()},"cases":cases})
     return {"schema":"smart_tempo_v3_music_native_shard_v1","shard":m["shard"],
             "cases_per_arch":len(ids),"host_observations":4*len(ids),"matrix_total":1000,
-            "full_matrix":False,"qualification_sha":qualification_sha,
+            "full_matrix":False,"frontend_arm":PINNED_FRONTEND_ARM,"qualification_sha":qualification_sha,
             "run_id":run_id,"attempt":attempt,"engine_sha":runs[0]["engine_sha"],
             "legacy_sha":runs[2]["engine_sha"],"v3_architecture_parity":parity["paired_cases"],
             "legacy_architecture_parity":len(ids),"reports":reports,
             "actual_mutations_rejected":rejected,"pulse_mutations_rejected":pulse_mutations,
             "research_is_nonterminal":True,"performance_comparison":"NOT_MEASURED","product_acceptance":"NOT_ATTESTED"}
 
+
+def diagnose_rejected_v3(m,runs,run_id,attempt,qualification_sha):
+    """V3-only development evidence, never a paired comparison receipt.
+
+    This distinct action requires the original four-receipt admission and
+    an actual typed Legacy parity rejection. It does NOT turn that shard
+    into an admissible score, and does not score either Legacy result.
+    """
+    ids=shard.validate_manifest(m)
+    if re.fullmatch(r"[0-9a-f]{40}",qualification_sha) is None:
+        raise ValueError("qualification SHA")
+    parity,old=admit_original(m,runs,run_id,attempt)
+    try:
+        require_legacy_terminal_parity(m,old,run_id,attempt)
+    except LegacyTerminalParityError:
+        pass
+    else:
+        raise ValueError("V3-only diagnostic requires rejected Legacy parity")
+    rejected=reject_mutations(m,runs,run_id,attempt)
+    import project_smart_tempo_v3_music_pulse as pulse
+    proofs,deltas=pulse.admit_pair(runs,ids)
+    mutations=pulse.actual_mutations(runs[0])
+    if parity["paired_cases"]!=len(ids) or set(deltas)!=set(ids) or any(set(p)!=set(ids) for p in proofs):
+        raise ValueError("diagnostic V3 proof extent")
+    reports=[]
+    # Only now access labels, and only for original V3 outcomes. The
+    # failed Legacy comparison still has no label score in this action.
+    for arch,raw,proof in zip(("x86","x64"),runs[:2],proofs):
+        vm={r["case_id"]:r["result"] for r in raw["fixtures"]}
+        counts=defaultdict(Counter)
+        cases=[]
+        for case in shard.shard_cases(m["shard"]):
+            cid,family=case[:2]
+            v=vm[cid]
+            refs=shard.matrix.reference(case)
+            kind="pair_reference" if len(refs)==2 else "scalar" if refs else "non_scalar"
+            projection=pulse.score(case,proof[cid],ids[cid]["pcm16_sha256"])
+            def category(value):
+                if kind=="pair_reference":
+                    return "scalar_hold" if value=="held" or value.startswith("held_") else "scalar_release"
+                if value.startswith("held_"):
+                    return "held"
+                if value.startswith("wrong_"):
+                    return "wrong"
+                return value
+            values={"terminal":category(outcome(case,v["bpm"])),
+                    "strict":category(projection["strict"]),
+                    "p4p6":category(projection["transition"])}
+            pair=projection["strict_layer_outcome"]
+            for key in (kind,kind+"/"+family):
+                c=counts[key];c["cases"]+=1
+                for arm,result in values.items():
+                    c[arm+"_"+result]+=1
+                c["pair_"+(pair or ("missing_pair" if kind=="pair_reference" else "no_pair"))]+=1
+            cases.append({"case_id":cid,"family":family,"reference_kind":kind,
+                          "pcm16_sha256":ids[cid]["pcm16_sha256"],
+                          "v3_bpm":v["bpm"],"v3_reason":v["reason"],
+                          "v3_source":v["source"],"outcomes":values,
+                          "pulse_research":projection,"pulse_max_bpm_delta":deltas[cid]})
+        reports.append({"architecture":arch,"by_kind":{k:dict(v) for k,v in counts.items()},"cases":cases})
+    # Audit source/frame parity above; also require the downstream discrete
+    # outcomes to match case by case, not just compensating family totals.
+    fields=("case_id","family","reference_kind","pcm16_sha256","v3_reason","v3_source",
+            "outcomes","pulse_research","pulse_max_bpm_delta")
+    for a,b in zip(reports[0]["cases"],reports[1]["cases"]):
+        if any(a[k]!=b[k] for k in fields):
+            raise ValueError("V3-only diagnostic case outcome/source mismatch")
+    return {"schema":"smart_tempo_v3_music_rejected_legacy_diagnostic_v1",
+            "shard":m["shard"],"cases_per_arch":len(ids),"v3_host_observations":2*len(ids),
+            "matrix_total":1000,"full_matrix":False,"frontend_arm":PINNED_FRONTEND_ARM,"qualification_sha":qualification_sha,
+            "engine_sha":runs[0]["engine_sha"],"legacy_sha":runs[2]["engine_sha"],
+            "run_id":run_id,"attempt":attempt,"v3_architecture_parity":parity["paired_cases"],
+            "qualification_admission":"REJECTED_FROZEN_LEGACY_PARITY",
+            "legacy_score":"NOT_COMPUTED","reports":reports,
+            "actual_mutations_rejected":rejected,"pulse_mutations_rejected":mutations,
+            "research_is_nonterminal":True,"performance_comparison":"NOT_MEASURED",
+            "product_acceptance":"NOT_ATTESTED"}
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     sub=p.add_subparsers(dest="action",required=True)
-    for action in ("validate","score"):
+    for action in ("validate","score","diagnose-v3"):
         a=sub.add_parser(action)
         a.add_argument("--manifest",type=Path,required=True)
         a.add_argument("--sha",required=True)
-        if action=="score":
+        if action in ("score","diagnose-v3"):
             for name in ("v3-win32","v3-x64","legacy-win32","legacy-x64"):
                 a.add_argument("--"+name,type=Path,required=True)
             for name in ("run-id","attempt","qualification-sha"):
                 a.add_argument("--"+name,required=True)
     a=p.parse_args(argv)
     m=checked_manifest(a.manifest,a.sha)
-    if a.action=="score":
+    if a.action in ("score","diagnose-v3"):
         runs=[json.loads(path.read_text(encoding="utf-8-sig")) for path in
               (a.v3_win32,a.v3_x64,a.legacy_win32,a.legacy_x64)]
-        try:
-            report=score(m,runs,a.run_id,a.attempt,a.qualification_sha)
-        except LegacyTerminalParityError as exc:
-            # Diagnostic only: do not emit a score receipt or access labels.
-            print(str(exc))
-            return LEGACY_PARITY_REJECTED_EXIT
+        if a.action=="diagnose-v3":
+            report=diagnose_rejected_v3(m,runs,a.run_id,a.attempt,a.qualification_sha)
+        else:
+            try:
+                report=score(m,runs,a.run_id,a.attempt,a.qualification_sha)
+            except LegacyTerminalParityError as exc:
+                # The comparison itself never emits a score or accesses labels.
+                print(str(exc))
+                return LEGACY_PARITY_REJECTED_EXIT
         report["manifest_sha256"]=a.sha
         print(json.dumps(report,sort_keys=True,allow_nan=False))
     return 0

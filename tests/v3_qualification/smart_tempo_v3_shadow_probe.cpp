@@ -4,6 +4,15 @@
 #if !defined(_WIN32) || !defined(SMART_TEMPO_CI_ORACLE_PROBE) || !defined(SMART_TEMPO_V3_SYNTHETIC_SHADOW)
 #error "isolated synthetic v3 host probe only"
 #endif
+#if defined(SMART_TEMPO_V3_LEGACY_COMPARATOR)
+#if defined(ST3_TRIAL_PHASE) || defined(ST3_TRIAL_ONSETS) || defined(ST3_TRIAL_LATE)
+#error "Legacy comparator must not compile research front-end flags"
+#endif
+#else
+#if !defined(ST3_TRIAL_PHASE) || defined(ST3_TRIAL_ONSETS) || defined(ST3_TRIAL_LATE)
+#error "R01 native probe requires phase repair only"
+#endif
+#endif
 #include "../../src/foo_smart_tempo/stdafx.h"
 // Winsock2 must precede the fixture lease's windows.h and all foobar SDK headers.
 #include <winsock2.h>
@@ -107,7 +116,20 @@ void CALLBACK run(HWND,UINT,UINT_PTR timer,DWORD){
    const auto research=r.index>=12?smart_tempo::rhythm_r6b::ResearchCapture::enabled:smart_tempo::rhythm_r6b::ResearchCapture::disabled;
    return smart_tempo::rhythm_r8b::capture_leased_fixture(*lease,fixture,fb2k::noAbort,checkpoint,set_stage,research);
 #endif
-  },[&](const std::string& complete){set_stage("receipt_publication_failed");lease->verify_current();checkpoint();publish_at(final,complete);});
+  },[&](const std::string& complete){
+   set_stage("receipt_publication_failed");lease->verify_current();checkpoint();
+#if defined(SMART_TEMPO_V3_LEGACY_COMPARATOR)
+   publish_at(final,complete);
+#else
+   // The actual compiled probe, not the runner's command-line label,
+   // attests the front-end of this immutable synthetic capture.
+   if(complete.size()<3||complete.front()!='{'||complete[complete.size()-2]!='}'||complete.back()!='\n')
+    throw std::invalid_argument("R01 host receipt object");
+   std::string tagged="{\"frontend_arm\":\"R01\",";
+   tagged.append(complete,1,std::string::npos);
+   publish_at(final,tagged);
+#endif
+  });
   FB2K_console_formatter()<<"SMART_TEMPO_V3_PROBE_RECEIPT_WRITTEN";
  }catch(const std::exception& e){
   stop_timer();g_request.reset();

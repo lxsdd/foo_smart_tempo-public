@@ -14,9 +14,41 @@ int main(){try{
  std::vector<float> pcm(frames);
  for(unsigned i=0;i<frames;++i){int q=int(bytes[2*i])+(int(bytes[2*i+1])<<8);if(q>=32768)q-=65536;pcm[i]=float(q)/32768;}
  smart_tempo::rhythm_pulse_research::ResearchEvidence evidence;
+ smart_tempo::rhythm_pulse_research::AssessmentTrace trace;
+ std::optional<smart_tempo::rhythm_pulse_research::LayerTrial> trial;
+ // Portable-only direct comparisons; the original engine and P9 guard are unchanged.
+ struct Witness {Identity rival;unsigned proposed_regions,rival_regions;};
+ std::vector<Witness> witnesses;
  ShadowSession session(rate,1,frames);session.push(0,pcm.data(),pcm.size());
  const auto r=session.finish([&](const ShadowResult& captured,const FeatureRun& raw,GlobalMeasurements& measured,const Checkpoint& checkpoint){
-  evidence=smart_tempo::rhythm_pulse_research::collect_research(captured,raw,measured,checkpoint);
+  evidence=smart_tempo::rhythm_pulse_research::collect_research(captured,raw,measured,checkpoint,&trace);
+  trial=smart_tempo::rhythm_pulse_research::resolve_conflicts(captured,raw,measured,evidence.pulse,evidence.strict,trace,checkpoint);
+  if(trial&&trial->strict){
+   namespace research=smart_tempo::rhythm_pulse_research;
+   WorkPoll poll(checkpoint);poll.check();
+   const auto& board=captured.views.at(4).global.pulses;
+   const auto proposed=std::find_if(board.begin(),board.end(),[&](const Pulse& q){poll.tick();return q.id==trial->strict->source;});
+   if(proposed==board.end())throw std::logic_error("missing proposed witness source");
+   for(const auto& q:board){
+    poll.tick();
+    if(q.id==proposed->id)continue;
+    if(!std::any_of(trial->edges.begin(),trial->edges.end(),[&](const research::EdgeTrial& x){poll.tick();return x.edge.a==q.id||x.edge.b==q.id;}))continue;
+    const auto direct=std::find_if(trial->edges.begin(),trial->edges.end(),[&](const research::EdgeTrial& x){
+     poll.tick();return (x.edge.a==proposed->id&&x.edge.b==q.id)||(x.edge.b==proposed->id&&x.edge.a==q.id);
+    });
+    if(direct!=trial->edges.end()){
+     if(!direct->regions)throw std::logic_error("missing direct edge regions");
+     const bool forward=direct->edge.a==proposed->id;
+     witnesses.push_back({q.id,forward?direct->regions->first:direct->regions->second,
+                              forward?direct->regions->second:direct->regions->first});
+    }else{
+     const auto a=research::witnessed_regions(*proposed,research::exclusive_matches(*proposed,q,checkpoint),captured,checkpoint,&measured);
+     const auto b=research::witnessed_regions(q,research::exclusive_matches(q,*proposed,checkpoint),captured,checkpoint,&measured);
+     witnesses.push_back({q.id,a,b});
+    }
+   }
+   poll.check();
+  }
  });
  if(!r.complete||r.decoded!=frames||r.views.size()!=8)throw std::logic_error("incomplete engine result");
  std::cout.imbue(std::locale::classic());std::cout<<std::setprecision(17);
@@ -36,6 +68,49 @@ int main(){try{
   std::cout<<"PREFERENCE "<<p.view<<' '<<p.source.analysis<<' '<<p.source.serial<<' '<<p.bpm<<'\n';
  }else std::cout<<"PREFERENCE NONE\n";
  smart_tempo::rhythm_pulse_research::write_research_rows(std::cout,r,evidence);
+ auto write_trace=[&](const auto& t,const char* prefix){
+ std::cout<<prefix<<"FATE_ROUTE "<<t.route<<' '<<t.strict<<' ';
+ if(t.winner)std::cout<<t.winner->analysis<<' '<<t.winner->serial;else std::cout<<"NONE";
+ std::cout<<'\n';
+ for(const auto& f:t.candidates){
+  std::cout<<prefix<<"FATE 4 "<<f.source.analysis<<' '<<f.source.serial<<' '<<f.bpm<<' '<<f.gate;
+  if(f.measured)std::cout<<' '<<f.measured->occupancy<<' '<<f.measured->phase_coherence<<' '<<f.measured->event_fraction;else std::cout<<" - - -";
+  if(f.energy)std::cout<<' '<<f.energy->score[0]<<' '<<f.energy->score[1];else std::cout<<" - -";
+  std::cout<<'\n';
+ }
+ };
+ write_trace(trace,"");
+ if(!trial)std::cout<<"LAYER_TRIAL NONE\n";
+ else{
+  auto id=[](const auto& p){if(p)std::cout<<p->source.analysis<<' '<<p->source.serial;else std::cout<<"0 0";};
+  std::cout<<"LAYER_TRIAL ";id(trial->energy);std::cout<<' ';id(trial->strict);std::cout<<' ';id(trial->guarded);std::cout<<' '<<trace.conflicts.size()<<'\n';
+  write_trace(trial->trace,"TRY_");
+  for(const auto& x:trial->edges){
+   const auto& e=x.edge;
+   std::cout<<"LAYER_EDGE "<<e.a.analysis<<' '<<e.a.serial<<' '<<e.b.analysis<<' '<<e.b.serial<<' '<<e.numerator<<' '<<e.denominator
+    <<' '<<e.measured<<' '<<e.distinct;
+   if(x.regions)std::cout<<' '<<x.regions->first<<' '<<x.regions->second;else std::cout<<" - -";
+   std::cout<<' '<<x.scores.size();
+   for(const auto& q:x.scores)std::cout<<' '<<q.first<<' '<<q.second;
+   std::cout<<'\n';
+  }
+ }
+ if(!trial||!trial->strict)std::cout<<"LAYER_WITNESS NONE\n";
+ else{
+  const auto& v=r.views.at(4);
+  const auto source=trial->strict->source;
+  const auto& events=v.global.onsets.at(0);
+  std::cout<<"LAYER_WITNESS "<<source.analysis<<' '<<source.serial<<' '<<events.size();
+  for(const auto& e:events)std::cout<<' '<<e.frame;
+  std::cout<<'\n';
+  for(const auto& q:v.global.pulses){
+   if(!(q.id==source)&&!std::any_of(witnesses.begin(),witnesses.end(),[&](const Witness& w){return q.id==w.rival;}))continue;
+   std::cout<<"WITNESS_SOURCE "<<q.id.analysis<<' '<<q.id.serial<<' '<<q.matched.size();
+   for(auto frame:q.matched)std::cout<<' '<<frame;
+   std::cout<<'\n';
+  }
+  for(const auto& w:witnesses)std::cout<<"WITNESS_REGIONS "<<w.rival.analysis<<' '<<w.rival.serial<<' '<<w.proposed_regions<<' '<<w.rival_regions<<'\n';
+ }
  std::cout<<"COMPLETE "<<frames<<'\n';
  return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

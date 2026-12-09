@@ -108,6 +108,11 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertNotIn("continue-on-error",step)
         self.assertEqual(step.count("$legacyParityRejected = @()"),1)
         self.assertEqual(step.count("score_smart_tempo_v3_music_batch.py"),1)
+        branch=step.split("if ($scoreExit -eq 3) {",1)[1].split("              continue\n",1)[0]
+        self.assertIn("score_smart_tempo_v3_music_shard.py diagnose-v3",branch)
+        self.assertIn("if ($LASTEXITCODE -ne 0) { throw 'Rejected-shard V3-only diagnostic failed' }",branch)
+        self.assertNotIn("Set-Content",branch)
+        self.assertNotIn("score_smart_tempo_v3_music_batch.py",branch)
 
     def test_both_real_host_architectures_and_exact_receipt_audits_are_mandatory(self):
         for token in ("Run real Win32 foobar2000 decoder", "Run real x64 foobar2000 decoder",
@@ -292,11 +297,35 @@ class V3NativeWorkflowContract(unittest.TestCase):
             self.assertNotRegex(native_workflow, r"(?m)^\s+python(?:\s|$)")
 
     def test_exact_reviewed_engine_commit_and_imported_subtree_are_pinned(self):
-        commit = "e7b26678fa11af87d9f586851643b7d10cc47382"
+        commit = "6a8415a7fef9ccb25c62c624e06a455d20a5e876"
         self.assertIn(f"V3_ENGINE_SHA: {commit}", WORKFLOW)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', SCORECARD)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', RECEIPT_AUDIT)
-        self.assertIn("if ($tree -cne '054c863ffc9b4ce6d13289c01fda43e1ce0783b9')", WORKFLOW)
+        self.assertIn("if ($tree -cne 'bb4ba123cd1e2a6c632d20c53ba637e55a24537d')", WORKFLOW)
+
+    def test_r01_mode_is_compiled_only_into_native_v3_and_attested_by_host(self):
+        step=WORKFLOW.split("Build isolated v3 probe DLLs for Win32 and x64",1)[1].split(
+            "Run native Windows fixture-lease adversarial controls",1)[0]
+        self.assertIn("/DST3_TRIAL_PHASE",step)
+        self.assertNotIn("/DST3_TRIAL_ONSETS",WORKFLOW)
+        self.assertEqual(WORKFLOW.count("/DST3_TRIAL_PHASE"),1)
+        self.assertIn("SMART_TEMPO_V3_R01_BUILD_ARCH",step)
+        self.assertIn("!defined(ST3_TRIAL_PHASE)",PROBE_SOURCE)
+        self.assertIn("defined(ST3_TRIAL_ONSETS)",PROBE_SOURCE)
+        self.assertIn("R01 native probe requires phase repair only",PROBE_SOURCE)
+        self.assertIn("Legacy comparator must not compile research front-end flags",PROBE_SOURCE)
+        self.assertIn('frontend_arm\\":\\"R01',PROBE_SOURCE)
+        self.assertIn('PINNED_FRONTEND_ARM = "R01"',RECEIPT_AUDIT)
+        self.assertIn('result.get("frontend_arm") != PINNED_FRONTEND_ARM',RECEIPT_AUDIT)
+        self.assertIn("complete[complete.size()-2]!='}'",PROBE_SOURCE)
+        self.assertIn("complete.back()!='\\n'",PROBE_SOURCE)
+        self.assertIn("Native v3 front-end arm mismatch",RUNNER)
+        self.assertIn("Native probe DLL copy hash mismatch",RUNNER)
+        self.assertIn("Compile and run original front-end repair controls on MSVC Win32 and x64",WORKFLOW)
+        phase=WORKFLOW.split("Compile and run original front-end repair controls on MSVC Win32 and x64",1)[1].split("Run real Win32 foobar2000 decoder",1)[0]
+        for token in ("test_frontend_trial.cpp","@('x86','x64')","& ./frontend.exe",
+                      "if ($code -ne 0","SMART_TEMPO_FRONTEND_MSVC_ORIGINAL_"):
+            self.assertIn(token,phase)
 
     def test_original_p4_regressions_run_in_both_msvc_architectures(self):
         step=WORKFLOW.split("Compile and run original P4 research regressions on MSVC Win32 and x64",1)[1].split("Run real Win32 foobar2000 decoder",1)[0]

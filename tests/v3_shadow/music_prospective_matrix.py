@@ -121,9 +121,9 @@ def run_case(binary, case, analyze_pcm):
     pcm=render(case)
     if len(pcm)!=matrix.FRAMES*2:
         raise ValueError("prospective PCM extent")
-    row,profile,section,transition=analyze_pcm(binary,pcm,score_case(case))
+    row,profile,section,transition,fate,trial=analyze_pcm(binary,pcm,score_case(case))
     digest=hashlib.sha256(pcm).hexdigest()
-    if row["pcm_sha256"]!=digest or section["pcm_sha256"]!=digest or transition["pcm_sha256"]!=digest:
+    if row["pcm_sha256"]!=digest or section["pcm_sha256"]!=digest or transition["pcm_sha256"]!=digest or fate["pcm_sha256"]!=digest or trial["pcm_sha256"]!=digest:
         raise ValueError("prospective PCM binding")
     cid,family,bpm,_=case
     pair=None
@@ -138,7 +138,7 @@ def run_case(binary, case, analyze_pcm):
             "strict_layer_sources":row["strict_layer_sources"],
             "selected_profile":profile is not None}
     return result,dict(transition,family=family,before=dict(transition["before"],family=family),
-                       after=dict(transition["after"],family=family))
+                       after=dict(transition["after"],family=family)),dict(fate,family=family),dict(trial,family=family)
 
 def evaluate(binary, analyze_pcm, jobs):
     expected=cases()

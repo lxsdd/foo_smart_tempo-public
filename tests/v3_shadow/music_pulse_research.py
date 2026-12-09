@@ -9,9 +9,13 @@ import math
 from pathlib import Path
 import subprocess
 import tempfile
+from time import perf_counter
 import music_matrix as matrix
 import music_tactus_research as metric
 import music_prospective_matrix as prospective
+import music_pulse_fates as fates
+import music_layer_conflict_trial as conflicts
+import music_conflict_frame_witness as frame_witness
 
 ROOT=Path(__file__).resolve().parent
 
@@ -308,11 +312,20 @@ def analyze_pcm(binary,pcm,case):
     p=subprocess.run([str(binary)],input=pcm,capture_output=True,timeout=90)
     if p.returncode or p.stderr:
         raise RuntimeError(f"{case[0]} analyzer failed: {p.stderr[-500:]!r}")
-    receipt,profile,actual,witness,observed=parse_transition_research(p.stdout.decode("ascii"))
+    original,trial_rows=conflicts.split_trial(p.stdout.decode("ascii"))
+    trial_rows,witness_rows=frame_witness.split(trial_rows)
+    original,trace_rows=fates.split_trace(original)
+    receipt,profile,actual,transition_witness,observed=parse_transition_research(original)
+    trace=fates.admit(trace_rows,receipt)
+    trial=conflicts.admit(trial_rows,receipt,trace)
+    conflict_witness=frame_witness.admit(witness_rows,trial,receipt[0][0][2],matrix.FRAMES)
+    if trial is not None:
+        trial["frame_witness"]=conflict_witness
     row=evaluate_strict(case,receipt)
     row["pcm_sha256"]=hashlib.sha256(pcm).hexdigest()
     section=evaluate_section(case,receipt,row,actual)
-    return row,profile,section,evaluate_transition(case,receipt,section,witness,observed)
+    transition=evaluate_transition(case,receipt,section,transition_witness,observed)
+    return row,profile,section,transition,fates.evaluate(case,receipt,trace,row["pcm_sha256"],transition["after"]["result"]),conflicts.evaluate(case,receipt,trial,transition)
 
 def run_case(binary,case):
     return analyze_pcm(binary,matrix.render(case),case)
@@ -321,17 +334,27 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--cxx",default="g++")
     p.add_argument("--jobs",type=int,choices=(1,2,3,4),default=2)
-    a=p.parse_args()
+    p.add_argument("--frontend-trial",action="store_true",help="separate A0/R01/R02/A1 research comparison")
+    options=p.parse_args()
     expected=matrix.cases()
     with tempfile.TemporaryDirectory(prefix="st-v3-pulse-") as work:
         binary=Path(work)/"analyzer"
-        subprocess.run([a.cxx,"-std=c++17","-O2","-Wall","-Wextra","-Wpedantic","-Werror",
+        subprocess.run([options.cxx,"-std=c++17","-O2","-Wall","-Wextra","-Wpedantic","-Werror",
                         str(ROOT/"music_pulse_analyzer.cpp"),"-o",str(binary)],check=True,timeout=300)
-        with ThreadPoolExecutor(max_workers=a.jobs) as pool:
+        started=perf_counter()
+        with ThreadPoolExecutor(max_workers=options.jobs) as pool:
             captures=list(pool.map(lambda c:run_case(binary,c),expected))
-        prospective_captures=prospective.evaluate(binary,analyze_pcm,a.jobs)
-    prospective_rows=[row for row,_ in prospective_captures]
-    rows=[row for row,_,_,_ in captures]
+        prospective_captures=prospective.evaluate(binary,analyze_pcm,options.jobs)
+        baseline_seconds=perf_counter()-started
+    report_baseline(captures,prospective_captures,expected)
+    if options.frontend_trial:
+        import music_frontend_trial as frontend
+        frontend.run(options.cxx,options.jobs,captures,prospective_captures,baseline_seconds,analyze_pcm)
+
+def report_baseline(captures,prospective_captures,expected):
+    """Retained exact P11a gates; no CLI state or research-arm dispatch."""
+    prospective_rows=[row for row,_,_,_ in prospective_captures]
+    rows=[row for row,_,_,_,_,_ in captures]
     if [r["case_id"] for r in rows]!=[c[0] for c in expected]:
         raise ValueError("matrix coverage")
     digest=hashlib.sha256("\n".join(r["pcm_sha256"] for r in rows).encode("ascii")).hexdigest()
@@ -343,7 +366,7 @@ def main():
     if row_digest!="9ef15e85f1faa6c9f15ebcdb5a1ff715f9192bce7180f75fde29a4f04f225a60":
         raise ValueError("consolidation changed measured outcome rows: "+row_digest)
     diagnostics=[]
-    for row,profile,_,_ in captures:
+    for row,profile,_,_,_,_ in captures:
         if profile is not None:
             diagnostics.append(dict(profile,case_id=row["case_id"],family=row["family"],
                                     pcm_sha256=row["pcm_sha256"],baseline=row["baseline"]))
@@ -352,7 +375,7 @@ def main():
     profile_digest=hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False) for r in diagnostics).encode("ascii")).hexdigest()
     if profile_digest!="d1cc2e5ab09620a488c01a8ac5589ed8b622256a1374d58297395ced73d22f89":
         raise ValueError("original section profiles drift")
-    section_rows=[item for _,_,item,_ in captures]
+    section_rows=[item for _,_,item,_,_,_ in captures]
     section_digest=hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False) for r in section_rows).encode("ascii")).hexdigest()
     if section_digest!="516a00a6131c44ace7988ad5757642c6a61e80397ac8719cb48a1606ed2883c0":
         raise ValueError("qualified P4 comparison drift")
@@ -380,8 +403,14 @@ def main():
     if (prospective_report["pcm_manifest_sha256"]!="357d2b8d1336c7537340b43519f3f83ccb4cef3629eb7c190f7a0cb28bcce494" or
         prospective_report["result_rows_sha256"]!="1e72682383d10803e0eb6fa26020d4897c200f502584a49d304897d30accf6a7"):
         raise ValueError("qualified P5 corpus or comparison drift")
-    summarize_transitions("original",[item for _,_,_,item in captures],section_rows)
-    summarize_transitions("prospective",[item for _,item in prospective_captures],prospective_rows)
+    original_transitions=[item for _,_,_,item,_,_ in captures]
+    prospective_transitions=[item for _,item,_,_ in prospective_captures]
+    summarize_transitions("original",original_transitions,section_rows)
+    summarize_transitions("prospective",prospective_transitions,prospective_rows)
+    fates.summarize("original",[item for _,_,_,_,item,_ in captures],original_transitions)
+    fates.summarize("prospective",[item for _,_,item,_ in prospective_captures],prospective_transitions)
+    conflicts.summarize("original",[item for _,_,_,_,_,item in captures],original_transitions)
+    conflicts.summarize("prospective",[item for _,_,_,item in prospective_captures],prospective_transitions)
     for item in prospective_rows:
         print(json.dumps({"schema":"v3_music_prospective_stress_row_v1",**item},sort_keys=True,allow_nan=False))
     print(json.dumps(prospective_report,sort_keys=True,allow_nan=False))

@@ -1,0 +1,276 @@
+"""Isolated A0/R01/R02/A1 comparison on the same public PCM manifests.
+
+No change to the terminal product or P4/P6 rules. No blind-holdout claim.
+Existing full A0 capture is reused rather than running a second baseline.
+"""
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+import re
+import math
+from pathlib import Path
+import subprocess
+import tempfile
+from time import perf_counter
+import music_matrix as matrix
+import music_prospective_matrix as prospective
+
+ROOT=Path(__file__).resolve().parent
+ARMS=(("R01",("ST3_TRIAL_PHASE",)),("R02",("ST3_TRIAL_ONSETS",)),
+      ("A1",("ST3_TRIAL_PHASE","ST3_TRIAL_ONSETS")))
+
+def project(original,stress):
+    result=[]
+    def admit(case,row,transition,kind):
+        cid,family=case[:2]
+        if (row["case_id"],row["family"])!=(cid,family) or (transition["case_id"],transition["family"])!=(cid,family):
+            raise ValueError("front-end capture identity")
+        if (not re.fullmatch(r"[0-9a-f]{64}",row["pcm_sha256"]) or
+                transition["pcm_sha256"]!=row["pcm_sha256"]):
+            raise ValueError("front-end capture PCM binding")
+        if "reference_kind" in row and row["reference_kind"]!=kind:
+            raise ValueError("front-end reference kind")
+    for case,(row,_,_,transition,_,_) in zip(matrix.cases(),original):
+        refs=matrix.reference(case)
+        kind="pair_reference" if len(refs)==2 else "scalar" if refs else "non_scalar"
+        admit(case,row,transition,kind)
+        result.append({"id":case[0],"family":case[1],
+                       "kind":kind,
+                       "pcm":row["pcm_sha256"],"terminal":row["baseline"],
+                       "p4p6":transition["after"],"pair":row["strict_layer_outcome"]})
+    for case,(row,transition,_,_) in zip(prospective.cases(),stress):
+        kind="non_scalar" if case[1] in prospective.NON_SCALAR else "scalar"
+        admit(case,row,transition,kind)
+        result.append({"id":case[0],"family":case[1],"kind":row["reference_kind"],
+                       "pcm":row["pcm_sha256"],"terminal":row["baseline"],
+                       "p4p6":transition["after"],"pair":row["strict_pair"]})
+    expected=[c[0] for c in matrix.cases()+prospective.cases()]
+    if len(original)!=1000 or len(stress)!=300 or [x["id"] for x in result]!=expected:
+        raise ValueError("front-end exact cohort extent")
+    if len({x["pcm"] for x in result})!=len(result):
+        raise ValueError("front-end duplicate PCM")
+    for x in result:
+        if x["pair"] not in (None,"correct_pair","unexpected_pair"):
+            raise ValueError("front-end layer outcome")
+        for name in ("terminal","p4p6"):
+            outcome=x[name]
+            if outcome["case_id"]!=x["id"] or outcome["family"]!=x["family"]:
+                raise ValueError("front-end result identity")
+            status=category(outcome)
+            if (status.startswith("non_scalar_"))!=(x["kind"]=="non_scalar"):
+                raise ValueError("front-end result reference kind")
+            held=status in ("held","non_scalar_hold")
+            bpm=outcome["bpm"]
+            if held!=(bpm is None) or (not held and
+                    (type(bpm) not in (int,float) or not math.isfinite(bpm) or bpm<=0)):
+                raise ValueError("front-end result BPM binding")
+    return result
+
+def category(r):
+    s=r["result"]
+    if s.startswith("held_"):
+        return "held"
+    if s.startswith("wrong_"):
+        return "wrong"
+    if s in ("correct","non_scalar_hold","non_scalar_accept"):
+        return s
+    raise ValueError("unknown front-end outcome")
+
+def summarize(arm,baseline,rows,seconds):
+    keys=("id","family","kind","pcm")
+    if [tuple(x[k] for k in keys) for x in baseline]!=[tuple(x[k] for k in keys) for x in rows]:
+        raise ValueError("front-end paired PCM or inventory drift")
+    counts=defaultdict(Counter)
+    paired=defaultdict(Counter)
+    for a,b in zip(baseline,rows):
+        cohort="original" if b["id"].startswith("m1_") else "prospective"
+        group=cohort+"/"+b["kind"]
+        for label in (group,group+"/"+b["family"]):
+            c=counts[label];p=paired[label];c["cases"]+=1
+            for name in ("terminal","p4p6"):
+                old,new=category(a[name]),category(b[name])
+                c[name+"_"+new]+=1
+                p[name+"_"+old+"_to_"+new]+=1
+                if b["kind"]!="non_scalar":
+                    c[name+"_candidate_recall"]+=int(b[name]["result"]=="correct" or b[name]["result"].endswith("_candidate_present"))
+            if b["pair"] is not None:
+                c["pair_"+b["pair"]]+=1
+            p["terminal_to_p4p6_"+category(b["terminal"])+"_to_"+category(b["p4p6"])]+=1
+    # Pair-reference scalar outcomes are deliberately not counted as ordinary
+    # single-Tactus successes; separate layer output remains visible.
+    expected={"original/scalar":600,"original/pair_reference":200,"original/non_scalar":200,
+              "prospective/scalar":180,"prospective/non_scalar":120}
+    if any(counts[k]["cases"]!=v for k,v in expected.items()):
+        raise ValueError("front-end denominator mismatch")
+    digest=hashlib.sha256("\n".join(json.dumps(x,sort_keys=True,allow_nan=False) for x in rows).encode("ascii")).hexdigest()
+    report={"schema":"v3_frontend_ablation_v1","arm":arm,"cases":len(rows),
+            "pcm_manifest_sha256":hashlib.sha256("\n".join(x["pcm"] for x in rows).encode("ascii")).hexdigest(),
+            "result_sha256":digest,"counts":{k:dict(v) for k,v in counts.items()},
+            "paired_vs_A0":{k:dict(v) for k,v in paired.items()},
+            "matrix_wall_seconds":seconds,"timing_scope":"render_capture_admission_scoring_parallel_not_DSP",
+            "native":"NOT_RUN","blind_holdout":"NO","product_change":"NONE","acceptance":"NOT_ATTESTED"}
+    # Log paired category changes with actual BPMs, not an unexplained net
+    # hit count. References remain strictly downstream of the analyzer.
+    if arm!="A0":
+        for a,b in zip(baseline,rows):
+            if a["pair"]!=b["pair"] or any(category(a[k])!=category(b[k]) for k in ("terminal","p4p6")):
+                print(json.dumps({"schema":"v3_frontend_ablation_change_v1","arm":arm,
+                                  "id":b["id"],"family":b["family"],"kind":b["kind"],
+                                  "pcm":b["pcm"],
+                                  "before":{k:a[k] for k in ("terminal","p4p6","pair")},
+                                  "after":{k:b[k] for k in ("terminal","p4p6","pair")}},
+                                 sort_keys=True,allow_nan=False))
+    print(json.dumps(report,sort_keys=True,allow_nan=False),flush=True)
+    return report
+
+
+def structure_rows(arm,original,stress,projected):
+    """Additive pair audit; retain the frozen A0/P4/P6 score-row contract.
+
+    Original native-style parser has already resolved each strict source
+    against that arm's actual global board. Do not equate IDs across arms.
+    Prospective v1 reports scored pairs only for dual_layer; account for
+    every emitted pair here, including unexpected pairs outside that class.
+    """
+    if arm not in ("A0","R01","R02","A1"):
+        raise ValueError("structure unknown capture arm")
+    if len(original)!=1000 or len(stress)!=300 or len(projected)!=1300:
+        raise ValueError("structure exact cohort extent")
+    captures=[x[0] for x in original]+[x[0] for x in stress]
+    rows=[]
+    for i,(row,p) in enumerate(zip(captures,projected)):
+        if (row["case_id"],row["family"],row["pcm_sha256"])!=(p["id"],p["family"],p["pcm"]):
+            raise ValueError("structure capture identity")
+        kind=p["kind"] if i<1000 else (
+            "pair_reference" if p["family"]=="dual_layer" else p["kind"])
+        sources=row["strict_layer_sources"]
+        observed=row["strict_layer_outcome"] if i<1000 else row["strict_pair"]
+        if sources is None:
+            if observed is not None:
+                raise ValueError("structure outcome without source")
+            status="missing_pair" if kind=="pair_reference" else "no_pair"
+        else:
+            if (not isinstance(sources,list) or len(sources)!=2 or
+                    any(not isinstance(s,list) or len(s)!=3 or
+                        any(type(k) is not int for k in s) or s[0]!=4 or
+                        s[1]!=32769 or s[2]<=0 for s in sources) or sources[0]==sources[1]):
+                raise ValueError("structure exact pair source")
+            if kind=="pair_reference":
+                if observed not in ("correct_pair","unexpected_pair"):
+                    raise ValueError("structure pair reference outcome missing")
+                status=observed
+            else:
+                if observed not in (None,"unexpected_pair") or (i<1000 and observed!="unexpected_pair"):
+                    raise ValueError("structure unexpected pair mislabeled")
+                # The prospective historical score omitted non-dual pairs.
+                # This is downstream classification, never an engine input.
+                status="unexpected_pair"
+        rows.append({"id":p["id"],"family":p["family"],"kind":kind,"pcm":p["pcm"],
+                     "terminal":p["terminal"],"p4p6":p["p4p6"],
+                     "pair_sources":sources,"pair_status":status,
+                     "source_arm":arm if sources is not None else None})
+    return rows
+
+def paired_structure_identity(baseline,rows):
+    keys=("id","family","kind","pcm")
+    if len(baseline)!=1300 or len(rows)!=1300 or [
+            tuple(x[k] for k in keys) for x in baseline]!=[
+            tuple(x[k] for k in keys) for x in rows]:
+        raise ValueError("structure paired identity")
+    if len({x["id"] for x in rows})!=1300 or len({x["pcm"] for x in rows})!=1300:
+        raise ValueError("structure duplicate capture")
+
+def r01_pair_only(baseline,phase):
+    """Separate output role, not B1 or a single-pass DSP implementation.
+
+    Keep both A0 scalar paths and existing A0 pair evidence unchanged.
+    An otherwise absent pair may be taken from its *own* R01 capture
+    only when both captures' terminal and P4/P6 scalar paths abstain.
+    Neither the reference kind, pair score, nor family participates in
+    the selection predicate. No candidate ID is copied onto an A0 board.
+    """
+    paired_structure_identity(baseline,phase)
+    rows=[]
+    for a,b in zip(baseline,phase):
+        if a["source_arm"]!=("A0" if a["pair_sources"] is not None else None) or (
+                b["source_arm"]!=("R01" if b["pair_sources"] is not None else None)):
+            raise ValueError("structure foreign source arm")
+        if (a["pair_sources"] is None and b["pair_sources"] is not None and
+                all(x[k]["bpm"] is None for x in (a,b) for k in ("terminal","p4p6"))):
+            rows.append(dict(a,pair_sources=b["pair_sources"],
+                             pair_status=b["pair_status"],source_arm=b["source_arm"]))
+        else:
+            rows.append(dict(a))
+    return rows
+
+def summarize_structure(arm,baseline,rows):
+    paired_structure_identity(baseline,rows)
+    counts=defaultdict(Counter)
+    paired=defaultdict(Counter)
+    for a,b in zip(baseline,rows):
+        cohort="original" if b["id"].startswith("m1_") else "prospective"
+        group=cohort+"/"+b["kind"]
+        for label in (group,group+"/"+b["family"]):
+            c=counts[label];t=paired[label]
+            c["cases"]+=1
+            c[b["pair_status"]]+=1
+            t[a["pair_status"]+"_to_"+b["pair_status"]]+=1
+            if b["pair_sources"] is not None:
+                c["source_"+b["source_arm"]]+=1
+                c["pair_with_scalar"]+=int(any(b[k]["bpm"] is not None for k in ("terminal","p4p6")))
+    expected={"original/scalar":600,"original/pair_reference":200,"original/non_scalar":200,
+              "prospective/scalar":180,"prospective/pair_reference":30,"prospective/non_scalar":90}
+    if any(counts[k]["cases"]!=n for k,n in expected.items()):
+        raise ValueError("structure denominator mismatch")
+    if arm=="R01_PAIR_ONLY" and any(a[k]!=b[k] for a,b in zip(baseline,rows) for k in ("terminal","p4p6")):
+        raise ValueError("structure scalar projection drift")
+    # Preserve case-level changed-source witnesses without relabeling them
+    # as a single capture. Only public, deterministic synthetic inputs.
+    for a,b in zip(baseline,rows):
+        if (b["pair_status"]=="unexpected_pair" or
+                (arm=="R01_PAIR_ONLY" and b["source_arm"]=="R01")):
+            print(json.dumps({"schema":"v3_frontend_structure_role_witness_v1",
+                              "arm":arm,"id":b["id"],"family":b["family"],
+                              "pcm":b["pcm"],"pair_status":b["pair_status"],
+                              "pair_sources":b["pair_sources"],"source_arm":b["source_arm"],
+                              "baseline_pair_status":a["pair_status"]},
+                             sort_keys=True,allow_nan=False))
+    digest=hashlib.sha256("\n".join(json.dumps(x,sort_keys=True,allow_nan=False)
+                                    for x in rows).encode("ascii")).hexdigest()
+    report={"schema":"v3_frontend_structure_roles_v1","arm":arm,"cases":len(rows),
+            "counts":{k:dict(v) for k,v in counts.items()},
+            "paired_vs_A0":{k:dict(v) for k,v in paired.items()},
+            "pcm_manifest_sha256":hashlib.sha256("\n".join(x["pcm"] for x in rows).encode("ascii")).hexdigest(),
+            "result_sha256":digest,"capture_scope":"separate_source_boards_same_pcm",
+            "timing_scope":"projection_only_not_single_pass_DSP",
+            "native":"NOT_RUN","blind_holdout":"NO","product_change":"NONE",
+            "acceptance":"NOT_ATTESTED"}
+    print(json.dumps(report,sort_keys=True,allow_nan=False),flush=True)
+    return report
+
+def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm):
+    baseline=project(original,stress)
+    summarize("A0",baseline,baseline,baseline_seconds)
+    baseline_structure=structure_rows("A0",original,stress,baseline)
+    summarize_structure("A0",baseline_structure,baseline_structure)
+    with tempfile.TemporaryDirectory(prefix="st-v3-frontend-") as work:
+        for arm,defines in ARMS:
+            binary=Path(work)/arm
+            subprocess.run([cxx,"-std=c++17","-O2","-Wall","-Wextra","-Wpedantic","-Werror",
+                            *("-D"+name for name in defines),str(ROOT/"music_pulse_analyzer.cpp"),"-o",str(binary)],
+                           check=True,timeout=300)
+            start=perf_counter()
+            with ThreadPoolExecutor(max_workers=jobs) as pool:
+                rows=list(pool.map(lambda c:analyze_pcm(binary,matrix.render(c),c),matrix.cases()))
+            prospective_rows=prospective.evaluate(binary,analyze_pcm,jobs)
+            seconds=perf_counter()-start
+            projected=project(rows,prospective_rows)
+            summarize(arm,baseline,projected,seconds)
+            structured=structure_rows(arm,rows,prospective_rows,projected)
+            summarize_structure(arm,baseline_structure,structured)
+            if arm=="R01":
+                pair_only=r01_pair_only(baseline_structure,structured)
+                summarize_structure("R01_PAIR_ONLY",baseline_structure,pair_only)
+                del pair_only
+            del rows,prospective_rows,projected,structured

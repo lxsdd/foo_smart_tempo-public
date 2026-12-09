@@ -12,7 +12,8 @@ import math
 import re
 from pathlib import Path
 
-PINNED_ENGINE_SHA = "e7b26678fa11af87d9f586851643b7d10cc47382"
+PINNED_ENGINE_SHA = "6a8415a7fef9ccb25c62c624e06a455d20a5e876"
+PINNED_FRONTEND_ARM = "R01"
 ARCHITECTURES = {"x86", "x64"}
 STATUSES = {"stable_research", "variable_research", "ambiguous", "partial", "insufficient"}
 
@@ -1137,6 +1138,8 @@ def validate_case(case, input_row, manifest, label):
     if not isinstance(result, dict):
         raise ReceiptError(f"{label}: host result object required")
     _privacy_walk(result, label)
+    if result.get("frontend_arm") != PINNED_FRONTEND_ARM:
+        raise ReceiptError(f"{label}: actual native front-end arm mismatch")
     for key in ("rate", "decoded", "complete", "status", "source", "bpm", "write_enabled",
                 "confidence", "pcm_sha256", "data_blocks", "eof_observed", "receipt", "decision_evidence"):
         if key not in result:
@@ -1395,7 +1398,7 @@ def audit(manifest, run, *, music_shard=False):
     if seen != set(by_index):
         raise ReceiptError("native probe run does not cover every frozen fixture")
     return {"schema": "smart_tempo_v3_probe_audit_v1", "run_id": run_id,
-            "engine_sha": PINNED_ENGINE_SHA, "architecture": run["architecture"],
+            "engine_sha": PINNED_ENGINE_SHA, "frontend_arm": PINNED_FRONTEND_ARM, "architecture": run["architecture"],
             "variant": "v3", "fixture_count": len(out), "cases": out}
 
 
@@ -1507,6 +1510,7 @@ def audit_architecture_pair(manifest, win32, x64, *, run_id, run_attempt, music_
                        "beat_count": sum(map(len, a["segments"])), "segment_count": len(a["segments"]),
                        "decoded_frames": left["decoded"]})
     return {"schema": "smart_tempo_v3_architecture_pair_v1", "engine_sha": PINNED_ENGINE_SHA,
+            "frontend_arm": PINNED_FRONTEND_ARM,
             "run_id": run_id, "run_attempt": run_attempt, "architectures": ["x86", "x64"],
             "paired_cases": len(paired), "selected_cases": sum(x["selected"] for x in paired),
             "held_cases": sum(not x["selected"] for x in paired), "cases": paired,

@@ -206,6 +206,179 @@ class PulseResearchTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             native.audit_native_research(bad)
 
+    def test_actual_fate_admission_and_competition_replay(self):
+        import music_pulse_fates as f
+        rows=receipt().splitlines()
+        original=rows[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS NONE","SECTION_PREFERENCE NONE","TRANSITION NONE",rows[-1]]
+        proof=pulse.parse_transition_research("\n".join(original))[0]
+        trace=["FATE_ROUTE half_tie not_applicable NONE",
+               "FATE 4 32769 2 72 admitted .8 .9 .5 .8 .8",
+               "FATE 4 32769 3 48 occupancy .5 .9 .5 - -",
+               "FATE 4 32769 4 144 admitted .9 .9 .5 .75 .75"]
+        self.assertEqual(f.admit(trace,proof)["route"],"half_tie")
+        for bad in (trace[:-1],trace+[trace[-1]],trace[:1]+trace[1:][::-1],
+                    [trace[0].replace("half_tie","half_change")]+trace[1:],
+                    [trace[0],trace[1].replace("32769 2","32769 99")]+trace[2:],
+                    trace[:2]+[trace[2].replace("occupancy","coherence")]+trace[3:],
+                    [trace[0],trace[1].replace(".8 .9 .5","nan .9 .5")]+trace[2:],
+                    ["FATE_ROUTE half_tie qualified NONE"]+trace[1:]):
+            with self.assertRaises(ValueError):
+                f.admit(bad,proof)
+        text,admitted=f.split_trace("\n".join(original[:-1]+trace+[original[-1]]))
+        self.assertEqual(text,"\n".join(original))
+        self.assertEqual(admitted,trace)
+        with self.assertRaises(ValueError):
+            f.split_trace("\n".join(original))
+        with self.assertRaises(ValueError):
+            f.split_trace("\n".join(original[:-1]+trace+trace+[original[-1]]))
+        terminal=receipt(head="SELECT 4 32769 2 72 base_unchanged").splitlines()
+        terminal=terminal[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS NONE",terminal[-1]]
+        base=pulse.parse_strict("\n".join(terminal))
+        self.assertEqual(f.admit(["FATE_ROUTE terminal not_applicable NONE"],base)["route"],"terminal")
+        with self.assertRaises(ValueError):
+            f.admit(trace,base)
+
+    def test_layer_trial_preserves_conflicts_and_replays_guard(self):
+        import music_layer_conflict_trial as c
+        raw=receipt(layers="LAYERS 4 32769 2 72 4 32769 3 48").splitlines()
+        proof=pulse.parse_strict("\n".join(raw[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS UNRESOLVED",raw[-1]]))
+        trace={"route":"layer_conflict"}
+        rows=["LAYER_TRIAL 32769 2 32769 2 32769 2 1",
+              "TRY_FATE_ROUTE recommended qualified 32769 2",
+              "TRY_FATE 4 32769 2 72 admitted .8 .9 .5 .8 .8",
+              "TRY_FATE 4 32769 3 48 admitted .8 .9 .5 .5 .5",
+              "TRY_FATE 4 32769 4 144 occupancy .5 .9 .5 - -",
+              "LAYER_EDGE 32769 2 32769 3 3 2 1 1 1 0 4 .8 .5 .8 .5 .8 .5 .8 .5"]
+        self.assertEqual(c.admit(rows,proof,trace)["guarded"],[4,32769,2])
+        for bad in (rows[:-1],rows+[rows[-1]],[rows[0][:-1]+"2"]+rows[1:],
+                    rows[:-1]+[rows[-1].replace("1 0 4","1 2 4")],
+                    rows[:-1]+[rows[-1].replace(".8 .5",".8 .8")],
+                    rows[:-1]+[rows[-1].replace("32769 3","32769 99")],
+                    rows[:-1]+[rows[-1].replace("3 2 1 1","4 3 1 1")],
+                    [rows[0].replace("32769 2 32769 2 32769 2","32769 2 32769 2 32769 3")]+rows[1:]):
+            with self.assertRaises(ValueError):
+                c.admit(bad,proof,trace)
+        retained=pulse.parse_strict("\n".join(raw[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS 4 32769 2 72 4 32769 3 48",raw[-1]]))
+        with self.assertRaises(ValueError):
+            c.admit(rows,retained,trace)
+        held=["LAYER_TRIAL 32769 2 32769 2 0 0 1"]+rows[1:]
+        self.assertIsNone(c.admit(held,retained,trace)["guarded"])
+        self.assertIsNone(c.guard([4,32769,2],[],False))
+        self.assertIsNone(c.guard([4,32769,2],[{"sources":[[4,32769,3],[4,32769,4]],"regions":[0,1],"scores":[[.4,.8]]*4}],False))
+
+    def test_conflict_topology_does_not_infer_equivalence(self):
+        import music_layer_conflict_trial as trial
+        a,b,c,d,e=([4,32769,i] for i in range(1,6))
+        def edge(x,y):
+            return {"sources":[x,y],"regions":[1,0],"scores":[[.8,.5]]*4}
+        chain=[edge(a,b),edge(b,c)]
+        graph=chain+[edge(d,e)]
+        t=trial.conflict_topology(a,graph,False)
+        self.assertEqual((t["category"],t["components"],t["incident_edges"],t["indirect_edges"],t["detached_edges"]),
+                         ("detached_component",2,1,1,1))
+        self.assertTrue(t["incident_witness_pass"])
+        self.assertIsNone(trial.guard(a,graph,False))
+        self.assertEqual(trial.conflict_topology(a,list(reversed(graph)),False),t)
+        self.assertEqual(trial.conflict_topology(a,chain,False)["category"],"indirect_only")
+        self.assertEqual(trial.conflict_topology(a,[edge(a,b)],False)["category"],"all_incident")
+        self.assertEqual(trial.conflict_topology(a,[edge(b,c)],False)["category"],"source_absent")
+        self.assertEqual(trial.conflict_topology(None,graph,False)["category"],"no_qualified_source")
+        self.assertFalse(trial.conflict_topology(a,graph,True)["incident_witness_pass"])
+        bad=edge(a,b);bad["regions"]=[1,2]
+        self.assertFalse(trial.conflict_topology(a,[bad],False)["incident_witness_pass"])
+        with self.assertRaises(ValueError):
+            trial.conflict_topology(a,[],False)
+
+    def test_conflict_frame_witness_complete_source_partition(self):
+        import music_conflict_frame_witness as w
+        a,b,c=([4,32769,i] for i in (2,3,4))
+        board={tuple(a):72.,tuple(b):48.,tuple(c):144.}
+        # 40 original frames, two disjoint sections of exclusive evidence.
+        observed=list(range(1,39,2))
+        pa=[1,3,5,7,9,11,13,15,17,19]
+        pb=[1,3,5,7]
+        pc=[21,23,25,27,29,31,33,35,37]
+        trial={"strict":a,"edges":[{"sources":[a,b],"regions":[1,0]},
+                                  {"sources":[b,c],"regions":[0,0]}]}
+        def row(prefix,key,values):
+            return " ".join(map(str,[prefix,*key[1:],len(values),*values]))
+        rows=[row("LAYER_WITNESS",a,observed),row("WITNESS_SOURCE",a,pa),
+              row("WITNESS_SOURCE",b,pb),row("WITNESS_SOURCE",c,pc),
+              "WITNESS_REGIONS 32769 3 1 0","WITNESS_REGIONS 32769 4 1 2"]
+        result=w.admit(rows,trial,board,40)
+        self.assertEqual(result["pairs"][0]["shared"],4)
+        self.assertEqual(result["pairs"][0]["rival_only"],0)
+        self.assertEqual(result["pairs"][1]["proposed_only"],10)
+        self.assertTrue(result["pairs"][1]["separate_regions"])
+        for x in result["pairs"]:
+            self.assertEqual(sum(sum(b) for b in x["bins"]),len(observed))
+        self.assertEqual(w.split(["LAYER_EDGE placeholder",*rows]),(["LAYER_EDGE placeholder"],rows))
+        self.assertEqual(w.admit(["LAYER_WITNESS NONE"],None,board,40),None)
+        for bad in (rows[:-1],rows+[rows[-1]],rows[:2]+rows[3:],
+                    [row("LAYER_WITNESS",b,observed),*rows[1:]],
+                    rows[:3]+[row("WITNESS_SOURCE",c,[2,23])]+rows[4:],
+                    rows[:3]+[row("WITNESS_SOURCE",c,[21,21])]+rows[4:],
+                    rows[:4]+["WITNESS_REGIONS 32769 3 1 2",rows[5]],
+                    rows[:4]+["WITNESS_REGIONS 32769 3 2 0",rows[5]],
+                    rows[:-1]+["WITNESS_REGIONS 32769 99 1 2"],
+                    rows[:1]+[rows[2],rows[1]]+rows[3:]):
+            with self.assertRaises(ValueError):
+                w.admit(bad,trial,board,40)
+        with self.assertRaises(ValueError):
+            w.admit(rows,None,board,40)
+        with self.assertRaises(ValueError):
+            w.split(rows+rows)
+
+    def test_analysis_keeps_transition_and_conflict_witnesses_separate(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        case=pulse.matrix.cases()[0]
+        pcm=bytes(pulse.matrix.FRAMES*2)
+        def run(rows):
+            output=SimpleNamespace(returncode=0,stderr=b"",stdout=("\n".join(rows)+"\n").encode("ascii"))
+            with patch.object(pulse.subprocess,"run",return_value=output):
+                return pulse.analyze_pcm("unused-test-process",pcm,case)
+        # Terminal case: a section profile exists, a conflict witness does not.
+        rows=receipt(head="SELECT 4 32769 2 72 base_unchanged").splitlines()
+        sections=[]
+        for serial in (2,3,4):
+            for i in range(4):
+                start=i*96000
+                sections.append(f"SECTION 4 32769 {serial} {start} {start+96000} 4 2 2 2.0 1.0 0.5 {start+1} {start+2}")
+        terminal=rows[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS NONE","SECTION_PREFERENCE NONE"]+sections+[
+            "TRANSITION NONE","FATE_ROUTE terminal not_applicable NONE",
+            "LAYER_TRIAL NONE","LAYER_WITNESS NONE",rows[-1]]
+        result=run(terminal)
+        self.assertEqual(result[3]["profile"],result[1])
+        self.assertIsNotNone(result[3]["profile"])
+        self.assertEqual(result[3]["after"]["bpm"],72.)
+        self.assertIsNone(result[5]["trial"])
+        # Conflict case: a conflict frame witness exists, but no scalar
+        # transition profile may be fabricated for the original Hold.
+        rows=receipt(layers="LAYERS 4 32769 2 72 4 32769 3 48").splitlines()
+        conflict=rows[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS UNRESOLVED","SECTION_PREFERENCE NONE",
+            "TRANSITION NONE","FATE_ROUTE layer_conflict layer_rejected NONE",
+            "LAYER_TRIAL 32769 2 32769 2 32769 2 1",
+            "TRY_FATE_ROUTE recommended qualified 32769 2",
+            "TRY_FATE 4 32769 2 72 admitted .8 .9 .5 .8 .8",
+            "TRY_FATE 4 32769 3 48 admitted .8 .9 .5 .5 .5",
+            "TRY_FATE 4 32769 4 144 occupancy .5 .9 .5 - -",
+            "LAYER_EDGE 32769 2 32769 3 3 2 1 1 1 0 4 .8 .5 .8 .5 .8 .5 .8 .5",
+            "LAYER_WITNESS 32769 2 12 1 2 3 4 5 6 7 8 9 10 11 12",
+            "WITNESS_SOURCE 32769 2 10 1 2 3 4 5 6 7 8 9 10",
+            "WITNESS_SOURCE 32769 3 4 1 2 3 4",
+            "WITNESS_REGIONS 32769 3 1 0",rows[-1]]
+        result=run(conflict)
+        self.assertIsNone(result[3]["profile"])
+        self.assertIsNone(result[3]["after"]["bpm"])
+        self.assertEqual(result[5]["trial"]["frame_witness"]["pairs"][0]["proposed_only"],6)
+        self.assertEqual(result[5]["strict"]["bpm"],72.)
+        bad=conflict[:-2]+[conflict[-2].replace("1 0","1 2"),conflict[-1]]
+        with self.assertRaises(ValueError):
+            run(bad)
+        with self.assertRaises(ValueError):
+            run([x for x in terminal if not x.startswith("SECTION ")])
+
     def test_existing_metric_preference_unchanged(self):
         r=pulse.parse(receipt(head="HOLD spectral_cover_grid_conflict",previous="PREFERENCE 4 32769 2 72"))
         x=pulse.evaluate(pulse.matrix.cases()[0],r)

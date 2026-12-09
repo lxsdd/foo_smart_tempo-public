@@ -94,6 +94,7 @@ class MusicNativeTests(unittest.TestCase):
                                   "section_source":None,"transition_conflict":None}})
             report={"schema":"smart_tempo_v3_music_native_shard_v1","shard":shard,
                     "manifest_sha256":digest,"qualification_sha":"a"*40,"engine_sha":b.PINNED_ENGINE_SHA,
+                    "frontend_arm":b.PINNED_FRONTEND_ARM,
                     "legacy_sha":b.FROZEN_LEGACY_SHA,"run_id":"123","attempt":"1",
                     "cases_per_arch":40,"host_observations":160,"v3_architecture_parity":40,
                     "legacy_architecture_parity":40,"research_is_nonterminal":True,"full_matrix":False,
@@ -150,6 +151,7 @@ class MusicNativeTests(unittest.TestCase):
             b.aggregate(0,bad,"123","1","a"*40)
         for mutate in (lambda x:x.pop(),lambda x:x[1][2].update(run_id="124"),
                        lambda x:x[1][2].update(manifest_sha256="b"*64),
+                       lambda x:x[1][2].update(frontend_arm="A0"),
                        lambda x:x[2][2]["actual_mutations_rejected"].pop(),
                        lambda x:x[3][2]["reports"][0]["cases"].pop(),
                        lambda x:x[2][2]["pulse_mutations_rejected"].pop(),
@@ -286,6 +288,78 @@ class MusicNativeTests(unittest.TestCase):
             with patch.object(s,"score",return_value={"schema":"test"}),redirect_stdout(output):
                 self.assertEqual(s.main(args),0)
             self.assertEqual(json.loads(output.getvalue()),{"schema":"test","manifest_sha256":"b"*64})
+
+    def test_rejected_shard_v3_only_diagnostic_keeps_pair_and_scalar_roles_separate(self):
+        import score_smart_tempo_v3_music_shard as s
+        import project_smart_tempo_v3_music_pulse as p
+        from unittest.mock import patch
+        current=manifest()
+        ids=m.validate_manifest(current)
+        cases=m.shard_cases(0)
+        fixture=[{"case_id":cid,"result":{"bpm":None,"source":None,"reason":"base_unchanged"}}
+                 for cid in ids]
+        runs=[{"fixtures":copy.deepcopy(fixture),"engine_sha":"e"*40} for _ in range(2)]
+        runs.extend([{"engine_sha":"f"*40} for _ in range(2)])
+        def projection(case,proof,pcm):
+            ref=m.matrix.reference(case)
+            result="held_candidate_present" if ref else "non_scalar_hold"
+            return {"strict":result,"section":result,"transition":result,
+                    "strict_source":None,"strict_layer_sources":None,
+                    "strict_layer_outcome":None,"section_source":None,"transition_conflict":None}
+        proofs=[dict.fromkeys(ids,None),dict.fromkeys(ids,None)]
+        deltas=dict.fromkeys(ids,0.)
+        with patch.object(s,"admit_original",return_value=({"paired_cases":40},[{},{}])) as original, \
+                patch.object(s,"require_legacy_terminal_parity",side_effect=s.LegacyTerminalParityError("rejected")) as legacy, \
+                patch.object(s,"reject_mutations",return_value=["original_negative"]), \
+                patch.object(p,"admit_pair",return_value=(proofs,deltas)), \
+                patch.object(p,"actual_mutations",return_value=["pulse_negative"]), \
+                patch.object(p,"score",side_effect=projection) as project:
+            result=s.diagnose_rejected_v3(current,runs,"123","1","a"*40)
+            original.assert_called_once_with(current,runs,"123","1")
+            legacy.assert_called_once()
+            self.assertEqual(project.call_count,80)
+        self.assertEqual(result["schema"],"smart_tempo_v3_music_rejected_legacy_diagnostic_v1")
+        self.assertEqual(result["qualification_admission"],"REJECTED_FROZEN_LEGACY_PARITY")
+        self.assertEqual(result["legacy_score"],"NOT_COMPUTED")
+        self.assertNotIn("legacy_architecture_parity",result)
+        self.assertEqual(result["v3_host_observations"],80)
+        for report in result["reports"]:
+            c=report["by_kind"]
+            self.assertEqual(c["scalar"]["cases"],24)
+            self.assertEqual(c["scalar"]["terminal_held"],24)
+            self.assertEqual(c["pair_reference"]["terminal_scalar_hold"],8)
+            self.assertEqual(c["non_scalar"]["terminal_non_scalar_hold"],8)
+            self.assertEqual([x["case_id"] for x in report["cases"]],[x[0] for x in cases])
+            self.assertTrue(all("legacy_outcome" not in x for x in report["cases"]))
+
+    def test_v3_only_diagnostic_requires_typed_rejection_and_complete_original_proofs(self):
+        import score_smart_tempo_v3_music_shard as s
+        import project_smart_tempo_v3_music_pulse as p
+        from unittest.mock import patch
+        current=manifest()
+        runs=[{}, {}, {}, {}]
+        with patch.object(s,"admit_original",side_effect=ValueError("native proof missing")), \
+                patch.object(s,"outcome") as scoring:
+            with self.assertRaisesRegex(ValueError,"native proof missing"):
+                s.diagnose_rejected_v3(current,runs,"123","1","a"*40)
+            scoring.assert_not_called()
+        for error,message in ((None,"requires rejected Legacy parity"),
+                              (ValueError("other failure"),"other failure")):
+            with patch.object(s,"admit_original",return_value=({"paired_cases":40},[{},{}])), \
+                    patch.object(s,"require_legacy_terminal_parity",side_effect=error), \
+                    patch.object(s,"outcome") as scoring,patch.object(s,"reject_mutations") as mutations:
+                with self.assertRaisesRegex(ValueError,message):
+                    s.diagnose_rejected_v3(current,runs,"123","1","a"*40)
+                scoring.assert_not_called()
+                mutations.assert_not_called()
+        with patch.object(s,"admit_original",return_value=({"paired_cases":40},[{},{}])), \
+                patch.object(s,"require_legacy_terminal_parity",side_effect=s.LegacyTerminalParityError("rejected")), \
+                patch.object(s,"reject_mutations",return_value=[]), \
+                patch.object(p,"admit_pair",side_effect=ValueError("pulse proof missing")), \
+                patch.object(s,"outcome") as scoring:
+            with self.assertRaisesRegex(ValueError,"pulse proof missing"):
+                s.diagnose_rejected_v3(current,runs,"123","1","a"*40)
+            scoring.assert_not_called()
 
     def test_scoring_after_original_admission(self):
         import score_smart_tempo_v3_music_shard as s
