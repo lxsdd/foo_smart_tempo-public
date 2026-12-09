@@ -9,6 +9,12 @@ struct WeightedEvent {Frame frame;double rms;};
 struct PulseSupport {Identity source;double bpm;std::array<double,2> score;};
 struct LayerPair {Identity a,b;double bpm_a,bpm_b;};
 struct Assessment {std::optional<PulseSupport> preference;std::optional<LayerPair> layers;bool unresolved_layers=false;};
+// Optional portable diagnostic. Values are recorded at the actual original
+// branch; no second scorer or label input. Absent measurement is not zero.
+struct CandidateFate {Identity source;double bpm;const char* gate;
+ std::optional<Evidence> measured;std::optional<PulseSupport> energy;};
+struct AssessmentTrace {const char* route="not_evaluated";const char* strict="not_evaluated";
+ std::optional<Identity> winner;std::vector<CandidateFate> candidates;};
 inline std::vector<WeightedEvent> weighted_events(const std::vector<Event>& events,
  const FeatureRun& raw,unsigned rate,const Checkpoint& checkpoint={}){
  WorkPoll poll(checkpoint);poll.check();
@@ -179,9 +185,9 @@ inline bool sustained_bins(const Pulse& p,Span span,unsigned rate,const Checkpoi
  return true;
 }
 inline std::optional<PulseSupport> support(const Pulse& p,const std::vector<WeightedEvent>& events,
- Span span,unsigned rate,const Checkpoint& checkpoint={}){
+ Span span,unsigned rate,const Checkpoint& checkpoint={},const char** fate=nullptr){
  WorkPoll poll(checkpoint);poll.check();
- if(!sustained_bins(p,span,rate,checkpoint))return std::nullopt;
+ if(!sustained_bins(p,span,rate,checkpoint)){if(fate)*fate="bins";return std::nullopt;}
  const auto mid=span.begin+(span.end-span.begin)/2;
  double total[2]{},peak[2]{},matched[2]{};
  std::size_t count[2]{};
@@ -195,19 +201,20 @@ inline std::optional<PulseSupport> support(const Pulse& p,const std::vector<Weig
  }
  PulseSupport r{p.id,p.bpm,{}};
  for(unsigned h=0;h<2;++h){
-  if(count[h]<6||total[h]<=1e-12||peak[h]<=1e-12||!std::isfinite(total[h]))return std::nullopt;
+  if(count[h]<6||total[h]<=1e-12||peak[h]<=1e-12||!std::isfinite(total[h])){if(fate)*fate="half_energy";return std::nullopt;}
   const auto extent=h?span.end-mid:mid-span.begin;
   // Joint energy coverage and energy per expected cell; neither a dense
   // grid that explains weak subdivisions nor a sparse loud accent is enough.
   r.score[h]=energy_cell_score(total[h],matched[h],peak[h],extent,p.bpm,rate);
  }
- poll.check();return r;
+ poll.check();if(fate){*fate="admitted";}
+ return r;
 }
 // Same unique winner in both chronological halves. Reuse the existing .08
 // exploratory competition margin, applied relative to winner strength;
 // no label-dependent margin or tempo preference.
-inline std::optional<PulseSupport> unique_winner(const std::vector<PulseSupport>& board){
- if(board.empty())return std::nullopt;
+inline std::optional<PulseSupport> unique_winner(const std::vector<PulseSupport>& board,const char** fate=nullptr){
+ if(board.empty()){if(fate)*fate="no_support";return std::nullopt;}
  const PulseSupport* winner[2]{};
  for(unsigned h=0;h<2;++h){
   for(const auto& p:board){
@@ -216,17 +223,22 @@ inline std::optional<PulseSupport> unique_winner(const std::vector<PulseSupport>
     throw std::invalid_argument("pulse support board");
    if(!winner[h]||p.score[h]>winner[h]->score[h])winner[h]=&p;
   }
-  if(winner[h]->score[h]<=0)return std::nullopt;
-  for(const auto& p:board)if(&p!=winner[h]&&p.score[h]>=.92*winner[h]->score[h])return std::nullopt;
+  if(winner[h]->score[h]<=0){if(fate)*fate="zero_score";return std::nullopt;}
+  for(const auto& p:board)if(&p!=winner[h]&&p.score[h]>=.92*winner[h]->score[h]){if(fate)*fate="half_tie";return std::nullopt;}
  }
- if(!(winner[0]->source==winner[1]->source))return std::nullopt;
+ if(!(winner[0]->source==winner[1]->source)){if(fate)*fate="half_change";return std::nullopt;}
+ if(fate){*fate="unique";}
  return *winner[0];
 }
-inline Assessment assess(const ShadowResult& r,const FeatureRun& raw,const Checkpoint& checkpoint={},GlobalMeasurements* shared=nullptr){
+inline Assessment assess(const ShadowResult& r,const FeatureRun& raw,const Checkpoint& checkpoint={},GlobalMeasurements* shared=nullptr,AssessmentTrace* trace=nullptr){
  WorkPoll poll(checkpoint);poll.check();Assessment out;
+ if(trace)*trace=AssessmentTrace{};
  const auto& d=r.decision;
  if(!r.complete||d.source||(d.status!=Track::Status::ambiguous&&d.status!=Track::Status::partial)||
-    (d.reason!="base_unchanged"&&d.reason!="recovery_conflict"))return out;
+    (d.reason!="base_unchanged"&&d.reason!="recovery_conflict")){
+  if(trace)trace->route=d.source?"terminal":"ineligible";
+  return out;
+ }
  if(!r.rate||r.views.size()!=8)throw std::invalid_argument("pulse research view clock");
  GlobalMeasurements local(r.views,r.rate);auto& measured=shared?*shared:local;
  if(!measured.bound(r.views,r.rate))throw std::invalid_argument("pulse research measurement scope");
@@ -251,25 +263,33 @@ inline Assessment assess(const ShadowResult& r,const FeatureRun& raw,const Check
   if(!sustained_bins(a,span,r.rate,checkpoint)||!sustained_bins(b,span,r.rate,checkpoint))continue;
   ++distinct;if(distinct==1)out.layers=LayerPair{a.id,b.id,a.bpm,b.bpm};else out.layers.reset();
  }
- if(out.unresolved_layers)return out;
+ if(out.unresolved_layers){if(trace)trace->route="layer_conflict";return out;}
  const auto weights=weighted_events(v.global.onsets.at(0),raw,r.rate,checkpoint);
  std::vector<PulseSupport> board;
  for(const auto& p:v.global.pulses){poll.tick();
-  if(p.bpm<30||p.bpm>360)continue;
+  auto record=[&](const char* gate,std::optional<Evidence> e={},std::optional<PulseSupport> energy={}){
+   if(trace)trace->candidates.push_back({p.id,p.bpm,gate,e,energy});
+  };
+  if(p.bpm<30||p.bpm>360){record("range");continue;}
   const auto e=measured.board(4,checkpoint).get(p,checkpoint);
-  if(e.occupancy<.65||e.phase_coherence<.8||e.event_fraction<.20)continue;
-  auto s=support(p,weights,span,r.rate,checkpoint);if(!s)continue;
+  if(e.occupancy<.65){record("occupancy",e);continue;}
+  if(e.phase_coherence<.8){record("coherence",e);continue;}
+  if(e.event_fraction<.20){record("event_fraction",e);continue;}
+  const char* fate="not_evaluated";
+  auto s=support(p,weights,span,r.rate,checkpoint,trace?&fate:nullptr);
+  record(fate,e,s);if(!s)continue;
   // Require actual phase-aligned regional corroboration. Do not remove a
   // competing pulse from the board merely because it lacks corroboration.
   board.push_back(*s);
  }
- auto winner=unique_winner(board);if(!winner)return out;
+ auto winner=unique_winner(board,trace?&trace->route:nullptr);if(!winner)return out;
+ if(trace){trace->winner=winner->source;trace->route="region_missing";}
  const auto& p=source(winner->source);
  for(unsigned i=5;i<8;++i)for(const auto& q:r.views[i].global.pulses){poll.tick();
   if(!aligned(p,q,r.rate,checkpoint))continue;
   const auto e=measured.board(i,checkpoint).get(q,checkpoint);
   if(e.occupancy>=.65&&e.phase_coherence>=.8&&e.event_fraction>=.20&&sustained_bins(q,span,r.rate,checkpoint)){
-   out.preference=winner;poll.check();return out;
+   out.preference=winner;if(trace)trace->route="recommended";poll.check();return out;
   }
  }
  poll.check();return out;
@@ -326,8 +346,9 @@ inline bool separate_regions(unsigned a,unsigned b){
  for(unsigned i=0;i<3;++i)for(unsigned j=0;j<3;++j)if(i!=j&&(a&(1u<<i))&&(b&(1u<<j)))return true;
  return false;
 }
-inline Assessment qualify(const Assessment& original,const ShadowResult& r,const Checkpoint& checkpoint={},GlobalMeasurements* shared=nullptr){
+inline Assessment qualify(const Assessment& original,const ShadowResult& r,const Checkpoint& checkpoint={},GlobalMeasurements* shared=nullptr,AssessmentTrace* trace=nullptr){
  WorkPoll poll(checkpoint);poll.check();Assessment out;out.unresolved_layers=original.unresolved_layers;
+ if(trace)trace->strict="not_applicable";
  if(!original.preference&&!original.layers)return out;
  if(!r.complete||!r.rate||r.views.size()!=8||r.decision.source)throw std::invalid_argument("strict research capture");
  GlobalMeasurements local(r.views,r.rate);auto& measured=shared?*shared:local;
@@ -343,11 +364,14 @@ inline Assessment qualify(const Assessment& original,const ShadowResult& r,const
   if(a.bpm!=original.layers->bpm_a||b.bpm!=original.layers->bpm_b)throw std::invalid_argument("strict layer BPM");
   const auto ra=witnessed_regions(a,exclusive_matches(a,b,checkpoint),r,checkpoint,&measured);
   const auto rb=witnessed_regions(b,exclusive_matches(b,a,checkpoint),r,checkpoint,&measured);
-  if(separate_regions(ra,rb))out.layers=original.layers;
+  if(separate_regions(ra,rb)){out.layers=original.layers;if(trace)trace->strict="layer_qualified";}
+  else if(trace)trace->strict="layer_rejected";
  }else if(original.preference&&!original.unresolved_layers){
   const auto& p=source(original.preference->source);
   if(p.bpm!=original.preference->bpm)throw std::invalid_argument("strict pulse BPM");
-  if(local_corroboration(p,v,r.rate,checkpoint)&&witnessed_regions(p,p.matched,r,checkpoint,&measured))out.preference=original.preference;
+  if(!local_corroboration(p,v,r.rate,checkpoint)){if(trace)trace->strict="local_missing";}
+  else if(!witnessed_regions(p,p.matched,r,checkpoint,&measured)){if(trace)trace->strict="region_missing";}
+  else{out.preference=original.preference;if(trace)trace->strict="qualified";}
  }
  poll.check();return out;
 }
@@ -362,12 +386,12 @@ struct ResearchEvidence {
  unsigned research_view=0,transition_view=0;
 };
 inline ResearchEvidence collect_research(const ShadowResult& r,const FeatureRun& raw,
- GlobalMeasurements& measured,const Checkpoint& checkpoint={}){
+ GlobalMeasurements& measured,const Checkpoint& checkpoint={},AssessmentTrace* trace=nullptr){
  WorkPoll poll(checkpoint);poll.check();
  if(!r.complete||!r.rate||!measured.bound(r.views,r.rate))throw std::invalid_argument("research capture scope");
  ResearchEvidence out;
- out.pulse=assess(r,raw,checkpoint,&measured);
- out.strict=qualify(out.pulse,r,checkpoint,&measured);
+ out.pulse=assess(r,raw,checkpoint,&measured,trace);
+ out.strict=qualify(out.pulse,r,checkpoint,&measured,trace);
  const auto& d=r.decision;
  if(d.source){
   out.sections=collect_section_board(r,raw,measured,d.view,checkpoint);

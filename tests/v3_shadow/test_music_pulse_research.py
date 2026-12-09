@@ -206,6 +206,38 @@ class PulseResearchTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             native.audit_native_research(bad)
 
+    def test_actual_fate_admission_and_competition_replay(self):
+        import music_pulse_fates as f
+        rows=receipt().splitlines()
+        original=rows[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS NONE","SECTION_PREFERENCE NONE","TRANSITION NONE",rows[-1]]
+        proof=pulse.parse_transition_research("\n".join(original))[0]
+        trace=["FATE_ROUTE half_tie not_applicable NONE",
+               "FATE 4 32769 2 72 admitted .8 .9 .5 .8 .8",
+               "FATE 4 32769 3 48 occupancy .5 .9 .5 - -",
+               "FATE 4 32769 4 144 admitted .9 .9 .5 .75 .75"]
+        self.assertEqual(f.admit(trace,proof)["route"],"half_tie")
+        for bad in (trace[:-1],trace+[trace[-1]],trace[:1]+trace[1:][::-1],
+                    [trace[0].replace("half_tie","half_change")]+trace[1:],
+                    [trace[0],trace[1].replace("32769 2","32769 99")]+trace[2:],
+                    trace[:2]+[trace[2].replace("occupancy","coherence")]+trace[3:],
+                    [trace[0],trace[1].replace(".8 .9 .5","nan .9 .5")]+trace[2:],
+                    ["FATE_ROUTE half_tie qualified NONE"]+trace[1:]):
+            with self.assertRaises(ValueError):
+                f.admit(bad,proof)
+        text,admitted=f.split_trace("\n".join(original[:-1]+trace+[original[-1]]))
+        self.assertEqual(text,"\n".join(original))
+        self.assertEqual(admitted,trace)
+        with self.assertRaises(ValueError):
+            f.split_trace("\n".join(original))
+        with self.assertRaises(ValueError):
+            f.split_trace("\n".join(original[:-1]+trace+trace+[original[-1]]))
+        terminal=receipt(head="SELECT 4 32769 2 72 base_unchanged").splitlines()
+        terminal=terminal[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS NONE",terminal[-1]]
+        base=pulse.parse_strict("\n".join(terminal))
+        self.assertEqual(f.admit(["FATE_ROUTE terminal not_applicable NONE"],base)["route"],"terminal")
+        with self.assertRaises(ValueError):
+            f.admit(trace,base)
+
     def test_existing_metric_preference_unchanged(self):
         r=pulse.parse(receipt(head="HOLD spectral_cover_grid_conflict",previous="PREFERENCE 4 32769 2 72"))
         x=pulse.evaluate(pulse.matrix.cases()[0],r)

@@ -372,3 +372,32 @@ Native P4 receiver 9e136157, push run 48183742928, job 147893214164:
  76 held, all 40 nonscalar held (Legacy 32 accepts). This is P4 source
  qualification, not native P4 pulse or P6 recommendation evidence. P7
  receiver integration remains pending. Independent review OPEN.
+
+
+## P8a — candidate fate instrumentation before syncopation changes
+
+P7 portable e7b26678 / 48295291018: both full GCC/Clang sanitizer
+jobs 48/48, 10045 assertions each, all original and prospective digests
+unchanged, zero artifacts. In the 130 syncopation/syncopated signals,
+13 correct research recommendations and 117 holds with correct candidate
+present on some original view. Every one of those 117 holds has terminal
+reason base_unchanged; no evidence yet identifies the dominant pulse gate.
+The candidate generator is not the first investigation target. Native P7
+receiver 285852f7 published on its separate route; do not interrupt it.
+
+P8 records the actual early branch, first raw-view candidate exclusion,
+measured occupancy/coherence/event fraction, sustained bin vs half energy
+admission, actual half competition outcome, region corroboration outcome,
+and strict local/region or layer result. No threshold, ranking, candidate,
+terminal or writer change; optional trace only in portable analyzer. No
+new extraction, no additional PCM run. Exact raw board order/identity,
+finite measurements, first decisive evidence, competition and strict
+projection checked in Python BEFORE evaluating reference membership.
+Separate per-family gate inventory, held raw reference coverage and
+syncopation case details; multiple matching candidates may contribute
+multiple gate classes (not exclusive case counts). Energy and bin failure
+are descriptive original branches, not independently re-extracted RMS.
+All existing P3-P6 evidence digests retained. Additional positive/negative
+original test cases for actual competition, missing bins/energy, forged
+fates and missing/duplicate rows. Native opt-in unchanged; P8 actual
+qualification pending, independent review OPEN, performance NOT_MEASURED.

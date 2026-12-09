@@ -9,14 +9,21 @@ int main(){unsigned n=0;
  for(unsigned i=0;i<96;++i){const Frame t=800+i*4000;fast.matched.push_back(t);if(i%2==0)slow.matched.push_back(t);events.push_back({t,i%2?.1:.8});}
  auto a=support(fast,events,span,rate),b=support(slow,events,span,rate);
  check(a&&b&&b->score[0]>a->score[0]&&b->score[1]>a->score[1],"strong repeated cells outrank weak denser grid");
- auto w=unique_winner({*a,*b});check(w&&w->source==slow.id,"original slower source preferred");
+ const char* fate=nullptr;
+ auto w=unique_winner({*a,*b},&fate);check(w&&w->source==slow.id&&std::string(fate)=="unique","original slower source preferred with actual gate");
+ check(!unique_winner({},&fate)&&std::string(fate)=="no_support","empty competition trace");
+ check(!unique_winner({{fast.id,240,{.8,.4}},{slow.id,120,{.4,.8}}},&fate)&&std::string(fate)=="half_change","opposing halves traced");
+ check(!unique_winner({{fast.id,240,{.8,.8}},{slow.id,120,{.75,.75}}},&fate)&&std::string(fate)=="half_tie","actual competition gate traced");
+ check(!unique_winner({{fast.id,240,{0.,0.}}},&fate)&&std::string(fate)=="zero_score","zero energy gate traced");
  for(auto& e:events)e.rms*=.1;
  auto scaled=support(slow,events,span,rate);
  check(scaled&&std::abs(scaled->score[0]-b->score[0])<1e-12,"uniform gain invariant");
  check(!unique_winner({{fast.id,240,{.8,.4}},{slow.id,120,{.4,.8}}}),"opposing halves abstain");
  check(!unique_winner({{fast.id,240,{.8,.8}},{slow.id,120,{.75,.75}}}),"competitive pulse margin abstains");
  auto gap=slow;gap.matched.erase(gap.matched.begin()+12,gap.matched.begin()+24);
- check(!support(gap,events,span,rate),"missing sustained bin abstains");
+ check(!support(gap,events,span,rate,{},&fate)&&std::string(fate)=="bins","missing sustained bin traced");
+ check(!support(slow,{},span,rate,{},&fate)&&std::string(fate)=="half_energy","missing weighted energy traced");
+ check(support(slow,events,span,rate,{},&fate)&&std::string(fate)=="admitted","actual energy admission traced");
  auto broken=events;broken[2].rms=std::numeric_limits<double>::quiet_NaN();bool rejected=false;
  try{(void)support(slow,broken,span,rate);}catch(const std::invalid_argument&){rejected=true;}
  check(rejected,"nonfinite original observation rejected");
