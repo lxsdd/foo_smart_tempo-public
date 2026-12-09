@@ -94,5 +94,21 @@ int main(){unsigned n=0;
  View v{};check(!local_corroboration(slow,v,rate),"absent local windows abstain");
  auto q=qualify(none,r);
  check(!q.preference&&!q.layers,"strict arm preserves original abstention");
+ auto scored=conflict_scores(choices[0],choices[1],rate);
+ EdgeTrial edge{{fast.id,slow.id,3,2,true,false},std::make_pair(0u,1u),scored};
+ check(guard_conflict(slow.id,edge),"positive exclusive region and all-section dominance");
+ check(!guard_conflict(fast.id,edge)&&!guard_conflict(Identity{1,99},edge),"rival or foreign source not released");
+ edge.regions=std::make_pair(2u,1u);
+ check(!guard_conflict(slow.id,edge),"independently witnessed rival prevents release");
+ edge.regions=std::make_pair(0u,0u);
+ check(!guard_conflict(slow.id,edge),"missing rival witness alone is insufficient");
+ edge.regions=std::make_pair(0u,1u);edge.scores[1]=std::make_pair(.8,.8);
+ check(!guard_conflict(slow.id,edge),"one competing section prevents release");
+ edge.scores.clear();check(!guard_conflict(slow.id,edge),"missing energy evidence prevents release");
+ auto inconsistent=choices[1];inconsistent.bins[0].total+=.1;
+ rejected=false;try{(void)conflict_scores(choices[0],inconsistent,rate);}catch(const std::invalid_argument&){rejected=true;}
+ check(rejected,"foreign shared energy rejected");
+ auto sparse_conflict=choices[1];sparse_conflict.bins[0].weighted_matched=2;
+ check(conflict_scores(choices[0],sparse_conflict,rate).empty(),"sparse rival cannot prove dominance");
  std::cout<<"TOTAL "<<n<<" PASS\n";
 }

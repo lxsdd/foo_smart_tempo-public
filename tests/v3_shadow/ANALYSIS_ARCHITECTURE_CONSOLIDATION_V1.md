@@ -401,3 +401,34 @@ All existing P3-P6 evidence digests retained. Additional positive/negative
 original test cases for actual competition, missing bins/energy, forged
 fates and missing/duplicate rows. Native opt-in unchanged; P8 actual
 qualification pending, independent review OPEN, performance NOT_MEASURED.
+
+
+## P9 — separate layer-conflict counterfactual, no decision change
+
+P8 d246a42e / run 48297959653: both portable jobs 48/48, 10051
+assertions, identical discrete fate digests now frozen. All 117 remaining
+syncopation holds (89 original, 28 prospective) have correct raw candidate
+and actual sustained layer_conflict before energy scoring. Original
+syncopation 40 strict layer rejects, 49 no original pair; prospective
+2 strict layer rejects, 26 no pair. This is a gate diagnosis, not proof
+that all competing pulses are spurious. Native P7 remains separate.
+
+P9 factors the unchanged original post-conflict energy branch once.
+Only for actual original unresolved-layer observations, an optional
+portable experiment evaluates the same energy branch and same strict
+local/regional filter. The third, guarded arm retains every existing
+strict pair and requires the proposed original source in EVERY sustained
+uncovered relation edge, positive exclusive local/regional witness for
+that source, no such witness for the rival, and strict energy dominance
+in every disjoint original section (.92 original competition margin,
+shared energy and observed counts). No fabricated candidate or BPM, no
+production Hold change, no new FFT or PCM decode. All other cases unchanged.
+Lack of rival witness is not proof of absence; genuine coexisting controls
+are evaluated separately, including any scalar release in the two-reference
+families (even if scalar matches one reference). Report all 1300 paired
+outcomes for each arm; reject a missing original pair, foreign IDs, invalid
+rational relation, fabricated competition, invalid region/score, and
+inconsistent guard outcome. The diagnostic edge ledger is emitted from the
+actual original loop; acoustic region and RMS measures remain descriptive
+not independently re-extracted. Do not select any arm for production based
+on this experiment. Native, performance, independent review OPEN.

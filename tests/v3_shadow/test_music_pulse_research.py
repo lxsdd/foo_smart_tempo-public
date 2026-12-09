@@ -238,6 +238,34 @@ class PulseResearchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             f.admit(trace,base)
 
+    def test_layer_trial_preserves_conflicts_and_replays_guard(self):
+        import music_layer_conflict_trial as c
+        raw=receipt(layers="LAYERS 4 32769 2 72 4 32769 3 48").splitlines()
+        proof=pulse.parse_strict("\n".join(raw[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS UNRESOLVED",raw[-1]]))
+        trace={"route":"layer_conflict"}
+        rows=["LAYER_TRIAL 32769 2 32769 2 32769 2 1",
+              "TRY_FATE_ROUTE recommended qualified 32769 2",
+              "TRY_FATE 4 32769 2 72 admitted .8 .9 .5 .8 .8",
+              "TRY_FATE 4 32769 3 48 admitted .8 .9 .5 .5 .5",
+              "TRY_FATE 4 32769 4 144 occupancy .5 .9 .5 - -",
+              "LAYER_EDGE 32769 2 32769 3 3 2 1 1 1 0 4 .8 .5 .8 .5 .8 .5 .8 .5"]
+        self.assertEqual(c.admit(rows,proof,trace)["guarded"],[4,32769,2])
+        for bad in (rows[:-1],rows+[rows[-1]],[rows[0][:-1]+"2"]+rows[1:],
+                    rows[:-1]+[rows[-1].replace("1 0 4","1 2 4")],
+                    rows[:-1]+[rows[-1].replace(".8 .5",".8 .8")],
+                    rows[:-1]+[rows[-1].replace("32769 3","32769 99")],
+                    rows[:-1]+[rows[-1].replace("3 2 1 1","4 3 1 1")],
+                    [rows[0].replace("32769 2 32769 2 32769 2","32769 2 32769 2 32769 3")]+rows[1:]):
+            with self.assertRaises(ValueError):
+                c.admit(bad,proof,trace)
+        retained=pulse.parse_strict("\n".join(raw[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS 4 32769 2 72 4 32769 3 48",raw[-1]]))
+        with self.assertRaises(ValueError):
+            c.admit(rows,retained,trace)
+        held=["LAYER_TRIAL 32769 2 32769 2 0 0 1"]+rows[1:]
+        self.assertIsNone(c.admit(held,retained,trace)["guarded"])
+        self.assertIsNone(c.guard([4,32769,2],[],False))
+        self.assertIsNone(c.guard([4,32769,2],[{"sources":[[4,32769,3],[4,32769,4]],"regions":[0,1],"scores":[[.4,.8]]*4}],False))
+
     def test_existing_metric_preference_unchanged(self):
         r=pulse.parse(receipt(head="HOLD spectral_cover_grid_conflict",previous="PREFERENCE 4 32769 2 72"))
         x=pulse.evaluate(pulse.matrix.cases()[0],r)

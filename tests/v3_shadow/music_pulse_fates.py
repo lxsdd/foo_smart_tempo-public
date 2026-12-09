@@ -136,8 +136,13 @@ def summarize(corpus,rows,baseline):
         discrete.append(dict(r,raw_reference_fates=[{"source":x["source"],"gate":x["gate"]} for x in r["raw_reference_fates"]]))
         if r["family"] in ("syncopation","syncopated"):
             print(json.dumps({"schema":"v3_music_pulse_fate_row_v1","corpus":corpus,**r},sort_keys=True,allow_nan=False))
+    digest=hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False) for r in discrete).encode("ascii")).hexdigest()
+    frozen={"original":"12f326a82fe0a96325c617cb0b14a6fd60f968d398189737166f4593113e3ec2",
+            "prospective":"602dc8ce082f4cfc7cef86e5b55c31982ba922b78e5e595488ded625026d8b18"}
+    if digest!=frozen.get(corpus):
+        raise ValueError("qualified P8 fate drift: "+digest)
     print(json.dumps({"schema":"v3_music_pulse_fate_v1","corpus":corpus,"cases":len(rows),
         "by_family":{k:dict(v) for k,v in totals.items()},
-        "discrete_sha256":hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False) for r in discrete).encode("ascii")).hexdigest(),
+        "discrete_sha256":digest,
         "scope":"original_gate_observation_only","native":"NOT_RUN","product_change":"NONE","acceptance":"NOT_ATTESTED"},
         sort_keys=True,allow_nan=False))

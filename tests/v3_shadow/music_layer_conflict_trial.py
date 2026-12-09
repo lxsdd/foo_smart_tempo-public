@@ -1,0 +1,153 @@
+"""Separate, nonterminal counterfactual on actual sustained relation conflicts."""
+import hashlib
+import json
+import math
+from collections import Counter,defaultdict
+import music_matrix as matrix
+import music_pulse_fates as fates
+
+def split_trial(text):
+    lines=text.splitlines()
+    markers=[i for i,s in enumerate(lines) if s.startswith("LAYER_TRIAL ")]
+    if len(markers)!=1 or not lines[-1].startswith("COMPLETE "):
+        raise ValueError("layer trial marker")
+    i=markers[0]
+    return "\n".join(lines[:i]+lines[-1:]),lines[i:-1]
+
+def guard(source,edges,preserved):
+    if source is None or preserved or not edges:
+        return None
+    for e in edges:
+        if source not in e["sources"] or e["regions"] is None or len(e["scores"])!=4:
+            return None
+        i=e["sources"].index(source)
+        if not e["regions"][i] or e["regions"][1-i]:
+            return None
+        if any(s[i]<=0 or s[1-i]>=.92*s[i] for s in e["scores"]):
+            return None
+    return source
+
+def admit(lines,receipt,trace):
+    original,strict=receipt
+    if not original[4]:
+        if lines!=["LAYER_TRIAL NONE"]:
+            raise ValueError("unexpected layer trial")
+        return None
+    if trace["route"]!="layer_conflict":
+        raise ValueError("trial without original conflict")
+    head=lines[0].split()
+    if len(head)!=8 or head[0]!="LAYER_TRIAL":
+        raise ValueError("missing layer trial")
+    board=original[0][2]
+    def source(fields):
+        a,b=map(int,fields)
+        if (a,b)==(0,0):
+            return None
+        k=(4,a,b)
+        if k not in board:
+            raise ValueError("layer trial source")
+        return list(k)
+    energy,qualified,guarded=[source(head[i:i+2]) for i in (1,3,5)]
+    expected_edges=int(head[7])
+    raw_count=sum(k[0]==4 for k in board)
+    if not 1<=expected_edges<=raw_count*(raw_count-1)//2:
+        raise ValueError("layer trial edge count")
+    if (qualified is not None and qualified!=energy) or (guarded is not None and guarded!=qualified):
+        raise ValueError("layer trial projection")
+    if len(lines)<3 or not lines[1].startswith("TRY_FATE_ROUTE "):
+        raise ValueError("layer trial fate missing")
+    first_edge=next((i for i,s in enumerate(lines) if s.startswith("LAYER_EDGE ")),len(lines))
+    if first_edge<2 or first_edge==len(lines) or any(not s.startswith("TRY_FATE ") for s in lines[2:first_edge]):
+        raise ValueError("layer trial row chronology")
+    # Replay the existing energy/strict branch separately, with the original
+    # actual board and original Hold reason. This derived tuple is only the
+    # explicit counterfactual projection, never the admitted original receipt.
+    def pref(k):
+        return None if k is None else (tuple(k),board[tuple(k)])
+    counterfactual=((original[0],None,pref(energy),None,False),
+                    (original[0],None,pref(qualified),None,False))
+    energy_trace=fates.admit([s[4:] for s in lines[1:first_edge]],counterfactual)
+    edges=[]
+    seen=set()
+    for line in lines[first_edge:]:
+        f=line.split()
+        if len(f)<12 or f[0]!="LAYER_EDGE":
+            raise ValueError("layer conflict edge shape")
+        a,b=source(f[1:3]),source(f[3:5])
+        n,d,measured,distinct=map(int,f[5:9])
+        if (a is None or b is None or a==b or (tuple(a),tuple(b)) in seen or
+            not 3<=n<=5 or not 2<=d<n or math.gcd(n,d)!=1 or
+            abs(math.log((board[tuple(a)]/board[tuple(b)])/(n/d)))>=.015 or
+            measured not in (0,1) or distinct not in (0,1) or distinct>measured):
+            raise ValueError("layer conflict exact relation")
+        seen.add((tuple(a),tuple(b)))
+        regions=None if f[9:11]==["-","-"] else list(map(int,f[9:11]))
+        count=int(f[11])
+        if count not in (0,4) or len(f)!=12+2*count or (regions is None)!=(qualified is None) or (regions is None and count):
+            raise ValueError("layer conflict witness extent")
+        if regions is not None and any(not 0<=m<=7 for m in regions):
+            raise ValueError("layer conflict region mask")
+        scores=[list(map(float,f[i:i+2])) for i in range(12,len(f),2)]
+        if any(not math.isfinite(x) or not 0<=x<=1.00000000001 for row in scores for x in row):
+            raise ValueError("layer conflict section score")
+        edges.append({"sources":[a,b],"ratio":[n,d],"measured":bool(measured),
+                      "distinct":bool(distinct),"regions":regions,"scores":scores})
+    if len(edges)!=expected_edges:
+        raise ValueError("layer conflict ledger incomplete")
+    if original[3] is not None:
+        pair=[list(x[0]) for x in original[3]]
+        if not any(e["sources"]==pair and e["distinct"] for e in edges):
+            raise ValueError("original layer pair missing from trial")
+    if guarded!=guard(qualified,edges,strict[3] is not None):
+        raise ValueError("layer conflict guard replay")
+    return {"energy":energy,"strict":qualified,"guarded":guarded,
+            "preserved_pair":strict[3] is not None,"edges":edges,
+            "energy_route":energy_trace["route"],"strict_gate":energy_trace["strict"]}
+
+def evaluate(case,receipt,trial,transition):
+    before=transition["after"]
+    result={"case_id":case[0],"family":case[1],"pcm_sha256":transition["pcm_sha256"],
+            "before":before["result"],"trial":trial,"pair_reference":len(matrix.reference(case))==2}
+    for arm in ("energy","strict","guarded"):
+        key=None if trial is None else trial[arm]
+        if key is not None and before["bpm"] is not None:
+            raise ValueError("layer trial cannot replace earlier scalar")
+        bpm=None if key is None else receipt[0][0][2][tuple(key)]
+        outcome=before["result"] if key is None else matrix.outcome(case,(bpm,"layer_conflict_trial",receipt[0][0][2]))["result"]
+        # The original matrix's two-reference families count any matching
+        # scalar as correct; report every scalar release on those separately.
+        result[arm]={"source":key,"bpm":bpm,"result":outcome}
+    return result
+
+def summarize(corpus,rows,baseline):
+    if [(r["case_id"],r["family"],r["pcm_sha256"],r["before"]) for r in rows]!=[
+            (r["case_id"],r["family"],r["pcm_sha256"],r["after"]["result"]) for r in baseline]:
+        raise ValueError("layer trial paired cohort")
+    totals=defaultdict(Counter)
+    discrete=[]
+    for r in rows:
+        c=totals[r["family"]];c["cases"]+=1
+        trial=r["trial"]
+        c["conflicts"]+=int(trial is not None)
+        if trial:
+            c["energy_route_"+trial["energy_route"]]+=1
+            c["strict_gate_"+trial["strict_gate"]]+=1
+            c["preserved_pairs"]+=int(trial["preserved_pair"])
+        for arm in ("energy","strict","guarded"):
+            row=r[arm]
+            selected=row["source"] is not None
+            c[arm+"_"+row["result"]]+=1
+            c[arm+"_releases"]+=int(selected)
+            c[arm+"_pair_scalar_release"]+=int(selected and r["pair_reference"])
+            c[arm+"_new_correct"]+=int(r["before"]!="correct" and row["result"]=="correct" and not r["pair_reference"])
+            c[arm+"_new_wrong"]+=int(selected and (row["result"].startswith("wrong_") or row["result"]=="non_scalar_accept"))
+        # Preserve stable discrete identity without requiring compiler FP byte equality.
+        discrete.append({"case_id":r["case_id"],"pcm_sha256":r["pcm_sha256"],"before":r["before"],
+                         **{arm:{"source":r[arm]["source"],"result":r[arm]["result"]} for arm in ("energy","strict","guarded")},
+                         "edges":None if trial is None else [{k:e[k] for k in ("sources","ratio","measured","distinct","regions")} for e in trial["edges"]]})
+        if trial and (r["family"] in ("syncopation","syncopated") or r["guarded"]["source"] is not None):
+            print(json.dumps({"schema":"v3_music_layer_trial_row_v1","corpus":corpus,**r},sort_keys=True,allow_nan=False))
+    print(json.dumps({"schema":"v3_music_layer_trial_v1","corpus":corpus,"cases":len(rows),
+         "by_family":{k:dict(v) for k,v in totals.items()},
+         "discrete_sha256":hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False) for r in discrete).encode("ascii")).hexdigest(),
+         "native":"NOT_RUN","product_change":"NONE","acceptance":"NOT_ATTESTED"},sort_keys=True,allow_nan=False))
