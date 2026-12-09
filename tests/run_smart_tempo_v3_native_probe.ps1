@@ -83,7 +83,7 @@ $manifest=Get-Content -LiteralPath (Join-Path $corpus 'input_manifest.json') -Ra
 if ($MusicManifestSha) {
   if (-not $env:V3_PYTHON_EXE) { throw 'Verified Python required for music shard admission' }
   & $env:V3_PYTHON_EXE tools/score_smart_tempo_v3_music_shard.py validate --manifest (Join-Path $corpus 'input_manifest.json') --sha $MusicManifestSha
-  if ($LASTEXITCODE -ne 0 -or $manifest.schema -cnotin @('smart_tempo_v3_music_shard_inputs_v1','smart_tempo_v3_music_shard_inputs_v2')) { throw 'Music shard manifest rejected' }
+  if ($LASTEXITCODE -ne 0 -or $manifest.schema -cnotin @('smart_tempo_v3_music_shard_inputs_v1','smart_tempo_v3_music_shard_inputs_v2','smart_tempo_v3_music_shard_inputs_v3')) { throw 'Music shard manifest rejected' }
 } else {
   if ($manifest.schema -cne 'smart_tempo_v3_native_inputs_v1' -or $manifest.fixture_count -ne 12 -or $manifest.fixtures.Count -ne 12) { throw 'Frozen input manifest incomplete' }
 }

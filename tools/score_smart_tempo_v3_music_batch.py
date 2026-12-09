@@ -19,7 +19,9 @@ MUTATIONS={"missing_v3_case","forged_v3_pcm","forged_legacy_frames","stale_legac
            "omitted_spectral_cover","omitted_metric_preference"}
 OUTCOMES={"correct","held","wrong","non_scalar_hold","non_scalar_accept"}
 
-def aggregate(batch,records,run_id,attempt,qualification_sha):
+def aggregate(batch,records,run_id,attempt,qualification_sha,*,schema=bridge.BATCH_SCHEMA):
+    if schema!=bridge.BATCH_SCHEMA and (schema!=bridge.EXTENDED_SCHEMA or batch!=1):
+        raise ValueError("invalid batch schema scope")
     shards=list(bridge.batch_shards(batch))
     if (re.fullmatch(r"[1-9][0-9]*",run_id) is None or
         re.fullmatch(r"[1-9][0-9]*",attempt) is None or
@@ -32,7 +34,7 @@ def aggregate(batch,records,run_id,attempt,qualification_sha):
     max_pulse_delta=0.
     for shard,(m,sha,report) in zip(shards,records):
         ids=bridge.validate_manifest(m)
-        if (m["schema"]!=bridge.BATCH_SCHEMA or m["shard"]!=shard or
+        if (m["schema"]!=schema or m["shard"]!=shard or
             re.fullmatch(r"[0-9a-f]{64}",sha) is None or sha in manifest_hashes or seen.intersection(ids)):
             raise ValueError("batch manifest identity or duplicate case")
         if (report["schema"]!="smart_tempo_v3_music_native_shard_v1" or
@@ -119,23 +121,83 @@ def aggregate(batch,records,run_id,attempt,qualification_sha):
             "research_is_nonterminal":True,"performance_comparison":"NOT_MEASURED",
             "product_acceptance":"NOT_ATTESTED"}
 
+def aggregate_two_batches(records,run_id,attempt,qualification_sha):
+    # Neither a partial cohort nor duplicated carrier content can stand in
+    # for the predeclared two disjoint batches in this exact runner attempt.
+    if len(records)!=2*bridge.BATCH_SHARDS:
+        raise ValueError("two-batch inventory")
+    slots=set();ids=set();manifest_hashes=set()
+    hashes={k:set() for k in ("wav_sha256","pcm_sha256","pcm16_sha256")}
+    for m,sha,report in records:
+        admitted=bridge.validate_manifest(m)
+        if sha in manifest_hashes or ids.intersection(admitted):
+            raise ValueError("two-batch duplicate manifest/case")
+        manifest_hashes.add(sha);ids.update(admitted)
+        for row in admitted.values():
+            if row["index"] in slots:
+                raise ValueError("two-batch duplicate compiled slot")
+            slots.add(row["index"])
+            for key,seen in hashes.items():
+                if row[key] in seen:
+                    raise ValueError("two-batch duplicate carrier hash")
+                seen.add(row[key])
+    n=2*bridge.COUNT*bridge.BATCH_SHARDS
+    if slots!=set(range(bridge.OFFSET,bridge.OFFSET+n)) or len(ids)!=n:
+        raise ValueError("two-batch exact compiled slot coverage")
+    reports=[aggregate(batch,records[batch*bridge.BATCH_SHARDS:(batch+1)*bridge.BATCH_SHARDS],
+                       run_id,attempt,qualification_sha,schema=schema)
+             for batch,schema in ((0,bridge.BATCH_SCHEMA),(1,bridge.EXTENDED_SCHEMA))]
+    combined=[]
+    for arch in ("x86","x64"):
+        families=defaultdict(Counter)
+        for report in reports:
+            row=next(x for x in report["reports"] if x["architecture"]==arch)
+            for family,counts in row["by_family"].items():
+                families[family].update(counts)
+        total=Counter()
+        for counts in families.values():
+            if counts["cases"]!=8*bridge.BATCH_SHARDS:
+                raise ValueError("two-batch rhythm class coverage")
+            total.update(counts)
+        if total["cases"]!=n:
+            raise ValueError("two-batch total coverage")
+        combined.append({"architecture":arch,"by_family":{k:dict(v) for k,v in families.items()},
+                         "totals":dict(total)})
+    if combined[0]["by_family"]!=combined[1]["by_family"]:
+        raise ValueError("two-batch architecture parity")
+    return {"schema":"smart_tempo_v3_music_native_two_batches_v1","batches":[0,1],
+            "shards":list(range(2*bridge.BATCH_SHARDS)),"cases_per_arch":n,
+            "matrix_total":1000,"full_matrix":False,"host_observations":4*n,
+            "qualification_sha":qualification_sha,"engine_sha":PINNED_ENGINE_SHA,
+            "legacy_sha":FROZEN_LEGACY_SHA,"run_id":run_id,"attempt":attempt,
+            "manifest_sha256":[sha for _,sha,_ in records],
+            "v3_architecture_parity":n,"legacy_architecture_parity":n,
+            "actual_mutations_rejected_per_shard":len(MUTATIONS),
+            "pulse_mutations_rejected_per_shard":len(pulse.MUTATIONS),
+            "pulse_max_architecture_bpm_delta":max(r["pulse_max_architecture_bpm_delta"] for r in reports),
+            "batch_reports":reports,"reports":combined,"research_is_nonterminal":True,
+            "performance_comparison":"NOT_MEASURED","product_acceptance":"NOT_ATTESTED"}
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root",type=Path,required=True)
-    p.add_argument("--batch",type=int,required=True)
+    choice=p.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--batch",type=int)
+    choice.add_argument("--two-batches",action="store_true")
     for name in ("run-id","attempt","qualification-sha"):
         p.add_argument("--"+name,required=True)
     a=p.parse_args()
     records=[]
-    for shard in bridge.batch_shards(a.batch):
+    shards=range(2*bridge.BATCH_SHARDS) if a.two_batches else bridge.batch_shards(a.batch)
+    for shard in shards:
         root=a.root/f"shard-{shard:02d}"
         path=root/"input_manifest.json"
         sha=hashlib.sha256(path.read_bytes()).hexdigest()
         manifest=checked_manifest(path,sha)
         report=json.loads((root/"score.json").read_text(encoding="utf-8-sig"))
         records.append((manifest,sha,report))
-    print(json.dumps(aggregate(a.batch,records,a.run_id,a.attempt,a.qualification_sha),
-                     sort_keys=True,allow_nan=False))
+    report=aggregate_two_batches(records,a.run_id,a.attempt,a.qualification_sha) if a.two_batches else aggregate(a.batch,records,a.run_id,a.attempt,a.qualification_sha)
+    print(json.dumps(report,sort_keys=True,allow_nan=False))
 
 if __name__=="__main__":
     main()

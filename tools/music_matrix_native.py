@@ -10,6 +10,7 @@ from generate_smart_tempo_v3_corpus import input_header, normalized_float32_pcm_
 
 SCHEMA="smart_tempo_v3_music_shard_inputs_v1"
 BATCH_SCHEMA="smart_tempo_v3_music_shard_inputs_v2"
+EXTENDED_SCHEMA="smart_tempo_v3_music_shard_inputs_v3"
 SHARDS=25
 COUNT=40
 OFFSET=12
@@ -26,6 +27,8 @@ def index_base(shard,schema):
         return OFFSET
     if schema==BATCH_SCHEMA:
         return OFFSET+COUNT*(shard%BATCH_SHARDS)
+    if schema==EXTENDED_SCHEMA and BATCH_SHARDS<=shard<2*BATCH_SHARDS:
+        return OFFSET+COUNT*shard
     raise ValueError("unknown music shard schema")
 
 def shard_cases(shard):
@@ -35,7 +38,7 @@ def shard_cases(shard):
     return [cases[100*f+((4*shard+j)*37)%100] for f in range(10) for j in range(4)]
 
 def validate_manifest(m):
-    if type(m) is not dict or set(m)!={"schema","shard","sample_rate","channels","bits_per_sample","frames","fixture_count","fixtures"} or m["schema"] not in (SCHEMA,BATCH_SCHEMA) or (m["sample_rate"],m["channels"],m["bits_per_sample"],m["frames"],m["fixture_count"])!=(16000,1,16,384000,COUNT):
+    if type(m) is not dict or set(m)!={"schema","shard","sample_rate","channels","bits_per_sample","frames","fixture_count","fixtures"} or m["schema"] not in (SCHEMA,BATCH_SCHEMA,EXTENDED_SCHEMA) or (m["sample_rate"],m["channels"],m["bits_per_sample"],m["frames"],m["fixture_count"])!=(16000,1,16,384000,COUNT):
         raise ValueError("music shard manifest contract")
     rows=m["fixtures"]
     if not isinstance(rows,list) or len(rows)!=COUNT:
@@ -110,6 +113,20 @@ def generate_batch(root,frozen,header,batch):
                       "shards":list(shards),"cases":COUNT*BATCH_SHARDS,
                       "compiled_slots":len(rows),"native":"NOT_RUN"}))
 
+def generate_two_batches(root,frozen,header):
+    # Keep the qualified first batch byte-compatible. Only the second
+    # disjoint batch has new global carrier slots, not a new audio corpus.
+    old=load_frozen(root,frozen,header)
+    rows=list(old["fixtures"])
+    for batch,schema in ((0,BATCH_SCHEMA),(1,EXTENDED_SCHEMA)):
+        for shard in batch_shards(batch):
+            rows.extend(render_shard(root/f"shard-{shard:02d}",shard,schema))
+    write_header(root,rows)
+    print(json.dumps({"schema":"smart_tempo_v3_music_two_batch_plan_v1",
+                      "batches":[0,1],"shards":list(range(2*BATCH_SHARDS)),
+                      "cases":2*COUNT*BATCH_SHARDS,"compiled_slots":len(rows),
+                      "native":"NOT_RUN"}))
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("root","frozen","header"):
@@ -117,9 +134,12 @@ def main():
     choice=p.add_mutually_exclusive_group(required=True)
     choice.add_argument("--shard",type=int)
     choice.add_argument("--batch",type=int)
+    choice.add_argument("--two-batches",action="store_true")
     a=p.parse_args()
     if a.shard is not None:
         generate(a.root,a.frozen,a.header,a.shard)
+    elif a.two_batches:
+        generate_two_batches(a.root,a.frozen,a.header)
     else:
         generate_batch(a.root,a.frozen,a.header,a.batch)
 

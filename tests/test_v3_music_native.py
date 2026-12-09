@@ -49,6 +49,25 @@ class MusicNativeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 m.batch_shards(bad)
 
+    def test_two_batch_slots_preserve_first_batch_and_refuse_aliases(self):
+        slots=[]
+        for shard in range(10):
+            schema=m.BATCH_SCHEMA if shard<5 else m.EXTENDED_SCHEMA
+            valid=manifest(shard);valid["schema"]=schema
+            start=m.index_base(shard,schema)
+            for i,row in enumerate(valid["fixtures"],start):
+                row.update(index=i,file=f"fixture_{i:03d}.wav")
+            self.assertEqual(len(m.validate_manifest(valid)),40)
+            slots.extend(r["index"] for r in valid["fixtures"])
+            if shard>=5:
+                wrong=copy.deepcopy(valid);wrong["schema"]=m.BATCH_SCHEMA
+                with self.assertRaises(ValueError):
+                    m.validate_manifest(wrong)
+        self.assertEqual(slots,list(range(12,412)))
+        for bad in (0,4,10,24):
+            with self.assertRaises(ValueError):
+                m.index_base(bad,m.EXTENDED_SCHEMA)
+
     def test_batch_aggregate_scope_and_mutations(self):
         import score_smart_tempo_v3_music_batch as b
         from hashlib import sha256
@@ -57,6 +76,7 @@ class MusicNativeTests(unittest.TestCase):
             current=manifest(shard);current["schema"]=m.BATCH_SCHEMA
             for i,row in enumerate(current["fixtures"],m.index_base(shard,m.BATCH_SCHEMA)):
                 row.update(index=i,file=f"fixture_{i:03d}.wav",
+                           wav_sha256=f"{i:064x}",pcm_sha256=f"{i+1000:064x}",
                            pcm16_sha256=sha256(row["case_id"].encode()).hexdigest())
             digest=sha256(str(shard).encode()).hexdigest()
             cases=[]
@@ -84,6 +104,39 @@ class MusicNativeTests(unittest.TestCase):
         r=b.aggregate(0,records,"123","1","a"*40)
         self.assertEqual((r["cases_per_arch"],r["host_observations"]),(200,800))
         self.assertEqual(r["pulse_max_architecture_bpm_delta"],0.)
+        # The second batch has disjoint original case IDs, carrier hashes
+        # and global compiled slots. This is report-contract test data,
+        # not actual native observations.
+        extended=copy.deepcopy(records)
+        for shard,(current,_,report) in enumerate(extended,5):
+            current.update(shard=shard,schema=m.EXTENDED_SCHEMA)
+            start=m.index_base(shard,m.EXTENDED_SCHEMA)
+            for i,(row,case) in enumerate(zip(current["fixtures"],m.shard_cases(shard)),start):
+                row.update(index=i,case_id=case[0],file=f"fixture_{i:03d}.wav",
+                           wav_sha256=f"{i:064x}",pcm_sha256=f"{i+1000:064x}",
+                           pcm16_sha256=sha256(case[0].encode()).hexdigest())
+            digest=sha256(str(shard).encode()).hexdigest()
+            report.update(shard=shard,manifest_sha256=digest)
+            for arch_report in report["reports"]:
+                for item,row,case in zip(arch_report["cases"],current["fixtures"],m.shard_cases(shard)):
+                    item.update(case_id=case[0],family=case[1],pcm16_sha256=row["pcm16_sha256"])
+            extended[shard-5]=(current,digest,report)
+        both=records+extended
+        joined=b.aggregate_two_batches(both,"123","1","a"*40)
+        self.assertEqual((joined["cases_per_arch"],joined["host_observations"]),(400,1600))
+        self.assertFalse(joined["full_matrix"])
+        self.assertEqual([x["cases_per_arch"] for x in joined["batch_reports"]],[200,200])
+        for bad in (both[:-1],both[:5]+both[:5],both[5:]+both[:5]):
+            with self.assertRaises(ValueError):
+                b.aggregate_two_batches(bad,"123","1","a"*40)
+        for key in ("wav_sha256","pcm_sha256","pcm16_sha256"):
+            bad=copy.deepcopy(both)
+            bad[5][0]["fixtures"][0][key]=bad[0][0]["fixtures"][0][key]
+            with self.assertRaises(ValueError):
+                b.aggregate_two_batches(bad,"123","1","a"*40)
+        bad=copy.deepcopy(both);bad[5][2]["run_id"]="124"
+        with self.assertRaises(ValueError):
+            b.aggregate_two_batches(bad,"123","1","a"*40)
         for delta in (.21,float("nan"),-1,True):
             bad=copy.deepcopy(records)
             for report in bad[0][2]["reports"]:

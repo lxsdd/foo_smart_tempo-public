@@ -70,6 +70,21 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertIn("  source:\n", SOURCE_WORKFLOW)
         self.assertNotIn("actions/setup-python@", SOURCE_WORKFLOW)
 
+    def test_two_disjoint_native_batches_keep_existing_job_and_full_audits(self):
+        render=WORKFLOW.split("Verify and render first ten balanced public musical native shards",1)[1].split(
+            "Checkout pinned public foobar2000 SDK",1)[0]
+        self.assertIn("--two-batches",render)
+        self.assertIn("test_v3_music_native.py",render)
+        self.assertIn("Oracle leaked into combined carrier header",render)
+        step=WORKFLOW.split("Run first ten balanced public musical shards through both original engines",1)[1].split(
+            "Assert source-only and no uploaded-artifact boundary",1)[0]
+        for token in ("$shard -lt 10","@('Win32','x64')","-Variant legacy","-MusicManifestSha $sha",
+                      "score_smart_tempo_v3_music_shard.py score","score_smart_tempo_v3_music_batch.py",
+                      "--two-batches","--qualification-sha $env:GITHUB_SHA","if ($LASTEXITCODE -ne 0)"):
+            self.assertIn(token,step)
+        self.assertNotIn("continue-on-error",step)
+        self.assertIn("smart_tempo_v3_music_shard_inputs_v3",RUNNER)
+
     def test_both_real_host_architectures_and_exact_receipt_audits_are_mandatory(self):
         for token in ("Run real Win32 foobar2000 decoder", "Run real x64 foobar2000 decoder",
                       "Audit exact Win32 native receipts", "Audit exact x64 native receipts",
