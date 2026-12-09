@@ -432,3 +432,31 @@ inconsistent guard outcome. The diagnostic edge ledger is emitted from the
 actual original loop; acoustic region and RMS measures remain descriptive
 not independently re-extracted. Do not select any arm for production based
 on this experiment. Native, performance, independent review OPEN.
+
+
+## P10 — conflict graph topology and direct witness accounting
+
+P9 exact e4058090 / run 48302799613: both complete portable jobs PASS,
+48/48 suites, 10059 assertions each, matching two corpus outcome digests,
+zero artifacts. For original/prospective syncopation, 89/20 correctly
+qualified scalar proposals all have at least one nonincident edge; 34/16
+have no incident edge at all. The four prospective wrong scalar proposals
+also have nonincident edges. The P9 guard rejects all releases, and neither
+unrestricted energy nor strict-local qualification is safe: the latter
+adds 137 correct non-pair scalars, 34 wrong releases and 200 scalar releases
+on two-reference cases across both cohorts. Do not equate any arm with a
+production decision. Current P7 native PR46 285852f7 / run 48297062048
+remains a separate positive 200-case-per-architecture qualification; not P9/P10.
+
+P10 adds source-ID graph connectivity and incident-only witness accounting
+on the complete already-admitted 1300-case evaluation. Distinguish an
+absent source, an indirect relation in a connected graph, a separate
+component and an all-incident graph; count all vertices/edges/components
+and preserve pairs. Reuse the original guard on incident edges solely as
+a diagnostic, never a new release arm. Connectivity does not imply acoustic
+equivalence, and a disconnected relation is not proof of irrelevance.
+Reference labels enter only the report after original admission. No new PCM
+pass, no threshold, engine, native protocol or decision change; existing
+P9 discrete outcome digests untouched. Positive and negative graph tests
+added to the existing portable CI contract. New full CI and independent
+review pending; performance NOT_MEASURED.

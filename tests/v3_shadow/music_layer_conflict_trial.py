@@ -27,6 +27,46 @@ def guard(source,edges,preserved):
             return None
     return source
 
+def conflict_topology(source,edges,preserved):
+    """Describe admitted relation edges; connectivity never implies pulse equivalence."""
+    graph=defaultdict(set)
+    pairs=[]
+    for e in edges:
+        a,b=map(tuple,e["sources"])
+        graph[a].add(b);graph[b].add(a);pairs.append((a,b))
+    if not pairs:
+        raise ValueError("missing conflict graph")
+    def component(root):
+        seen={root};pending=[root]
+        while pending:
+            for v in graph[pending.pop()]-seen:
+                seen.add(v);pending.append(v)
+        return seen
+    remaining=set(graph);components=0
+    while remaining:
+        remaining-=component(next(iter(remaining)));components+=1
+    key=None if source is None else tuple(source)
+    connected=component(key) if key in graph else set()
+    incident=[e for e in edges if source is not None and source in e["sources"]]
+    reachable=sum(a in connected and b in connected for a,b in pairs)
+    detached=len(edges)-reachable
+    if key is None:
+        category="no_qualified_source"
+    elif not incident:
+        category="source_absent"
+    elif len(incident)==len(edges):
+        category="all_incident"
+    elif detached:
+        category="detached_component"
+    else:
+        category="indirect_only"
+    return {"category":category,"vertices":len(graph),"components":components,
+            "edges":len(edges),"incident_edges":len(incident),
+            "reachable_edges":reachable,"detached_edges":detached,
+            "indirect_edges":reachable-len(incident),
+            "incident_witness_pass":source is not None and bool(incident) and guard(source,incident,preserved)==source,
+            "preserved_pair":preserved}
+
 def admit(lines,receipt,trace):
     original,strict=receipt
     if not original[4]:
@@ -124,11 +164,26 @@ def summarize(corpus,rows,baseline):
             (r["case_id"],r["family"],r["pcm_sha256"],r["after"]["result"]) for r in baseline]:
         raise ValueError("layer trial paired cohort")
     totals=defaultdict(Counter)
+    topology=defaultdict(Counter)
     discrete=[]
     for r in rows:
         c=totals[r["family"]];c["cases"]+=1
         trial=r["trial"]
         c["conflicts"]+=int(trial is not None)
+        topo=topology[r["family"]]
+        topo["cases"]+=1
+        if trial:
+            graph=conflict_topology(trial["strict"],trial["edges"],trial["preserved_pair"])
+            topo["conflicts"]+=1
+            topo[graph["category"]]+=1
+            for key in ("vertices","components","edges","incident_edges","reachable_edges","detached_edges","indirect_edges"):
+                topo[key]+=graph[key]
+            if graph["incident_witness_pass"]:
+                topo["incident_witness_pass"]+=1
+                topo["incident_witness_"+r["strict"]["result"]]+=1
+                topo["incident_witness_pair_reference"]+=int(r["pair_reference"])
+            if trial["strict"] is not None:
+                topo[graph["category"]+"_"+r["strict"]["result"]]+=1
         if trial:
             c["energy_route_"+trial["energy_route"]]+=1
             c["strict_gate_"+trial["strict_gate"]]+=1
@@ -151,3 +206,9 @@ def summarize(corpus,rows,baseline):
          "by_family":{k:dict(v) for k,v in totals.items()},
          "discrete_sha256":hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False) for r in discrete).encode("ascii")).hexdigest(),
          "native":"NOT_RUN","product_change":"NONE","acceptance":"NOT_ATTESTED"},sort_keys=True,allow_nan=False))
+
+    print(json.dumps({"schema":"v3_music_layer_topology_v1","corpus":corpus,"cases":len(rows),
+         "by_family":{k:dict(v) for k,v in topology.items()},
+         "scope":"admitted_edge_connectivity_and_incident_witness_only",
+         "decision_change":"NONE","equivalence":"NOT_INFERRED","native":"NOT_RUN"},
+         sort_keys=True,allow_nan=False))

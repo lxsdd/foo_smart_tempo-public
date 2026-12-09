@@ -266,6 +266,29 @@ class PulseResearchTests(unittest.TestCase):
         self.assertIsNone(c.guard([4,32769,2],[],False))
         self.assertIsNone(c.guard([4,32769,2],[{"sources":[[4,32769,3],[4,32769,4]],"regions":[0,1],"scores":[[.4,.8]]*4}],False))
 
+    def test_conflict_topology_does_not_infer_equivalence(self):
+        import music_layer_conflict_trial as trial
+        a,b,c,d,e=([4,32769,i] for i in range(1,6))
+        def edge(x,y):
+            return {"sources":[x,y],"regions":[1,0],"scores":[[.8,.5]]*4}
+        chain=[edge(a,b),edge(b,c)]
+        graph=chain+[edge(d,e)]
+        t=trial.conflict_topology(a,graph,False)
+        self.assertEqual((t["category"],t["components"],t["incident_edges"],t["indirect_edges"],t["detached_edges"]),
+                         ("detached_component",2,1,1,1))
+        self.assertTrue(t["incident_witness_pass"])
+        self.assertIsNone(trial.guard(a,graph,False))
+        self.assertEqual(trial.conflict_topology(a,list(reversed(graph)),False),t)
+        self.assertEqual(trial.conflict_topology(a,chain,False)["category"],"indirect_only")
+        self.assertEqual(trial.conflict_topology(a,[edge(a,b)],False)["category"],"all_incident")
+        self.assertEqual(trial.conflict_topology(a,[edge(b,c)],False)["category"],"source_absent")
+        self.assertEqual(trial.conflict_topology(None,graph,False)["category"],"no_qualified_source")
+        self.assertFalse(trial.conflict_topology(a,graph,True)["incident_witness_pass"])
+        bad=edge(a,b);bad["regions"]=[1,2]
+        self.assertFalse(trial.conflict_topology(a,[bad],False)["incident_witness_pass"])
+        with self.assertRaises(ValueError):
+            trial.conflict_topology(a,[],False)
+
     def test_existing_metric_preference_unchanged(self):
         r=pulse.parse(receipt(head="HOLD spectral_cover_grid_conflict",previous="PREFERENCE 4 32769 2 72"))
         x=pulse.evaluate(pulse.matrix.cases()[0],r)
