@@ -18,7 +18,7 @@ jobs:
     runs-on: windows-2025-vs2026
     timeout-minutes: 120
     env:
-      V3_ENGINE_SHA: 846194cba946f392c59643758240672cac561e7a
+      V3_ENGINE_SHA: e7b26678fa11af87d9f586851643b7d10cc47382
     steps:
       - name: Checkout exact pushed qualification commit
         uses: actions/checkout@v4
@@ -34,7 +34,7 @@ jobs:
           if ($env:GITHUB_REF -cne 'refs/heads/work/smart-tempo-v3-qualification') { throw 'Wrong qualification branch' }
           if ($expected -notmatch '^[0-9a-f]{40}$' -or $expected -cne $actual) { throw "Exact source checkout mismatch: expected $expected, got $actual" }
           $tree = ((git rev-parse 'HEAD:tests/v3_shadow') | Out-String).Trim().ToLowerInvariant()
-          if ($tree -cne '3e4791b5ee88706cd51669219a4478e15b08c46a') { throw "v3 source subtree differs from reviewed pin: $tree" }
+          if ($tree -cne '054c863ffc9b4ce6d13289c01fda43e1ce0783b9') { throw "v3 source subtree differs from reviewed pin: $tree" }
           Write-Host "SMART_TEMPO_QUALIFICATION_SHA=$actual"
           Write-Host "SMART_TEMPO_ENGINE_SHA=$env:V3_ENGINE_SHA"
           Write-Host "SMART_TEMPO_ENGINE_SUBTREE=$tree"
@@ -122,6 +122,8 @@ jobs:
       - name: Verify and render first five balanced public musical native shards
         shell: pwsh
         run: |
+          & $env:V3_PYTHON_EXE -m unittest discover -s tests/v3_shadow -p 'test_music_pulse_research.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Shared P7 research receipt controls failed' }
           & $env:V3_PYTHON_EXE -m unittest discover -s tests -p 'test_v3_music_native.py' -v
           if ($LASTEXITCODE -ne 0) { throw 'Music shard contracts failed' }
           $music = Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-music-shard'

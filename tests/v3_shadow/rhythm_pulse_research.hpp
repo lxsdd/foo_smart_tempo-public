@@ -73,7 +73,22 @@ inline double energy_cell_score(double total,double matched,double peak,Frame ex
  return (matched/total)*std::min(1.,matched/(expected*peak));
 }
 struct SectionCandidate {Identity source;double bpm;std::vector<SectionPulse> bins;};
-inline std::optional<Identity> section_preference(const std::vector<SectionCandidate>& candidates,
+struct SectionScore {Identity source;double bpm;std::vector<double> scores;};
+inline std::vector<SectionCandidate> collect_section_board(const ShadowResult& r,const FeatureRun& raw,
+ GlobalMeasurements& measured,unsigned view,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
+ if(!r.complete||!r.rate||!measured.bound(r.views,r.rate))throw std::invalid_argument("section capture scope");
+ const auto& v=r.views.at(view);const auto span=v.global.observations.at(0).decoded;
+ if(span.begin!=raw.decoded.begin||span.end!=raw.decoded.end)throw std::invalid_argument("section capture extent");
+ const auto weights=weighted_events(v.global.onsets.at(0),raw,r.rate,checkpoint);
+ auto& board=measured.board(view,checkpoint);
+ std::vector<SectionCandidate> out;
+ for(const auto& p:v.global.pulses){poll.tick();(void)board.get(p,checkpoint);
+  out.push_back({p.id,p.bpm,section_profile(p,weights,span,r.rate,checkpoint)});
+ }
+ poll.check();return out;
+}
+inline std::vector<SectionScore> section_scores(const std::vector<SectionCandidate>& candidates,
  Identity incumbent,unsigned rate,const Checkpoint& checkpoint={}){
  WorkPoll poll(checkpoint);poll.check();
  if(!rate)throw std::invalid_argument("section preference clock");
@@ -81,18 +96,17 @@ inline std::optional<Identity> section_preference(const std::vector<SectionCandi
  for(const auto& c:candidates){poll.tick();if(c.source==incumbent){if(base)throw std::invalid_argument("duplicate incumbent");base=&c;}}
  if(!base||!base->source.analysis||!base->source.serial||!std::isfinite(base->bpm)||base->bpm<30||base->bpm>360||base->bins.empty())
   throw std::invalid_argument("section incumbent");
- struct Entry {Identity source;std::vector<double> scores;};
- std::vector<Entry> board;
+ std::vector<SectionScore> board;
  bool insufficient=false;
  for(const auto& c:candidates){
   poll.tick();if(!c.source.analysis||!c.source.serial||!std::isfinite(c.bpm)||c.bpm<30||c.bpm>360)
    throw std::invalid_argument("section candidate");
   const auto ratio=c.bpm/base->bpm;
   if(!(c.source==incumbent)&&std::abs(std::log(ratio/2))>.008&&std::abs(std::log(ratio*2))>.008)continue;
-  if(std::any_of(board.begin(),board.end(),[&](const Entry& e){poll.tick();return e.source==c.source;}))
+  if(std::any_of(board.begin(),board.end(),[&](const SectionScore& e){poll.tick();return e.source==c.source;}))
    throw std::invalid_argument("duplicate section candidate");
   if(c.bins.size()!=base->bins.size())throw std::invalid_argument("section candidate geometry");
-  Entry entry{c.source,{}};
+  SectionScore entry{c.source,c.bpm,{}};
   for(std::size_t i=0;i<c.bins.size();++i){
    poll.tick();const auto& b=c.bins[i];const auto& ref=base->bins[i];
    if(b.span.begin>=b.span.end||b.span.begin!=ref.span.begin||b.span.end!=ref.span.end||
@@ -107,17 +121,47 @@ inline std::optional<Identity> section_preference(const std::vector<SectionCandi
   }
   board.push_back(std::move(entry));
  }
- if(insufficient||board.size()<2)return std::nullopt;
- for(const auto& candidate:board){
-  poll.tick();bool wins=true;
-  for(std::size_t i=0;i<candidate.scores.size()&&wins;++i){
-   poll.tick();const auto score=candidate.scores[i];
-   if(score<=0){wins=false;break;}
-   for(const auto& other:board){poll.tick();if(&other!=&candidate&&other.scores[i]>=.92*score){wins=false;break;}}
-  }
-  if(wins){poll.check();return candidate.source==incumbent?std::nullopt:std::optional<Identity>{candidate.source};}
+ poll.check();if(insufficient||board.size()<2)return {};return board;
+}
+inline const SectionScore* section_bin_winner(const std::vector<SectionScore>& board,std::size_t i,WorkPoll& poll){
+ const SectionScore* winner=nullptr;
+ for(const auto& c:board){poll.tick();if(!winner||c.scores.at(i)>winner->scores.at(i))winner=&c;}
+ if(!winner||winner->scores.at(i)<=0)return nullptr;
+ for(const auto& c:board){poll.tick();if(&c!=winner&&c.scores.at(i)>=.92*winner->scores.at(i))return nullptr;}
+ return winner;
+}
+inline std::optional<Identity> section_preference(const std::vector<SectionCandidate>& candidates,
+ Identity incumbent,unsigned rate,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();const auto board=section_scores(candidates,incumbent,rate,checkpoint);
+ if(board.empty())return std::nullopt;
+ const auto* winner=section_bin_winner(board,0,poll);
+ if(!winner)return std::nullopt;
+ for(std::size_t i=1;i<winner->scores.size();++i){poll.tick();if(section_bin_winner(board,i,poll)!=winner)return std::nullopt;}
+ poll.check();return winner->source==incumbent?std::nullopt:std::optional<Identity>{winner->source};
+}
+// Exploratory conflict only: two contiguous runs with at least two observed
+// bins each and different unique octave winners, one being the proposed
+// scalar. Silence, ties, multiple switches and missing rivals are not proof.
+struct SectionTransition {Identity early,late;Frame boundary;};
+inline std::optional<SectionTransition> section_transition(const std::vector<SectionCandidate>& candidates,
+ Identity incumbent,Identity active,unsigned rate,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();const auto board=section_scores(candidates,incumbent,rate,checkpoint);
+ if(board.empty()||board.front().scores.size()<4)return std::nullopt;
+ const auto* early=section_bin_winner(board,0,poll);
+ if(!early)return std::nullopt;
+ const SectionScore* late=nullptr;std::size_t split=0,n=early->scores.size();
+ for(std::size_t i=1;i<n;++i){
+  poll.tick();const auto* winner=section_bin_winner(board,i,poll);
+  if(!winner)return std::nullopt;
+  if(!late&&winner!=early){late=winner;split=i;}
+  else if(late&&winner!=late)return std::nullopt;
  }
- poll.check();return std::nullopt;
+ if(!late||split<2||n-split<2||(!(early->source==active)&&!(late->source==active)))return std::nullopt;
+ const auto ratio=late->bpm/early->bpm;
+ if(std::abs(std::log(ratio/2))>.008&&std::abs(std::log(ratio*2))>.008)return std::nullopt;
+ const auto it=std::find_if(candidates.begin(),candidates.end(),[&](const SectionCandidate& c){poll.tick();return c.source==incumbent;});
+ if(it==candidates.end())throw std::logic_error("transition incumbent");
+ poll.check();return SectionTransition{early->source,late->source,it->bins.at(split).span.begin};
 }
 // Support must persist in every original disjoint six-second bin (last
 // short remainder joined), rather than concentrate in one loud passage.
@@ -304,6 +348,42 @@ inline Assessment qualify(const Assessment& original,const ShadowResult& r,const
   const auto& p=source(original.preference->source);
   if(p.bpm!=original.preference->bpm)throw std::invalid_argument("strict pulse BPM");
   if(local_corroboration(p,v,r.rate,checkpoint)&&witnessed_regions(p,p.matched,r,checkpoint,&measured))out.preference=original.preference;
+ }
+ poll.check();return out;
+}
+// One value-owned observation from the original capture. The portable and
+// native research consumers share this function; neither can select a BPM
+// for the terminal Fusion or keep references to the transient feature run.
+struct ResearchEvidence {
+ Assessment pulse,strict;
+ std::vector<SectionCandidate> sections,research_sections;
+ std::optional<Identity> section_choice;
+ std::optional<SectionTransition> transition;
+ unsigned research_view=0,transition_view=0;
+};
+inline ResearchEvidence collect_research(const ShadowResult& r,const FeatureRun& raw,
+ GlobalMeasurements& measured,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
+ if(!r.complete||!r.rate||!measured.bound(r.views,r.rate))throw std::invalid_argument("research capture scope");
+ ResearchEvidence out;
+ out.pulse=assess(r,raw,checkpoint,&measured);
+ out.strict=qualify(out.pulse,r,checkpoint,&measured);
+ const auto& d=r.decision;
+ if(d.source){
+  out.sections=collect_section_board(r,raw,measured,d.view,checkpoint);
+  out.section_choice=section_preference(out.sections,*d.source,r.rate,checkpoint);
+  out.transition_view=d.view;
+  out.transition=section_transition(out.sections,*d.source,out.section_choice.value_or(*d.source),r.rate,checkpoint);
+ }else{
+  const auto pref=r.tactus?r.tactus->preference:std::nullopt;
+  std::optional<Identity> source;
+  if(out.strict.preference){source=out.strict.preference->source;out.research_view=4;}
+  else if(pref){source=pref->source;out.research_view=pref->view;}
+  if(source){
+   out.research_sections=collect_section_board(r,raw,measured,out.research_view,checkpoint);
+   out.transition_view=out.research_view;
+   out.transition=section_transition(out.research_sections,*source,*source,r.rate,checkpoint);
+  }
  }
  poll.check();return out;
 }

@@ -1,5 +1,5 @@
 #pragma once
-#include "rhythm_shadow.hpp"
+#include "rhythm_pulse_research.hpp"
 #include "pcm_digest.hpp"
 #include <type_traits>
 #include <memory>
@@ -15,16 +15,18 @@ template<class Sample> struct Block {PullKind kind; Format format; const Sample*
 struct CaptureContract {Format format;Frame expected_frames;std::string expected_pcm_sha256;};
 // A mutable research record is useful for independent validator tests, but
 // cannot itself be returned by a decoder or admitted for native publication.
-struct CapturedShadowData {ShadowResult rhythm;std::string pcm_sha256;Format format;Frame frames;std::size_t data_blocks;bool eof_observed;};
+enum class ResearchCapture { disabled,enabled };
+struct CapturedShadowData {ShadowResult rhythm;std::string pcm_sha256;Format format;Frame frames;std::size_t data_blocks;bool eof_observed;
+ std::optional<smart_tempo::rhythm_pulse_research::ResearchEvidence> pulse_research{};};
 class CapturedShadow;
-template<class Pull> CapturedShadow capture(Pull&& pull,const CaptureContract& c,std::function<void()> checkpoint={},std::size_t feature_budget=360000);
+template<class Pull> CapturedShadow capture(Pull&& pull,const CaptureContract& c,std::function<void()> checkpoint={},std::size_t feature_budget=360000,ResearchCapture research=ResearchCapture::disabled);
 // Single owning, immutable snapshot. The private factory moves all analysis
 // data into this object only after verified PCM, explicit EOF and finish.
 // A moved-from owner cannot be read or published. No mutable aliases escape.
 class CapturedShadow final {
  std::shared_ptr<const CapturedShadowData> data_;
  explicit CapturedShadow(CapturedShadowData&& data):data_(std::make_shared<const CapturedShadowData>(std::move(data))){}
- template<class Pull> friend CapturedShadow capture(Pull&&,const CaptureContract&,std::function<void()>,std::size_t);
+ template<class Pull> friend CapturedShadow capture(Pull&&,const CaptureContract&,std::function<void()>,std::size_t,ResearchCapture);
 public:
  CapturedShadow(CapturedShadow&&) noexcept=default;
  CapturedShadow& operator=(CapturedShadow&&) noexcept=default;
@@ -81,7 +83,7 @@ inline void validate_capture_envelope(const CapturedShadowData& c,const Checkpoi
 // Pull must keep sample memory valid until next call. The expected digest is
 // checked before finish (no analysis of mismatched input). It is only an
 // integrity guard, not a feature or a BPM prior. Bounded temporary PCM buffer.
-template<class Pull> CapturedShadow capture(Pull&& pull,const CaptureContract& requested,std::function<void()> checkpoint,std::size_t feature_budget){
+template<class Pull> CapturedShadow capture(Pull&& pull,const CaptureContract& requested,std::function<void()> checkpoint,std::size_t feature_budget,ResearchCapture research){
  // Pin the admitted identity before invoking caller-owned decoder/checkpoint code.
  check_contract(requested);const CaptureContract c=requested;(void)admit_complete_feature_budget(c.format.rate,c.expected_frames,feature_budget);auto check=[&]{if(checkpoint)checkpoint();};check();ShadowSession session(c.format.rate,c.format.channels,c.expected_frames,checkpoint,feature_budget);Sha256 hash;Frame next=0;std::size_t blocks=0;std::vector<float> converted(4096*c.format.channels);
  for(;;){check();auto b=pull();check();if(b.kind==PullKind::eof){if(b.frames||b.samples)throw std::invalid_argument("EOF with data");break;}
@@ -91,6 +93,14 @@ template<class Pull> CapturedShadow capture(Pull&& pull,const CaptureContract& r
   for(std::size_t off=0;off<b.frames;){check();auto n=std::min<std::size_t>(4096,b.frames-off);for(std::size_t j=0;j<n*c.format.channels;++j){double x=static_cast<double>(b.samples[off*c.format.channels+j]);if(!std::isfinite(x)||std::abs(x)>1.)throw std::invalid_argument("SDK sample outside normalized contract");converted[j]=static_cast<float>(x);}update_pcm(hash,converted.data(),n*c.format.channels);session.push(next,converted.data(),n);next+=n;off+=n;}
  }
  if(next!=c.expected_frames)throw std::invalid_argument("EOF extent mismatch");
- auto digest=hash.finish();if(digest!=c.expected_pcm_sha256)throw std::invalid_argument("PCM fingerprint mismatch");check();auto r=session.finish();check();return CapturedShadow(CapturedShadowData{std::move(r),std::move(digest),c.format,next,blocks,true});
+ auto digest=hash.finish();if(digest!=c.expected_pcm_sha256)throw std::invalid_argument("PCM fingerprint mismatch");check();
+ std::optional<smart_tempo::rhythm_pulse_research::ResearchEvidence> evidence;
+ ShadowSession::ResearchObserver observe;
+ if(research==ResearchCapture::enabled)observe=[&](const ShadowResult& r,const FeatureRun& raw,GlobalMeasurements& measured,const Checkpoint& cp){
+  evidence=smart_tempo::rhythm_pulse_research::collect_research(r,raw,measured,cp);
+ };
+ auto r=session.finish(observe);check();
+ if((research==ResearchCapture::enabled)!=evidence.has_value())throw std::logic_error("research capture missing");
+ return CapturedShadow(CapturedShadowData{std::move(r),std::move(digest),c.format,next,blocks,true,std::move(evidence)});
 }
 }

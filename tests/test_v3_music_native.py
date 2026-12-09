@@ -65,21 +65,42 @@ class MusicNativeTests(unittest.TestCase):
                 cases.append({"case_id":case[0],"family":case[1],"pcm16_sha256":row["pcm16_sha256"],
                               "v3_candidate_present":bool(m.matrix.reference(case)),
                               "legacy_outcome":outcome,"v3_outcome":outcome,"research_outcome":outcome,
-                              "research_preference_source":None})
+                              "research_preference_source":None,
+                              "pulse_max_bpm_delta":0.,
+                              "pulse_research":{"strict":"held_candidate_present" if m.matrix.reference(case) else "non_scalar_hold",
+                                  "section":"held_candidate_present" if m.matrix.reference(case) else "non_scalar_hold",
+                                  "transition":"held_candidate_present" if m.matrix.reference(case) else "non_scalar_hold",
+                                  "strict_source":None,"strict_layer_sources":None,"strict_layer_outcome":None,
+                                  "section_source":None,"transition_conflict":None}})
             report={"schema":"smart_tempo_v3_music_native_shard_v1","shard":shard,
                     "manifest_sha256":digest,"qualification_sha":"a"*40,"engine_sha":b.PINNED_ENGINE_SHA,
                     "legacy_sha":b.FROZEN_LEGACY_SHA,"run_id":"123","attempt":"1",
                     "cases_per_arch":40,"host_observations":160,"v3_architecture_parity":40,
                     "legacy_architecture_parity":40,"research_is_nonterminal":True,"full_matrix":False,
                     "actual_mutations_rejected":sorted(b.MUTATIONS),
+                    "pulse_mutations_rejected":sorted(b.pulse.MUTATIONS),
                     "reports":[{"architecture":a,"cases":copy.deepcopy(cases)} for a in ("x86","x64")]}
             records.append((current,digest,report))
         r=b.aggregate(0,records,"123","1","a"*40)
         self.assertEqual((r["cases_per_arch"],r["host_observations"]),(200,800))
+        self.assertEqual(r["pulse_max_architecture_bpm_delta"],0.)
+        for delta in (.21,float("nan"),-1,True):
+            bad=copy.deepcopy(records)
+            for report in bad[0][2]["reports"]:
+                report["cases"][0]["pulse_max_bpm_delta"]=delta
+            with self.assertRaises(ValueError):
+                b.aggregate(0,bad,"123","1","a"*40)
+        bad=copy.deepcopy(records)
+        for report in bad[0][2]["reports"]:
+            report["cases"][0]["pulse_research"]["transition"]="correct"
+        with self.assertRaisesRegex(ValueError,"without measured conflict"):
+            b.aggregate(0,bad,"123","1","a"*40)
         for mutate in (lambda x:x.pop(),lambda x:x[1][2].update(run_id="124"),
                        lambda x:x[1][2].update(manifest_sha256="b"*64),
                        lambda x:x[2][2]["actual_mutations_rejected"].pop(),
                        lambda x:x[3][2]["reports"][0]["cases"].pop(),
+                       lambda x:x[2][2]["pulse_mutations_rejected"].pop(),
+                       lambda x:x[3][2]["reports"][1]["cases"][0]["pulse_research"].update(section_source=[4,32769,2]),
                        lambda x:x[4][2]["reports"][1]["cases"][0].update(research_outcome="correct")):
             bad=copy.deepcopy(records);mutate(bad)
             with self.assertRaises(ValueError):
@@ -104,6 +125,29 @@ class MusicNativeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"per-case architecture mismatch"):
             b.aggregate(0,bad,"123","1","a"*40)
 
+    def test_pulse_pair_source_frames_and_bpm_tolerance(self):
+        import project_smart_tempo_v3_music_pulse as p
+        key=(4,32769,2)
+        candidate={"id":[32769,2],"matched":[100,200],"bpm":120.}
+        views=[{"board":[]} for _ in range(8)]
+        views[4]["board"]=[candidate,{"id":[32769,3],"matched":[100,200],"bpm":120.}]
+        result={"source":None,"receipt":{"views":views,"terminal_view":4}}
+        original=(None,None,(key,120.),None,False)
+        proof=((original,original),None,None,None,None)
+        self.assertEqual(p.compare_proofs(result,result,proof,proof),0.)
+        other=copy.deepcopy(result)
+        other["receipt"]["views"][4]["board"][0]["bpm"]=120.1
+        self.assertAlmostEqual(p.compare_proofs(result,other,proof,proof),.1)
+        other["receipt"]["views"][4]["board"][0]["bpm"]=120.21
+        with self.assertRaisesRegex(ValueError,"paired BPM"):
+            p.compare_proofs(result,other,proof,proof)
+        other=copy.deepcopy(result);other["receipt"]["views"][4]["board"][0]["matched"]=[100,201]
+        with self.assertRaisesRegex(ValueError,"source/frame"):
+            p.compare_proofs(result,other,proof,proof)
+        wrong=(None,None,((4,32769,3),120.),None,False)
+        with self.assertRaisesRegex(ValueError,"source/frame"):
+            p.compare_proofs(result,result,proof,((wrong,wrong),None,None,None,None))
+    
     def test_strict_manifest(self):
         valid=manifest()
         self.assertEqual(len(m.validate_manifest(valid)),40)

@@ -90,9 +90,12 @@ def score(m,runs,run_id,attempt,qualification_sha):
         raise ValueError("qualification SHA")
     parity,old=admit(m,runs,run_id,attempt)
     rejected=reject_mutations(m,runs,run_id,attempt)
+    import project_smart_tempo_v3_music_pulse as pulse
+    proofs,pulse_deltas=pulse.admit_pair(runs,ids)
+    pulse_mutations=pulse.actual_mutations(runs[0])
     reports=[]
     # Only now use reference labels. Both engines have already completed.
-    for arch,raw,legacy in zip(("x86","x64"),runs[:2],old):
+    for arch,raw,legacy,proof in zip(("x86","x64"),runs[:2],old,proofs):
         vm={r["case_id"]:r["result"] for r in raw["fixtures"]}
         counts=defaultdict(Counter)
         cases=[]
@@ -123,7 +126,9 @@ def score(m,runs,run_id,attempt,qualification_sha):
                           "v3_outcome":a,"legacy_outcome":b,"v3_candidate_present":recall,
                           "research_bpm":research_bpm,"research_outcome":research,
                           "research_preference_source":None if preference is None else preference["source"],
-                          "pcm16_sha256":ids[cid]["pcm16_sha256"]})
+                          "pcm16_sha256":ids[cid]["pcm16_sha256"],
+                          "pulse_research":pulse.score(case,proof[cid],ids[cid]["pcm16_sha256"]),
+                          "pulse_max_bpm_delta":pulse_deltas[cid]})
         reports.append({"architecture":arch,"by_family":{k:dict(v) for k,v in counts.items()},"cases":cases})
     return {"schema":"smart_tempo_v3_music_native_shard_v1","shard":m["shard"],
             "cases_per_arch":len(ids),"host_observations":4*len(ids),"matrix_total":1000,
@@ -131,7 +136,7 @@ def score(m,runs,run_id,attempt,qualification_sha):
             "run_id":run_id,"attempt":attempt,"engine_sha":runs[0]["engine_sha"],
             "legacy_sha":runs[2]["engine_sha"],"v3_architecture_parity":parity["paired_cases"],
             "legacy_architecture_parity":len(ids),"reports":reports,
-            "actual_mutations_rejected":rejected,
+            "actual_mutations_rejected":rejected,"pulse_mutations_rejected":pulse_mutations,
             "research_is_nonterminal":True,"performance_comparison":"NOT_MEASURED","product_acceptance":"NOT_ATTESTED"}
 
 def main():

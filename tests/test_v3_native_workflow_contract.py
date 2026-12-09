@@ -253,11 +253,11 @@ class V3NativeWorkflowContract(unittest.TestCase):
             self.assertNotRegex(native_workflow, r"(?m)^\s+python(?:\s|$)")
 
     def test_exact_reviewed_engine_commit_and_imported_subtree_are_pinned(self):
-        commit = "846194cba946f392c59643758240672cac561e7a"
+        commit = "e7b26678fa11af87d9f586851643b7d10cc47382"
         self.assertIn(f"V3_ENGINE_SHA: {commit}", WORKFLOW)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', SCORECARD)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', RECEIPT_AUDIT)
-        self.assertIn("if ($tree -cne '3e4791b5ee88706cd51669219a4478e15b08c46a')", WORKFLOW)
+        self.assertIn("if ($tree -cne '054c863ffc9b4ce6d13289c01fda43e1ce0783b9')", WORKFLOW)
 
     def test_original_p4_regressions_run_in_both_msvc_architectures(self):
         step=WORKFLOW.split("Compile and run original P4 research regressions on MSVC Win32 and x64",1)[1].split("Run real Win32 foobar2000 decoder",1)[0]
@@ -267,6 +267,16 @@ class V3NativeWorkflowContract(unittest.TestCase):
             self.assertIn(token,step)
         self.assertNotIn("continue-on-error",step)
         self.assertIn("Remove-Item -LiteralPath $work",step)
+
+    def test_pulse_research_is_opt_in_for_music_and_audited_before_labels(self):
+        self.assertIn("r.index>=12?smart_tempo::rhythm_r6b::ResearchCapture::enabled",PROBE_SOURCE)
+        self.assertIn("capture(pull,contract,checkpoint,360000,research)",(ROOT/"tests/v3_qualification/foobar_shadow_capture_candidate.hpp").read_text(encoding="utf-8"))
+        self.assertIn("test_music_pulse_research.py",WORKFLOW)
+        scorer=(ROOT/"tools/score_smart_tempo_v3_music_shard.py").read_text(encoding="utf-8")
+        self.assertLess(scorer.index("parity,old=admit"),scorer.index("proofs,pulse_deltas=pulse.admit_pair"))
+        self.assertLess(scorer.index("proofs,pulse_deltas=pulse.admit_pair"),scorer.index("# Only now use reference labels"))
+        self.assertIn("pulse.actual_mutations",scorer)
+        self.assertIn("research evidence is not part of the frozen host protocol",RECEIPT_AUDIT)
 
     def test_host_probe_uses_direct_decoder_and_rejects_metadata_hint_helpers(self):
         self.assertIn("input_entry::g_open_for_decoding", HOST_CAPTURE)

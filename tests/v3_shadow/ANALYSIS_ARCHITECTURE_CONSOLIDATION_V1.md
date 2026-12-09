@@ -247,3 +247,128 @@ change, no native writer or Hold bypass, no tuning of frozen labels or
 thresholds. New exact CI pending. Next independent prospective and native
 qualification before any production arbitration; performance NOT_MEASURED,
 second independent context OPEN.
+
+
+## P5 — frozen prospective public stress corpus
+
+P4 exact 846194cb / run 48178584862: GCC and Clang 48/48 full original
+ASan/UBSan suites, 10026 assertions each, complete 1000-case paired report
+identical digest 516a00a6131c44ace7988ad5757642c6a61e80397ac8719cb48a1606ed2883c0.
+15 wrong octaves corrected (13 breaks, 1 straight, 1 meter7), zero new wrong
+or lost correct, 5 wrong remain. No hold bypass. No artifacts. Existing
+frozen Legacy native diagnostic still fails separately.
+
+New P5 separate deterministic 300-case public stress corpus: six previously
+unused tempi, five variations, ten families (accent variation, stronger
+subdivision, alternating backbeat, two off-grid gaps, syncopation, section
+gain change, octave tempo switch, tempo ramp, simultaneous 3:2, irregular).
+Different transient envelopes, timbres, phase, noise, and seed. Same original
+compiled C++ analyzer reused; only PCM reaches it. Fixed declared generator
+reference policy: scalar for first six families, non-scalar for last four,
+separate dual-layer pair measurement. Exact 300-case inventory, unique PCM,
+no overlap with original 1000, full baseline/P3/P4 paired per-case results
+and adverse changes logged without imposing an accuracy PASS. Keep original
+1000 row, section profile and qualified P4 paired digests mandatory. No
+algorithm, threshold, hold, writer or native code changes. This is a new
+public development corpus frozen before its first measurement, not an
+independent reviewer or private blind acceptance. P5 actual results pending;
+performance NOT_MEASURED, independent second review OPEN.
+
+
+## P6 — chronological octave conflict research
+
+P5 exact 07f0ecad / run 48182743584: both compiler jobs fully PASS,
+48/48 sanitized suites, 10026 assertions each, 300 prospective rows exact
+digest 1e72682383d10803e0eb6fa26020d4897c200f502584a49d304897d30accf6a7,
+PCM manifest 357d2b8d1336c7537340b43519f3f83ccb4cef3629eb7c190f7a0cb28bcce494,
+no original overlap, zero artifacts. All 24 additional scalar octave errors
+corrected by P4; 109/180 -> 133/180 correct, 47 held unchanged, zero wrong
+and zero lost correct. Six of 30 true octave-switch cases still receive
+scalar recommendations: three original terminal and three strict pulse
+research (not new P4 errors). The other 90 non-scalar controls held.
+Syncope recovery remains low (2/30). Frozen Legacy diagnostic remains FAIL.
+
+P6 reuses the same scoped original section capture for terminal and actual
+nonterminal scalar sources (strict pulse or metric). No label or extra PCM
+analysis, no source synthesized. Preserve terminal SECTION rows and original
+P3/P4/P5 outcome/profile/PCM digests, separately admit complete original
+research-source boards; no profiles for unconditionally held inputs. Shared
+energy score and competition margin with P4; require one unique winner per
+section, exactly one chronological switch between actual octave candidates,
+at least two contiguous sections on both sides, active source one of the
+winners. Sparse, ambiguous, stable, isolated and unrelated alternatives
+cannot assert a conflict. Only the original-anchor octave competitor set is
+considered, even if P4 selected an alternative. This is a conservative
+exploratory veto, not proof of musical tempo change or a production Hold.
+Independent arithmetic/identity replay before reference evaluation; paired
+veto-only outcomes on both 1000 and 300 corpora, all losses and remaining
+wrong/non-scalar accepts visible. Regression controls for both directions,
+stationarity, missing observations, ties, source/chronology substitutions,
+no scalar profile, cancellation. Native host scoring not changed; existing
+receiver run 48183742928 remains undisturbed. Actual P6 results pending;
+independent review OPEN, performance NOT_MEASURED.
+
+
+## P7a — single capture-owned pulse research contract (prepared)
+
+P6 source 8ab807a2, CI 48185122453 still running at preparation. Native
+P4 receiver 9e136157, CI 48183742928 still running; its original MSVC
+research regression and frozen host gates already completed successfully.
+Do not interrupt either run. P7a shares the exact portable P6 research
+collector with an explicit opt-in immutable decoder capture. The original
+normal capture remains default-off; no new native host activation or
+algorithm/terminal/write changes. The canonical ASCII rows are emitted by
+one bounded streaming serializer as either portable lines or JSON strings;
+no second analysis, duplicated selection policy or raw feature lifetime
+extension. The native JSON adds only an optional separately versioned field.
+Validate original source order, BPM, section geometry and matched frames,
+strict projection and section/transition replay before publication. Raw RMS
+energy remains capture-owned descriptive evidence, not independently
+re-extracted. Tests use actual PCM, different decoder chunking, unchanged
+original receipt bytes, sealed ownership, invalid identity and matched count,
+and explicit held/silence evidence. Existing P3/P4/P5 digests remain hard
+gates. Next: receiver-side independent Python receipt admission, native
+SDK opt-in only on reviewed exact donor, architecture paired replay and
+separate comparative scorecard. No native P4/P6 research result claimed;
+independent review OPEN, performance NOT_MEASURED.
+
+Receiver adapter for the fixed 24-second mono 16-kHz public musical cohort:
+reconstruct portable rows exclusively from already admitted native board and
+exact source/index objects. Verify full original matched-frame counts and
+endpoints, onset membership and observed count bounds for every section
+row, even rivals outside the projected octave set. Then reuse independent
+P4/P6 arithmetic/chronology replay. Contract regressions include missing
+research field, stale index, foreign source, changed matched/observed
+frames, forged counts, omitted candidate rows, wrong transition and
+wrong extent. This is not a substitute for the full receiver host audit
+or independent acoustic RMS extraction. Native SDK opt-in and actual
+paired native comparison still pending.
+
+P6 actual exact 8ab807a2 portable CI 48185122453: both GCC and Clang
+48/48, 10035 assertions each. Original 1000 transition digest
+930382dacacffd6629b5637d1929ede4ae6ce2cca7109a0d4c189b70531f4e2e
+(no conflicts, no changed outcomes); prospective 300 digest
+865938bebe38c173921fce278e740f094de970323518ee24508bf4cb6a25f513
+(two of six octave-switch accepts removed, zero lost correct, four remain).
+Both complete evidence digests now hard gates for the P7 behavior-preserving
+consolidation. No analytical superiority, native P6 or real music claim.
+
+
+## P7 build correction and native P4 closure
+
+P7 11f6fc23, run 48186838994: both compiler jobs failed compiling
+ test_capture_ownership.cpp:46,48 (ambiguous detail namespace). Qualify
+ the two calls with smart_tempo::rhythm_r6c::detail. All assertions and
+ previously frozen evidence gates remain intact; no acoustic/policy edit.
+ No completed P7 corpus or runtime evidence yet. Frozen Legacy diagnostic
+ remains separately red. Zero artifacts.
+
+Native P4 receiver 9e136157, push run 48183742928, job 147893214164:
+ all 29 steps PASS, zero artifacts, original P4 MSVC Win32/x64 PASS;
+ engine 846194cba946f392c59643758240672cac561e7a, 200 paired music cases
+ and 800 host observations, exact per-case architecture parity, 11 rejected
+ actual mutations per shard. Legacy 82/160 correct, 78 wrong; v3 terminal
+ 24 correct, 4 wrong, 132 held; metric recommendation 80 correct, 4 wrong,
+ 76 held, all 40 nonscalar held (Legacy 32 accepts). This is P4 source
+ qualification, not native P4 pulse or P6 recommendation evidence. P7
+ receiver integration remains pending. Independent review OPEN.

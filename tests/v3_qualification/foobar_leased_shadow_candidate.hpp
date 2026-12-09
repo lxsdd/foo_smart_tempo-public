@@ -11,7 +11,8 @@
 namespace smart_tempo::rhythm_r8b {
 inline std::string capture_leased_fixture(FixtureLease& lease,const rhythm_r8c::ProbeFixture& requested,
  abort_callback& abort,std::function<void()> checkpoint={},
- std::function<void(const char*)> diagnostic_stage={}) {
+ std::function<void(const char*)> diagnostic_stage={},
+ rhythm_r6b::ResearchCapture research=rhythm_r6b::ResearchCapture::disabled) {
  auto stage=[&](const char* value){if(diagnostic_stage)diagnostic_stage(value);};
  stage("fixture_validate");(void)rhythm_r8c::fixture_bytes(requested);const rhythm_r8c::ProbeFixture fixture=requested;
  auto check=[&]{if(abort.is_aborting())throw std::runtime_error("shadow aborted");if(checkpoint)checkpoint();if(abort.is_aborting())throw std::runtime_error("shadow aborted");};
@@ -32,7 +33,7 @@ inline std::string capture_leased_fixture(FixtureLease& lease,const rhythm_r8c::
    [&](const char* sdk_path,std::size_t actual_count,unsigned actual_subsong){
     stage("decoder_source_identity");lease.verify_sdk(sdk_path,actual_count,actual_subsong);
     resolved=true;count=actual_count;subsong=actual_subsong;
-   },guard,diagnostic_stage);
+   },guard,diagnostic_stage,research);
  },check,diagnostic_stage);
  stage("receipt_source_revalidation");check();if(!resolved)throw std::runtime_error("missing decoder source");
  stage("receipt_final_source_verification");lease.verify_sdk(canonical,count,subsong);stage("receipt_final_source_verified");check();return receipt;

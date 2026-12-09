@@ -4,12 +4,14 @@ import argparse
 from collections import Counter,defaultdict
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 import music_matrix_native as bridge
 from audit_smart_tempo_v3_probe_receipts import PINNED_ENGINE_SHA
 from audit_smart_tempo_v3_scorecard import FROZEN_LEGACY_SHA
 from score_smart_tempo_v3_music_shard import checked_manifest
+import project_smart_tempo_v3_music_pulse as pulse
 
 MUTATIONS={"missing_v3_case","forged_v3_pcm","forged_legacy_frames","stale_legacy_run",
            "frozen_v3_gate_rejects_shard","frozen_legacy_gate_rejects_shard",
@@ -27,6 +29,7 @@ def aggregate(batch,records,run_id,attempt,qualification_sha):
     digests=set()
     totals={a:defaultdict(Counter) for a in ("x86","x64")}
     manifest_hashes=[]
+    max_pulse_delta=0.
     for shard,(m,sha,report) in zip(shards,records):
         ids=bridge.validate_manifest(m)
         if (m["schema"]!=bridge.BATCH_SCHEMA or m["shard"]!=shard or
@@ -39,7 +42,8 @@ def aggregate(batch,records,run_id,attempt,qualification_sha):
             report["cases_per_arch"]!=bridge.COUNT or report["host_observations"]!=4*bridge.COUNT or
             report["v3_architecture_parity"]!=bridge.COUNT or report["legacy_architecture_parity"]!=bridge.COUNT or
             report["research_is_nonterminal"] is not True or report["full_matrix"] is not False or
-            set(report["actual_mutations_rejected"])!=MUTATIONS or len(report["actual_mutations_rejected"])!=len(MUTATIONS)):
+            set(report["actual_mutations_rejected"])!=MUTATIONS or len(report["actual_mutations_rejected"])!=len(MUTATIONS) or
+            set(report["pulse_mutations_rejected"])!=pulse.MUTATIONS or len(report["pulse_mutations_rejected"])!=len(pulse.MUTATIONS)):
             raise ValueError("batch shard proof mismatch")
         if any(row["pcm16_sha256"] in digests for row in ids.values()):
             raise ValueError("batch duplicate PCM")
@@ -53,7 +57,7 @@ def aggregate(batch,records,run_id,attempt,qualification_sha):
         # Compare case-level outcomes and exact source provenance, not merely
         # family totals that can hide compensating errors across architectures.
         parity_fields=("case_id","family","pcm16_sha256","v3_candidate_present",
-                       "legacy_outcome","v3_outcome","research_outcome","research_preference_source")
+                       "legacy_outcome","v3_outcome","research_outcome","research_preference_source","pulse_research","pulse_max_bpm_delta")
         if any(len(r["cases"])!=len(plans) for r in reports):
             raise ValueError("batch architecture case extent")
         for a,b in zip(reports[0]["cases"],reports[1]["cases"]):
@@ -85,6 +89,11 @@ def aggregate(batch,records,run_id,attempt,qualification_sha):
                 c["legacy_only_correct_vs_research"]+=int(l=="correct" and b!="correct")
                 c["research_preferences"]+=int(x["research_preference_source"] is not None)
                 c["v3_candidate_present"]+=int(x["v3_candidate_present"])
+                pulse.accumulate(c,x["pulse_research"],bool(bridge.matrix.reference(case)))
+                delta=x["pulse_max_bpm_delta"]
+                if type(delta) not in (int,float) or not math.isfinite(delta) or not 0<=delta<=.20:
+                    raise ValueError("batch pulse BPM parity")
+                max_pulse_delta=max(max_pulse_delta,delta)
     expected={c[0] for shard in shards for c in bridge.shard_cases(shard)}
     if seen!=expected or len(digests)!=len(expected):
         raise ValueError("batch complete disjoint coverage required")
@@ -105,6 +114,8 @@ def aggregate(batch,records,run_id,attempt,qualification_sha):
             "manifest_sha256":manifest_hashes,"reports":reports,
             "v3_architecture_parity":len(expected),"legacy_architecture_parity":len(expected),
             "actual_mutations_rejected_per_shard":len(MUTATIONS),
+            "pulse_mutations_rejected_per_shard":len(pulse.MUTATIONS),
+            "pulse_max_architecture_bpm_delta":max_pulse_delta,
             "research_is_nonterminal":True,"performance_comparison":"NOT_MEASURED",
             "product_acceptance":"NOT_ATTESTED"}
 

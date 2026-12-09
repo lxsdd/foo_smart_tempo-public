@@ -90,3 +90,28 @@ Batch aggregation now rejects compensating per-case outcome differences and
 reference-kind errors, including exact preference source disagreements.
 No production changes, no artifacts; exact receiver CI pending. Independent
 second review remains OPEN and performance NOT_MEASURED.
+
+
+## Prepared P7 native receiver (not qualified)
+
+P4 receiver 9e136157 / native run 48183742928 PASS all 29 steps, zero artifacts.
+Prepared receiver uses exact donor e7b26678fa11af87d9f586851643b7d10cc47382 / subtree 054c863ffc9b4ce6d13289c01fda43e1ce0783b9;
+P7 donor correction CI must PASS before publication. No branch merge or
+frozen comparator change. Explicit research opt-in only for generated music
+slots >=12; 12 frozen slots retain original receipt shape. Exact original
+host PCM/lease/receipt audits run before shared research admission, paired
+research source and matched-frame parity before labels. Compare existing
+Legacy, terminal and metric arms plus strict pulse, section and transition
+arms separately. Additional actual receipt mutations per shard and mandatory
+batch-level paired result checks. No change to production BPM or writer.
+Native research and independent review remain OPEN; no new accuracy or
+performance claim until actual exact receiver run.
+
+Receiver review adds exact measured-source/frame comparisons for every
+new recommendation and the existing 0.20 BPM architecture tolerance for
+those measured objects. Report maximum paired BPM delta and per-arm
+new/lost correct and new/removed wrong/nonscalar accepts; reject changes
+without source/conflict, and reject a non-veto transition. Positive and
+negative pair tests include same-BPM wrong source, frame substitution,
+nonfinite/over-tolerance delta, missing evidence and fabricated transitions.
+No native result is inferred from these contract tests.

@@ -125,6 +125,87 @@ class PulseResearchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             pulse.parse_section_research("\n".join(held+["SECTION_PREFERENCE 4 32769 2 72",rows[-1]]))
 
+    def test_transition_profiles_cover_held_research_and_terminal_sources(self):
+        sections=[]
+        for serial in (2,3,4):
+            for i in range(4):
+                start=i*96000
+                count,energy=(7,6.8 if i<2 else 3.6) if serial==2 else (12,7.2)
+                sections.append(f"RESEARCH_SECTION 4 32769 {serial} {start} {start+96000} 12 {count} {count} 7.2 {energy} 1.0 {start+1} {start+100}")
+        held=receipt(recommendation="PULSE 4 32769 4 144").splitlines()
+        original=held[:-1]+["STRICT_PULSE 4 32769 4 144","STRICT_LAYERS NONE","SECTION_PREFERENCE NONE"]
+        marker="TRANSITION 4 32769 2 32769 4 192000"
+        def parse(rows=original,ss=sections,m=marker):
+            return pulse.parse_transition_research("\n".join(rows+ss+[m,held[-1]]))
+        _,profile,actual,witness,observed=parse()
+        self.assertIsNone(profile)
+        self.assertIsNone(actual)
+        self.assertEqual(observed,((4,32769,2),(4,32769,4),192000))
+        self.assertEqual(pulse.replay_transition(witness,(4,32769,4)),observed)
+        for bad in ("TRANSITION NONE","TRANSITION 4 32769 4 32769 2 192000",
+                    "TRANSITION 4 32769 2 32769 4 96000","TRANSITION 4 32769 99 32769 4 192000"):
+            with self.assertRaises(ValueError):
+                parse(m=bad)
+        with self.assertRaises(ValueError):
+            parse(ss=sections[:-1])
+        terminal=receipt(head="SELECT 4 32769 4 144 base_unchanged").splitlines()
+        terminal=terminal[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS NONE","SECTION_PREFERENCE NONE"]
+        self.assertEqual(parse(terminal,[s.replace("RESEARCH_SECTION ","SECTION ",1) for s in sections])[4],observed)
+        with self.assertRaises(ValueError):
+            parse(terminal)
+        absent=receipt().splitlines()[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS NONE","SECTION_PREFERENCE NONE"]
+        self.assertIsNone(parse(absent,[],"TRANSITION NONE")[4])
+        with self.assertRaises(ValueError):
+            parse(absent)
+        sparse=sections.copy()
+        sparse[0]=sparse[0].replace("12 7 7","12 2 2").replace("7.2 6.8","7.2 1.8")
+        self.assertIsNone(parse(ss=sparse,m="TRANSITION NONE")[4])
+
+    def test_native_research_adapter_independent_original_frame_binding(self):
+        import copy
+        import music_native_research_receipt as native
+        views=[{"view":v,"board":[]} for v in range(8)]
+        events=[{"view":v,"events":[]} for v in range(8)]
+        sections=[]
+        for serial,bpm in ((2,72),(3,48),(4,144)):
+            matched=[]
+            for i in range(4):
+                start=i*96000
+                times=[start+100+j*1000 for j in range(12)]
+                count=7 if serial==2 else 12
+                energy=(6.8 if i<2 else 3.6) if serial==2 else 7.2
+                actual=times[:count]
+                matched.extend(actual)
+                sections.append(f"SECTION 4 32769 {serial} {start} {start+96000} 12 {count} {count} 7.2 {energy} 1.0 {actual[0]} {actual[-1]}")
+                if serial==2:
+                    events[4]["events"].extend([[x,1.] for x in times])
+            views[4]["board"].append({"index":len(views[4]["board"]),"id":[32769,serial],"bpm":bpm,"matched":matched})
+        result={"rate":16000,"decoded":384000,"source":[32769,4],"bpm":144,"reason":"base_unchanged",
+                "receipt":{"rate":16000,"frames":384000,"channels":1,"views":views,"terminal_view":4,
+                           "terminal_index":2,"terminal_source":[32769,4],"terminal_bpm":144},
+                "decision_evidence":{"views":events},"tactus_phase_evidence":None,
+                "pulse_research_evidence":{"schema":"rhythm-pulse-research-rows-v1",
+                    "rows":["PULSE NONE","LAYERS NONE","STRICT_PULSE NONE","STRICT_LAYERS NONE","SECTION_PREFERENCE NONE"]+
+                    sections+["TRANSITION 4 32769 2 32769 4 192000"]}}
+        self.assertEqual(native.audit_native_research(result)[4],((4,32769,2),(4,32769,4),192000))
+        for mutate in (
+            lambda x:x["receipt"].update(terminal_index=0),
+            lambda x:x["receipt"]["views"][4]["board"][0].update(id=[32769,99]),
+            lambda x:x["receipt"]["views"][4]["board"][0]["matched"].pop(0),
+            lambda x:x["decision_evidence"]["views"][4]["events"].pop(0),
+            lambda x:x["pulse_research_evidence"]["rows"].pop(-2),
+            lambda x:x["pulse_research_evidence"]["rows"].__setitem__(-1,"TRANSITION NONE"),
+            lambda x:x["pulse_research_evidence"]["rows"].__setitem__(5,x["pulse_research_evidence"]["rows"][5].replace(" 12 7 7 "," 12 8 7 ")),
+            lambda x:x["pulse_research_evidence"]["rows"].__setitem__(5,x["pulse_research_evidence"]["rows"][5].replace(" 12 7 7 "," 13 7 7 ")),
+            lambda x:x["pulse_research_evidence"]["rows"].__setitem__(5,x["pulse_research_evidence"]["rows"][5]+"\n"),
+            lambda x:x.update(decoded=383999)):
+            bad=copy.deepcopy(result);mutate(bad)
+            with self.assertRaises((ValueError,KeyError)):
+                native.audit_native_research(bad)
+        bad=copy.deepcopy(result);del bad["pulse_research_evidence"]
+        with self.assertRaises(KeyError):
+            native.audit_native_research(bad)
+
     def test_existing_metric_preference_unchanged(self):
         r=pulse.parse(receipt(head="HOLD spectral_cover_grid_conflict",previous="PREFERENCE 4 32769 2 72"))
         x=pulse.evaluate(pulse.matrix.cases()[0],r)

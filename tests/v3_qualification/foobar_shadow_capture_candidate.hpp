@@ -14,7 +14,8 @@ namespace smart_tempo::rhythm_r6b {
 template<class Verify>
 CapturedShadow capture_synthetic_host_path(const char* canonical_path,
     const CaptureContract& requested,std::uint64_t expected_carrier_bytes,abort_callback& abort,Verify&& verify,
-    std::function<void()> pause_checkpoint={},std::function<void(const char*)> diagnostic_stage={}) {
+    std::function<void()> pause_checkpoint={},std::function<void(const char*)> diagnostic_stage={},
+    ResearchCapture research=ResearchCapture::disabled) {
  if(!canonical_path||!*canonical_path)throw std::invalid_argument("missing synthetic decoder path");
  check_contract(requested);const CaptureContract contract=requested;
  auto checkpoint=[&]{if(abort.is_aborting())throw std::runtime_error("shadow aborted");if(pause_checkpoint)pause_checkpoint();if(abort.is_aborting())throw std::runtime_error("shadow aborted");};
@@ -52,7 +53,7 @@ CapturedShadow capture_synthetic_host_path(const char* canonical_path,
   if(!decoder->run(chunk,abort))return {PullKind::eof,{},nullptr,0};
   return {PullKind::data,{chunk.get_srate(),chunk.get_channels(),chunk.get_channel_config()},chunk.get_data(),chunk.get_sample_count()};
  };
- stage("pcm_capture");auto result=capture(pull,contract,checkpoint);
+ stage("pcm_capture");auto result=capture(pull,contract,checkpoint,360000,research);
  verify_decoder("decoder_subsong_after");return result;
 }
 }

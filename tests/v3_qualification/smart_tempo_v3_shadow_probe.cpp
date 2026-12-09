@@ -102,7 +102,10 @@ void CALLBACK run(HWND,UINT,UINT_PTR timer,DWORD){
 #if defined(SMART_TEMPO_V3_LEGACY_COMPARATOR)
    return smart_tempo::legacy_comparator::capture(*lease,fixture,fb2k::noAbort,checkpoint,set_stage);
 #else
-   return smart_tempo::rhythm_r8b::capture_leased_fixture(*lease,fixture,fb2k::noAbort,checkpoint,set_stage);
+   // The generated input-only fixture table reserves indices 0..11 for
+   // the frozen original protocol. Research is limited to the music slots.
+   const auto research=r.index>=12?smart_tempo::rhythm_r6b::ResearchCapture::enabled:smart_tempo::rhythm_r6b::ResearchCapture::disabled;
+   return smart_tempo::rhythm_r8b::capture_leased_fixture(*lease,fixture,fb2k::noAbort,checkpoint,set_stage,research);
 #endif
   },[&](const std::string& complete){set_stage("receipt_publication_failed");lease->verify_current();checkpoint();publish_at(final,complete);});
   FB2K_console_formatter()<<"SMART_TEMPO_V3_PROBE_RECEIPT_WRITTEN";
