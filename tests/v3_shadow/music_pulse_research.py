@@ -16,6 +16,7 @@ import music_prospective_matrix as prospective
 import music_pulse_fates as fates
 import music_layer_conflict_trial as conflicts
 import music_conflict_frame_witness as frame_witness
+import music_late_trial as late_trial
 
 ROOT=Path(__file__).resolve().parent
 
@@ -312,7 +313,8 @@ def analyze_pcm(binary,pcm,case):
     p=subprocess.run([str(binary)],input=pcm,capture_output=True,timeout=90)
     if p.returncode or p.stderr:
         raise RuntimeError(f"{case[0]} analyzer failed: {p.stderr[-500:]!r}")
-    original,trial_rows=conflicts.split_trial(p.stdout.decode("ascii"))
+    text,late_rows=late_trial.split(p.stdout.decode("ascii"))
+    original,trial_rows=conflicts.split_trial(text)
     trial_rows,witness_rows=frame_witness.split(trial_rows)
     original,trace_rows=fates.split_trace(original)
     receipt,profile,actual,transition_witness,observed=parse_transition_research(original)
@@ -321,7 +323,10 @@ def analyze_pcm(binary,pcm,case):
     conflict_witness=frame_witness.admit(witness_rows,trial,receipt[0][0][2],matrix.FRAMES)
     if trial is not None:
         trial["frame_witness"]=conflict_witness
+    late=None if late_rows is None else late_trial.admit(late_rows,receipt[0][0][2])
     row=evaluate_strict(case,receipt)
+    if late is not None:
+        row["late_trial"]=late_trial.score_case(case,late,receipt[0][0][2])
     row["pcm_sha256"]=hashlib.sha256(pcm).hexdigest()
     section=evaluate_section(case,receipt,row,actual)
     transition=evaluate_transition(case,receipt,section,transition_witness,observed)

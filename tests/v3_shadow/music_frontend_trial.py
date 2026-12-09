@@ -15,6 +15,7 @@ import tempfile
 from time import perf_counter
 import music_matrix as matrix
 import music_prospective_matrix as prospective
+import music_late_trial as late_trial
 
 ROOT=Path(__file__).resolve().parent
 ARMS=(("R01",("ST3_TRIAL_PHASE",)),("R02",("ST3_TRIAL_ONSETS",)),
@@ -257,8 +258,9 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm):
     with tempfile.TemporaryDirectory(prefix="st-v3-frontend-") as work:
         for arm,defines in ARMS:
             binary=Path(work)/arm
+            extra=("ST3_TRIAL_LATE",) if arm=="R01" else ()
             subprocess.run([cxx,"-std=c++17","-O2","-Wall","-Wextra","-Wpedantic","-Werror",
-                            *("-D"+name for name in defines),str(ROOT/"music_pulse_analyzer.cpp"),"-o",str(binary)],
+                            *("-D"+name for name in defines+extra),str(ROOT/"music_pulse_analyzer.cpp"),"-o",str(binary)],
                            check=True,timeout=300)
             start=perf_counter()
             with ThreadPoolExecutor(max_workers=jobs) as pool:
@@ -270,6 +272,7 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm):
             structured=structure_rows(arm,rows,prospective_rows,projected)
             summarize_structure(arm,baseline_structure,structured)
             if arm=="R01":
+                late_trial.summarize(rows,prospective_rows,projected)
                 pair_only=r01_pair_only(baseline_structure,structured)
                 summarize_structure("R01_PAIR_ONLY",baseline_structure,pair_only)
                 del pair_only

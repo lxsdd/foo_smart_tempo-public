@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 import music_frontend_trial as frontend
 import music_pulse_research as pulse
+import music_late_trial as late
 
 def captures():
     def observation(case,kind):
@@ -156,6 +157,34 @@ class FrontendTrialTests(unittest.TestCase):
         r01[0].update(pair_sources=[[4,32769,1],[4,32769,2]],source_arm="A1",pair_status="unexpected_pair")
         with self.assertRaisesRegex(ValueError,"foreign source arm"):
             frontend.r01_pair_only(base,r01)
+
+    def test_late_role_receipt_and_independent_section_replay(self):
+        board={(4,32769,1):120.,(4,32769,2):60.}
+        local=" ".join(f"{32770+i} 1" for i in range(7))
+        def role(serial,bpm,scores):
+            return f"LATE_ROLE 32769 {serial} {bpm} eligible 1 .8 1.5 1 7 4 {local} {scores}"
+        good=["LATE_HEADER unique_role 2 32769 1",
+              role(1,120,".8 .8 .8 .8"),role(2,60,".5 .5 .5 .5")]
+        self.assertEqual(late.admit(good,board)["source"],[4,32769,1])
+        for bad in ([good[0],good[2],good[1]],good[:-1],
+                    [good[0].replace("32769 1","32769 2"),*good[1:]],
+                    [good[0],good[1].replace("32770 1","32799 1"),good[2]],
+                    [good[0],good[1].replace("120","121",1),good[2]],
+                    [good[0],good[1],role(2,60,".79 .79 .79 .79")],
+                    [good[0],good[1],role(2,60,".5 .5 .9 .9")]):
+            with self.assertRaises(ValueError):
+                late.admit(bad,board)
+        held=["LATE_HEADER no_unique_role 2 0 0",good[1],
+              role(2,60,".5 .5 .9 .9")]
+        self.assertIsNone(late.admit(held,board)["source"])
+        spread=f"LATE_ROLE 32769 2 60 rate_variation 1 .8 1.5 0 7 0 {local}"
+        self.assertEqual(late.admit([good[0],good[1],spread],board)["source"],[4,32769,1])
+        with self.assertRaises(ValueError):
+            late.admit([good[0],good[1],spread.replace("1 .8","1 .3")],board)
+        self.assertEqual(late.split("original\n"+"\n".join(good)+"\nCOMPLETE 384000"),
+                         ("original\nCOMPLETE 384000",good))
+        with self.assertRaises(ValueError):
+            late.split("original\n"+good[1]+"\nCOMPLETE 384000")
 
     def test_capture_admission_rejects_bad_identity_and_outcome(self):
         original,stress=captures()

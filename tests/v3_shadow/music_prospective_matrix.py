@@ -137,6 +137,9 @@ def run_case(binary, case, analyze_pcm):
             "section_source":section["source"],"strict_pair":pair,
             "strict_layer_sources":row["strict_layer_sources"],
             "selected_profile":profile is not None}
+    if "late_trial" in row:
+        trial=row["late_trial"]
+        result["late_trial"]=dict(trial,outcome=dict(trial["outcome"],family=family))
     return result,dict(transition,family=family,before=dict(transition["before"],family=family),
                        after=dict(transition["after"],family=family)),dict(fate,family=family),dict(trial,family=family)
 

@@ -91,3 +91,72 @@ of structure and scalar output roles, not a single-pass production
 architecture or full B1 consolidation. B1 late common selection and
 native acceptance remain OPEN. Full new portable CI and independent
 review are pending; timing/real-music superiority NOT_MEASURED.
+
+
+## B1a: retain rate-conditioned local paths and select a late raw role
+
+The complete new structure-role matrix and native expanded gate were
+still executing at preparation. All original portable C++ and new Python
+contract steps at 6a8415a were already green on both compilers.
+No new native pin or release claim.
+
+B1a is a separately scored R01-only raw-view experiment, not full B1.
+Retain every original global raw candidate, build the existing admitted
+local phase board once, and compare a rate-conditioned path per globally
+qualified candidate. The existing .58 local admission, .04 rate
+compatibility, .65 global admission, repeated/sustained observations,
+.95 owned coverage, .5 observed-interval gates and original transition
+cost/emission are reused. Unlike the prior phase-coherent experimental
+path, opposite phase at the same rate can survive as two actual beat
+segments. The different rate is not silently folded into that path.
+No new beat or global BPM is generated. Each role records exact global
+source, selected original local IDs, coverage and phase splits.
+
+Compare the existing section energy-per-cell scores of all surviving
+roles together, using the existing .92 relative competition margin
+and same winner in every observed section. An incomplete rival blocks
+selection; explicit prior tempo/layer conflicts and the original
+spectral covering and chronological conflict checks remain vetoes.
+This is a new bounded selection package, not a pure fusion-timing
+causal ablation. Raw-view restriction, eligibility and vetoes may lose
+valid scalar results; no superiority is assumed. The original terminal,
+P4/P6 and structural pair arms remain unchanged. No second PCM decode
+or extra matrix executable; one additional calculation on each R01
+capture only. Cost is NOT_MEASURED; temporary path boards are processed
+one role at a time, and the complete original features are reused.
+
+The receiver checks exact raw global board order and BPM/source identity,
+local ID scope, ownership coverage, section score geometry and replays
+the unique section-role decision. Local matched frames and numeric
+section energies are not independently replayed in this first receipt.
+The 1300-case score separates pair-reference scalar releases from
+correct single-tempo outcomes and compares against same-capture R01
+P4/P6. Structural tests exercise phase reset, real rate difference,
+same section winner, changing winner, missing rival, competition and
+cancellation. Actual PCM observer test binds every original raw source.
+Full portable execution and independent review remain OPEN.
+
+
+## Exact R01 role outcome and B1a admission update
+
+Engine 6a8415a7ef9ccb25c62c624e06a455d20a5e876, run 48406048509:
+GCC job 148668478419 and Clang job 148668478505 both SUCCESS,
+49/49 suites, 11226 assertions each, all Python contracts and complete
+1300-case frontend trial. R01_PAIR_ONLY result digest
+836c62f54e9b3277004322f9c5f7df728c767c95f6b994b1ce3b1390718aa0c2
+on both. A0 139/200, R01 and separate pair-only projection 199/200;
+60 new pairs, no loss, no unexpected pair on the other 1070 cases,
+no scalar overlap; all arms still miss the 30 additional dual-layer
+references. Thus 199/230 on the combined pair cohort, not universal
+layer recognition. Native P7 remains a distinct donor and not evidence
+of R01 native execution.
+
+Preserve the original .04 whole-path spread gate in B1a in addition to
+the .04 per-window candidate-relative admission. Two individually
+admissible rates may span more than .04 together; an explicit
+rate_variation gate and positive same-rate / negative 116-to-124
+structural tests keep this from being treated as one stable rate.
+The portable receiver checks the gate shape but does not independently
+replay those local BPMs. No default selection, production writer or
+Legacy change. The new R01 matrix wall timing includes the extra B1a
+calculation and cannot be compared as isolated R01 DSP cost.
