@@ -1,5 +1,6 @@
 #include "rhythm_late_selection.hpp"
 #include "rhythm_pause_trial.hpp"
+#include "rhythm_pause_conflict.hpp"
 #include <iostream>
 using namespace smart_tempo::rhythm_r5e;
 int main(){unsigned n=0;auto check=[&](bool ok,const char* s){if(!ok)throw std::runtime_error(s);++n;std::cout<<"PASS "<<s<<'\n';};auto reject=[&](auto fn,const char* s){try{fn();}catch(const std::invalid_argument&){check(true,s);return;}check(false,s);};
@@ -47,6 +48,17 @@ int main(){unsigned n=0;auto check=[&](bool ok,const char* s){if(!ok)throw std::
  const auto gaps=pause::find_gaps(raw,ev,pr);
  check(gaps.size()==1&&gaps.front().quiet.begin==pa+guard&&gaps.front().quiet.end==pb-guard,"quiet interior requires positive observed energy contrast");
  const auto active=pause::active_spans(raw.decoded,gaps,pr);
+ namespace pc=smart_tempo::rhythm_pause_conflict;
+ Pulse ca{},cb{};ca.bpm=120;cb.bpm=80;
+ std::vector<Event> ce;
+ for(Frame t=0;t<Frame(pr)*6;t+=pr/2){ca.matched.push_back(t);Event e{t,1.,{}};e.flux[0]=1;ce.push_back(e);}
+ for(Frame t=pr/8;t<Frame(pr)*6;t+=3*pr/4){cb.matched.push_back(t);Event e{t,1.,{}};e.flux[3]=1;ce.push_back(e);}
+ std::sort(ce.begin(),ce.end(),[](const Event& a,const Event& b){return a.frame<b.frame;});
+ const auto co=pc::inspect(ca,cb,ce,{0,Frame(pr)*6},pr);
+ check(co.joint==Frame(pr)*6&&co.measured&&co.distinct,"active competing layers retain joint and distinct evidence");
+ cb.matched.erase(cb.matched.begin()+2,cb.matched.end());
+ const auto sparse=pc::inspect(ca,cb,ce,{0,Frame(pr)*6},pr);
+ check(!sparse.joint&&!sparse.measured&&!sparse.distinct,"sparse rival is not sustained evidence or proof of absence");
  check(active.size()==2&&active.front().end==pa+guard&&active.back().begin==pb-guard,"active spans do not bridge pause");
  auto noisy=raw;for(auto& f:noisy.frames)f.rms=.1;
  check(pause::find_gaps(noisy,ev,pr).empty(),"onset absence with sustained energy is not quiet");

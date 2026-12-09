@@ -141,6 +141,7 @@ def run_case(binary, case, analyze_pcm):
         trial=row["late_trial"]
         result["late_trial"]=dict(trial,outcome=dict(trial["outcome"],family=family))
     if "pause_trial" in row:
+        result["active_conflict"]=row["active_conflict"]
         pause=row["pause_trial"]
         result["pause_trial"]=dict(pause,**{k:None if pause[k] is None else dict(pause[k],family=family)
                                            for k in ("proposal_outcome","outcome")})

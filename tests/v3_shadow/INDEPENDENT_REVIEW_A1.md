@@ -241,3 +241,118 @@ Legacy, native workflow, or production source change. New exact CI must
 confirm unchanged outcomes. The next selection experiment must distinguish
 real active-region layer conflict from gap-induced global ambiguity, with
 negative dual-layer and non-scalar controls, not bypass the layer veto.
+
+
+## Active-region conflict inventory and compound pause controls
+
+The B1b matrix contains no observed qualified quiet intervals in any of
+230 pair-reference and 290 other non-scalar cases. Its unchanged scalar
+Hold behavior is therefore not a negative control for simultaneous layers
+with an actual pause. Freeze a separate balanced 116-case development
+transformation: original straight/poly32/poly43/tempo_change, every 10
+tempi and variants 0/1 (20 each); prospective dual_layer/octave_switch/
+irregular, every 6 tempi and variants 0/1 (12 each). Mute 8–12 s or 5–8
+and 16–19 s in the existing PCM only. Bind unmodified base PCM to the
+same R01 cohort, exact altered PCM to capture, and preserve the original
+1300-case digest and denominators. Every scalar in any non-scalar or
+pair-reference control is an unsafe scalar, not a correct layer BPM.
+No feedback or tuning against the control results; no blind holdout claim.
+
+New observation-only active-conflict report reuses original cached raw
+relation topology, exact original candidate IDs and matched frames,
+original chronological support bins and original held-out-half spectral
+separation on each witnessed active span. The original layer flags and
+Fusion conflict count are separate; report covered and uncovered edges
+including edges not incident to the proposed scalar. Receiver independently
+replays complete ordered topology relative to reported raw measurements,
+positive source measurements and exact joint support from emitted matched
+frames, rejects missing/foreign/reordered/contradictory witnesses. Spectral
+classification, onset extraction and global candidate generation are not
+independently replayed. A lack of regional evidence is NOT proof of absence.
+No selection, veto, threshold, Legacy or production change; no extra decode
+on original cases. Additional captures only for the new controls. New CI
+and independent review remain OPEN. Native and timing NOT_MEASURED.
+
+
+### B1c spectral evidence receiver hardening before publication
+
+The initial prepared B1c receiver accepted the emitted measured/distinct
+bits without reconstructing the held-out-half classification. The active
+capture now serializes the original six-band flux once for each exact raw
+event (not per candidate or per edge), in the independently admitted
+clock order. The receiver reconstructs each pair's exclusive event sets,
+normalization, chronological train/test halves, per-class centroids,
+L1 separation and held-out class recall at the existing operating
+points. Missing/foreign/reordered/negative/nonfinite spectral rows and
+false positive/negative classifications are rejected. Controls include
+separable, identical and zero-flux observations. This verifies spectral
+classification relative to the emitted flux; independent FFT/flux/onset
+reconstruction from PCM and actual second-context review remain OPEN.
+No change to the original B1b decision or the 116 control inventory.
+
+
+Local isolated differential execution: byte-length and FNV-1a checked
+copies of the original rhythm_layer_signature.hpp (3468 bytes, 7e119ee6)
+and the new spectral_replay function (1667 bytes, 67789cff) executed on
+600 deterministic seed-301216 event/grid cases. GCC and Clang C++17
+with -Wall -Wextra -Wpedantic -Werror and ASan/UBSan each matched the
+Python classification 600/600, no sanitizer output: 100 measured and
+distinct, 200 measured but not distinct, 300 unmeasured. Randomized
+shared/missing events, separable/identical/zero/mixed flux and sparse
+classes covered. Isolated kernel check only; full exact-tree build,
+receipt contracts and 1416-case R01 matrix are NOT_RUN until hosted CI.
+Local git ls-remote still fails with DNS resolution of github.com;
+no changed network settings or external workaround. Previous B1b
+portable GCC run 48420637633 job 148720626595 SUCCESS, 49/49 suites,
+11250 assertions and the same 1300-case B1b discrete/PCM hashes as
+3db5c4ef; gap_inventory_replay PASS_RELATIVE_TO_EMITTED_RAW_EVENTS.
+Clang full matrix and independent native shard run were still active
+when preparing this candidate; do not cancel either for a new run.
+
+Additional local receipt-contract execution: original new split/topology/
+joint_frames/spectral_replay/admit slice (8348 bytes, FNV-1a cc043998),
+original pause.spans (391 bytes, 0ff69128), exact new unittest method
+(3510 bytes, 1835c80d), injected only fixed 16 kHz/384000-frame constants.
+The original positive/negative receipt method passed locally including
+13 mutations and contradictory unique-role admission. Full analyzer and
+native integration still NOT_RUN for this candidate. The 600-case local
+differential comparison is now also a repeatable portable unittest using
+the actual original C++ header, CXX and both sanitizers. The integrated
+new test wrapper itself requires its own CI result; no source-level test
+substitutes for the full gate.
+
+
+### B1c raw spectral evidence binding to exact PCM
+
+The active conflict receipt now has a required PCM admission path. The
+new independent standard-library Python radix-2 FFT replays the original
+raw view's two actual Hann-windowed PCM16LE windows for every emitted
+active-capture event. Direct twiddle angles, independent bit-reversal
+construction and six original band assignments are used; no analyzer
+callback, labels, extra decode, or output-dependent adjustment. Match
+the reported flux with rel_tol=1e-8, abs_tol=2e-12 (floating point
+comparison only, not a BPM/decision threshold). Reject off-grid or
+first/last feature indices, reordered clocks, foreign PCM, malformed
+values and mismatches. Cache only the two adjacent FFT windows per
+capture; the immutable fixed geometry can be reused. No full independent
+onset extraction or candidate generation is asserted: emitted event
+completeness remains relative to the original event clock.
+
+Actual local isolated execution: source-identical FftPlan fragment
+(1010 bytes, FNV-1a 9aa4426a) compiled in a small standalone harness
+with original mono PCM conversion, Hann, log magnitude, positive
+per-band difference and normalization. GCC and Clang ASan/UBSan
+each passed 600 windows / 3600 values on deterministic seed-301217
+silence, noise, tones, impulses and amplitude changes; 8/8 negative
+mutations per compiler rejected. Replay wall time in this isolated
+test 0.57/0.61 s for 600 windows, not a native performance measurement.
+The complete original Extractor and actual emitted event rows are
+covered by an added portable regression (full original build and
+execution still pending at preparation). Exact-source full CI on the
+previous B1b SHA now completed on both compilers: 49/49 suites, 11250
+assertions each, matching B1b discrete SHA
+bb90150864de0451f81616995e4d1d4f0bcdcf8bfacba234b32ca801007f11ee
+and PCM manifest 8cac44754200a7a478951f934a193decc1be67378fc62909b1460405847e47bb;
+run 48420637633, jobs 148720626595 and 148720626777 SUCCESS. Legacy
+source gate remains separately failed and frozen. No production change,
+no blind-holdout/real-audio/native qualification of this new arm.

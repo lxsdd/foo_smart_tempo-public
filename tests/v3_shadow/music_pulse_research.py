@@ -18,6 +18,7 @@ import music_layer_conflict_trial as conflicts
 import music_conflict_frame_witness as frame_witness
 import music_late_trial as late_trial
 import music_pause_trial as pause_trial
+import music_pause_conflict as active_conflict
 
 ROOT=Path(__file__).resolve().parent
 
@@ -315,8 +316,9 @@ def analyze_pcm(binary,pcm,case):
     if p.returncode or p.stderr:
         raise RuntimeError(f"{case[0]} analyzer failed: {p.stderr[-500:]!r}")
     text,late_rows=late_trial.split(p.stdout.decode("ascii"))
+    text,active_rows=active_conflict.split(text)
     text,pause_rows=pause_trial.split(text)
-    if (late_rows is None)!=(pause_rows is None):
+    if (late_rows is None)!=(pause_rows is None) or (pause_rows is None)!=(active_rows is None):
         raise ValueError("incomplete R01 structural trial pair")
     original,trial_rows=conflicts.split_trial(text)
     trial_rows,witness_rows=frame_witness.split(trial_rows)
@@ -334,6 +336,8 @@ def analyze_pcm(binary,pcm,case):
     if pause_rows is not None:
         pause=pause_trial.admit(pause_rows,receipt[0][0][2],pcm)
         row["pause_trial"]=pause_trial.score_case(case,pause,receipt[0][0][2])
+        row["active_conflict"]=active_conflict.admit_capture(active_rows,pause,receipt[0][0][2],
+                                                           list(map(int,pause_rows[1].split()[2:])),pcm)
     row["pcm_sha256"]=hashlib.sha256(pcm).hexdigest()
     section=evaluate_section(case,receipt,row,actual)
     transition=evaluate_transition(case,receipt,section,transition_witness,observed)
