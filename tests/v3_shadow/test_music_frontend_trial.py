@@ -8,6 +8,7 @@ from unittest.mock import patch
 import music_frontend_trial as frontend
 import music_pulse_research as pulse
 import music_late_trial as late
+import music_pause_trial as pause
 
 def captures():
     def observation(case,kind):
@@ -185,6 +186,44 @@ class FrontendTrialTests(unittest.TestCase):
                          ("original\nCOMPLETE 384000",good))
         with self.assertRaises(ValueError):
             late.split("original\n"+good[1]+"\nCOMPLETE 384000")
+
+    def test_pause_receipt_replays_pcm_and_preserves_competing_role(self):
+        from array import array
+        import sys
+        rate=frontend.matrix.RATE
+        a,b=6*rate,10*rate
+        radius=int(.045*rate);guard=2*radius
+        lo,hi=a+guard,b-guard
+        samples=array("h",[3277])*frontend.matrix.FRAMES
+        # Leave margins so the entire FFT support inside the quiet interval
+        # has low energy. Adjacent event windows remain high-energy.
+        samples[a+radius+256:b-radius-256]=array("h",[10])*(b-a-2*radius-512)
+        if sys.byteorder!="little":
+            samples.byteswap()
+        pcm=samples.tobytes()
+        peak=pause.pcm_peak(pcm,lo,hi)
+        left=pause.pcm_peak(pcm,a-radius,a+radius+1)
+        right=pause.pcm_peak(pcm,b-radius,b+radius+1)
+        self.assertLessEqual(peak,.1*min(left,right))
+        board={(4,32769,1):120.,(4,32769,2):60.}
+        gap=f"PAUSE_GAP {a} {b} {lo} {hi} {peak} {left} {right}"
+        bins=pause.bin_count(pause.spans([dict(begin=lo,end=hi)]))
+        first=f"PAUSE_ROLE 32769 1 120 eligible 1 {bins} "+" ".join([".8"]*bins)
+        rival=f"PAUSE_ROLE 32769 2 60 eligible 0 {bins} "+" ".join([".5"]*bins)
+        good=["PAUSE_HEADER unique_role 1 2 32769 1 32769 1",gap,first,rival]
+        self.assertEqual(pause.admit(good,board,pcm)["source"],[4,32769,1])
+        for bad in ([good[0],gap.replace(str(lo),str(lo+1),1),first,rival],
+                    [good[0],f"PAUSE_GAP {a} {b} {lo} {hi} 0 {left} {right}",first,rival],
+                    [good[0],gap,first,rival.replace("32769 2","32769 3")],
+                    [good[0],gap,first,rival.replace(".5",".79")],
+                    [good[0],gap,first.replace("eligible 1","eligible 0"),rival]):
+            with self.assertRaises(ValueError):
+                pause.admit(bad,board,pcm)
+        held=["PAUSE_HEADER layer_structure_conflict 1 2 32769 1 0 0",gap,first,rival]
+        self.assertIsNone(pause.admit(held,board,pcm)["source"])
+        self.assertEqual(pause.admit(["PAUSE_HEADER no_observed_pause 0 0 0 0 0 0"],board,pcm)["gaps"],[])
+        text="original\n"+"\n".join(good)+"\nCOMPLETE 384000"
+        self.assertEqual(pause.split(text),("original\nCOMPLETE 384000",good))
 
     def test_capture_admission_rejects_bad_identity_and_outcome(self):
         original,stress=captures()

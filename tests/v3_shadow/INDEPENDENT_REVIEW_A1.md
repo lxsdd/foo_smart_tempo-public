@@ -160,3 +160,54 @@ The portable receiver checks the gate shape but does not independently
 replay those local BPMs. No default selection, production writer or
 Legacy change. The new R01 matrix wall timing includes the extra B1a
 calculation and cannot be compared as isolated R01 DSP cost.
+
+
+## Exact B1a result and B1b bounded pause-accounting ablation
+
+Exact PR45 dca93c151c3beee361e3c5e0ff7d485ba13de63f, run
+48410276988, Clang job 148683642536 and GCC job 148683642930:
+both SUCCESS, 49/49 suites and 11242 assertions each, all 1300
+cases, identical B1a discrete digest
+fcf5db365bbf044b5f0102caf59c046f32f878e90e2e2696095b284182dba3b1,
+PCM manifest 8cac44754200a7a478951f934a193decc1be67378fc62909b1460405847e47bb.
+Zero artifacts. Separate inherited Legacy Win32 no-write gate FAIL.
+Single-reference P4/P6 573 correct/5 wrong/202 held vs B1a
+98/3/679. 472 correct-to-held, 3 correct-to-wrong octave errors,
+5 wrong-to-held, no new correct. All 230 pair-reference cases
+still scalar held; other 290 non-scalar cases all held by B1a
+(4 previously accepted octave-switch cases removed). B1a rejected
+as standalone replacement; retain as measured diagnostic only.
+All 100 breaks and 30 dropout cases have zero eligible B1a roles;
+459/600 original scalar cases blocked by broad layer veto.
+This does not prove a specific first failing role predicate.
+
+B1b adds a separate research overlay only on the already captured
+R01 feature/board context. A candidate-independent interior between
+observed raw onsets must contain at least two seconds of complete
+feature RMS at most 0.1 of BOTH bounding onset peaks, with the
+existing .045 s energy radius doubled as edge guard. This new
+conservative quiet criterion is a hypothesis, not a calibrated
+production threshold; no missing feature or absence of onsets alone
+certifies quiet. Retain physical decoded extent and exact candidates.
+All remaining active spans must be at least one original 3 s stride,
+total active extent >= half the physical extent. Reuse original
+.65/.8/.20 regional global evidence, sustained-bin support,
+energy/cell score, .92 competition, .008/.70 observed local
+corroboration on an original-window intersection (>=3 s). Compare
+every active-qualified raw role across all active bins before local
+admission; a locally uncorroborated rival cannot manufacture a win.
+Require positive local support in each active span for the winner.
+Preserve existing layer/tempo/covering vetoes; a pre-veto proposal is
+separate diagnostic evidence, never a selected scalar. Overlay only
+a selected measured source on R01 P4/P6, otherwise retain incumbent.
+No extra decode, no new BPM, no fabricated beat, no production or
+Legacy change. No claim that quiet accounting alone solves syncopation.
+
+Receiver checks complete raw candidate inventory for observed pauses,
+scope, candidate IDs/BPM, active geometry and unique-score replay.
+Independently recompute peak RMS from the same PCM16 complete FFT
+windows (not onset or local matched-frame replay); false quiet or
+forged energy rejected. Test quiet vs energetic no-onset interval,
+incomplete feature capture, competition, cancellation, receipt
+mutations and structural veto. New tests/native/independent review
+pending; timing and real music NOT_MEASURED.

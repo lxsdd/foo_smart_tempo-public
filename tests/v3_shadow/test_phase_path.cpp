@@ -1,4 +1,5 @@
 #include "rhythm_late_selection.hpp"
+#include "rhythm_pause_trial.hpp"
 #include <iostream>
 using namespace smart_tempo::rhythm_r5e;
 int main(){unsigned n=0;auto check=[&](bool ok,const char* s){if(!ok)throw std::runtime_error(s);++n;std::cout<<"PASS "<<s<<'\n';};auto reject=[&](auto fn,const char* s){try{fn();}catch(const std::invalid_argument&){check(true,s);return;}check(false,s);};
@@ -35,6 +36,27 @@ int main(){unsigned n=0;auto check=[&](bool ok,const char* s){if(!ok)throw std::
  rival.gate="section_unqualified";rival.section_scores.clear();
  check(!late::choose_sections({role,rival}),"missing rival section cannot manufacture a winner");
  reject([&]{solve(c,rate,{0,9000},PhaseTreatment::segment_conflict,[]{throw std::invalid_argument("cancel");});},"late path cancellation");
+ namespace pause=smart_tempo::rhythm_pause_trial;
+ const unsigned pr=8000;const auto geo=feature_geometry(pr);
+ FeatureRun raw{{0,Frame(pr)*24},{}};
+ const Frame pa=Frame(pr)*6,pb=Frame(pr)*10,guard=2*Frame(.045*pr);
+ for(Frame t=geo.fft_size/2;t+geo.fft_size/2<=raw.decoded.end;t+=geo.hop){
+  Feature f{};f.center=t;f.rms=(t>=pa+guard&&t<pb-guard)?.001:.1;raw.frames.push_back(f);
+ }
+ const std::vector<Event> ev{{pa,1.,{}},{pb,1.,{}}};
+ const auto gaps=pause::find_gaps(raw,ev,pr);
+ check(gaps.size()==1&&gaps.front().quiet.begin==pa+guard&&gaps.front().quiet.end==pb-guard,"quiet interior requires positive observed energy contrast");
+ const auto active=pause::active_spans(raw.decoded,gaps,pr);
+ check(active.size()==2&&active.front().end==pa+guard&&active.back().begin==pb-guard,"active spans do not bridge pause");
+ auto noisy=raw;for(auto& f:noisy.frames)f.rms=.1;
+ check(pause::find_gaps(noisy,ev,pr).empty(),"onset absence with sustained energy is not quiet");
+ noisy=raw;noisy.frames.erase(noisy.frames.begin()+10);
+ reject([&]{(void)pause::find_gaps(noisy,ev,pr);},"missing audio feature cannot certify pause");
+ reject([&]{(void)pause::find_gaps(raw,ev,pr,[]{throw std::invalid_argument("cancel");});},"pause cancellation");
+ pause::Role first{{1,1},120,"eligible",{.8,.8},true},second{{1,2},60,"eligible",{.5,.9},false};
+ check(!pause::choose({first,second}),"missing-local rival still prevents a false consistent winner");
+ second.scores={.5,.5};check(pause::choose({first,second})==std::optional<Identity>{first.source},"same original candidate wins across active regions");
+ second.scores={.79,.79};check(!pause::choose({first,second}),"competitive active roles abstain");
  auto different=z;different.bpm=140;check(link(x,different,rate).kind==Edge::tempo_change,"tempo change is not a phase confirmation");
  auto thin=z;thin.matched={3100,6600,8100};check(link(x,thin,rate).kind==Edge::insufficient,"sparse overlap remains unproven");
  auto later=node({6500,11000},{6500,11000},{4,2},100,.95);check(link(x,later,rate).kind==Edge::no_overlap,"nonoverlap unproven");p=solve({{gap(a,a),node(a,a,{2,2},100,.96)},{gap(later.support,later.owned),later}},rate,{0,11000});check(p.segments.size()==2,"no beat segment bridges audio gap");

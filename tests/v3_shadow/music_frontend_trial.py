@@ -16,6 +16,7 @@ from time import perf_counter
 import music_matrix as matrix
 import music_prospective_matrix as prospective
 import music_late_trial as late_trial
+import music_pause_trial as pause_trial
 
 ROOT=Path(__file__).resolve().parent
 ARMS=(("R01",("ST3_TRIAL_PHASE",)),("R02",("ST3_TRIAL_ONSETS",)),
@@ -273,6 +274,7 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm):
             summarize_structure(arm,baseline_structure,structured)
             if arm=="R01":
                 late_trial.summarize(rows,prospective_rows,projected)
+                pause_trial.summarize(rows,prospective_rows,projected)
                 pair_only=r01_pair_only(baseline_structure,structured)
                 summarize_structure("R01_PAIR_ONLY",baseline_structure,pair_only)
                 del pair_only

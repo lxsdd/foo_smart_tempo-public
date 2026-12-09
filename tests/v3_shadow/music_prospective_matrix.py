@@ -140,6 +140,10 @@ def run_case(binary, case, analyze_pcm):
     if "late_trial" in row:
         trial=row["late_trial"]
         result["late_trial"]=dict(trial,outcome=dict(trial["outcome"],family=family))
+    if "pause_trial" in row:
+        pause=row["pause_trial"]
+        result["pause_trial"]=dict(pause,**{k:None if pause[k] is None else dict(pause[k],family=family)
+                                           for k in ("proposal_outcome","outcome")})
     return result,dict(transition,family=family,before=dict(transition["before"],family=family),
                        after=dict(transition["after"],family=family)),dict(fate,family=family),dict(trial,family=family)
 

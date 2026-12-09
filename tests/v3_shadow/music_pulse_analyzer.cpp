@@ -2,6 +2,7 @@
 #include "rhythm_pulse_research_receipt.hpp"
 #ifdef ST3_TRIAL_LATE
 #include "rhythm_late_selection.hpp"
+#include "rhythm_pause_trial.hpp"
 #endif
 #include <iostream>
 #include <iomanip>
@@ -21,6 +22,7 @@ int main(){try{
  std::optional<smart_tempo::rhythm_pulse_research::LayerTrial> trial;
 #ifdef ST3_TRIAL_LATE
  smart_tempo::rhythm_late_selection::Trial late;
+ smart_tempo::rhythm_pause_trial::Trial pause;
 #endif
  // Portable-only direct comparisons; the original engine and P9 guard are unchanged.
  struct Witness {Identity rival;unsigned proposed_regions,rival_regions;};
@@ -30,6 +32,7 @@ int main(){try{
   evidence=smart_tempo::rhythm_pulse_research::collect_research(captured,raw,measured,checkpoint,&trace);
 #ifdef ST3_TRIAL_LATE
   late=smart_tempo::rhythm_late_selection::collect(captured,raw,measured,evidence,checkpoint);
+  pause=smart_tempo::rhythm_pause_trial::collect(captured,raw,measured,evidence,checkpoint);
 #endif
   trial=smart_tempo::rhythm_pulse_research::resolve_conflicts(captured,raw,measured,evidence.pulse,evidence.strict,trace,checkpoint);
   if(trial&&trial->strict){
@@ -121,6 +124,7 @@ int main(){try{
   for(const auto& w:witnesses)std::cout<<"WITNESS_REGIONS "<<w.rival.analysis<<' '<<w.rival.serial<<' '<<w.proposed_regions<<' '<<w.rival_regions<<'\n';
  }
 #ifdef ST3_TRIAL_LATE
+ smart_tempo::rhythm_pause_trial::write(std::cout,pause);
  smart_tempo::rhythm_late_selection::write(std::cout,late);
 #endif
  std::cout<<"COMPLETE "<<frames<<'\n';
