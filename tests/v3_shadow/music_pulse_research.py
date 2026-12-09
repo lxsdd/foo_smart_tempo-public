@@ -9,6 +9,7 @@ import math
 from pathlib import Path
 import subprocess
 import tempfile
+from time import perf_counter
 import music_matrix as matrix
 import music_tactus_research as metric
 import music_prospective_matrix as prospective
@@ -333,15 +334,18 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--cxx",default="g++")
     p.add_argument("--jobs",type=int,choices=(1,2,3,4),default=2)
+    p.add_argument("--frontend-trial",action="store_true",help="separate A0/R01/R02/A1 research comparison")
     a=p.parse_args()
     expected=matrix.cases()
     with tempfile.TemporaryDirectory(prefix="st-v3-pulse-") as work:
         binary=Path(work)/"analyzer"
         subprocess.run([a.cxx,"-std=c++17","-O2","-Wall","-Wextra","-Wpedantic","-Werror",
                         str(ROOT/"music_pulse_analyzer.cpp"),"-o",str(binary)],check=True,timeout=300)
+        started=perf_counter()
         with ThreadPoolExecutor(max_workers=a.jobs) as pool:
             captures=list(pool.map(lambda c:run_case(binary,c),expected))
         prospective_captures=prospective.evaluate(binary,analyze_pcm,a.jobs)
+        baseline_seconds=perf_counter()-started
     prospective_rows=[row for row,_,_,_ in prospective_captures]
     rows=[row for row,_,_,_,_,_ in captures]
     if [r["case_id"] for r in rows]!=[c[0] for c in expected]:
@@ -460,6 +464,10 @@ def main():
                       "pcm_manifest_sha256":digest,"product_change":"NONE",
                       "native":"NOT_RUN","legacy":"NOT_RUN","acceptance":"NOT_ATTESTED"},
                      sort_keys=True,allow_nan=False))
+
+    if a.frontend_trial:
+        import music_frontend_trial as frontend
+        frontend.run(a.cxx,a.jobs,captures,prospective_captures,baseline_seconds,analyze_pcm)
 
 if __name__=="__main__":
     main()

@@ -1,0 +1,85 @@
+// R01/R02 isolated research: real feature and PCM kernel, no product policy.
+#define ST3_TRIAL_PHASE
+#define ST3_TRIAL_ONSETS
+#include "rhythm_periodicity.hpp"
+#include <iostream>
+#include <random>
+using namespace smart_tempo::rhythm_r1;
+namespace {
+constexpr unsigned sr=16000;
+unsigned passed=0;
+void require(bool ok,const char* why){if(!ok)throw std::runtime_error(why);++passed;}
+const Pulse* near(const ResearchResult& r,double bpm){
+ const Pulse* p=nullptr;for(const auto& q:r.pulses)if(std::abs(q.bpm-bpm)<=.2&&(!p||std::abs(q.bpm-bpm)<std::abs(p->bpm-bpm)))p=&q;return p;
+}
+void click(std::vector<float>& x,Frame pos,double amp){
+ for(unsigned j=0;j<512&&pos+j<x.size();++j){
+  double wave=std::exp(-5.*j/512)*(.72*std::sin(2*pi*145*j/sr)+.27*std::sin(2*pi*1550*j/sr));
+  x[pos+j]=float(std::round(32767*amp*wave)/32768.);
+ }
+}
+ResearchResult pcm_board(const std::vector<float>& x,std::size_t chunk){
+ Extractor e(sr,1);for(std::size_t i=0;i<x.size();i+=chunk)e.push(i,x.data()+i,std::min(chunk,x.size()-i));
+ return analyze(e.finish());
+}
+void phase_controls(){
+ const Checkpoint none;WorkPoll poll(none);
+ std::mt19937 rng(12065);
+ for(unsigned n:{4,63,64,65,66,128,129,257})for(unsigned mode=0;mode<5;++mode){
+  std::vector<Event> ev;
+  for(unsigned i=0;i<n;++i){
+   const Frame t=3200+Frame(i)*4000+(mode==3?rng()%701:0);
+   const double w=mode==0?1.:mode==1?(i%2?.8:.2):mode==2?(i%2?.2:.8):double(1+rng()%100)/100;
+   ev.push_back({t,w,{}});
+  }
+  for(double period:{7993.,8000.,8011.,12007.}){
+   auto fit=frontend_trial::fit_phase(ev,period,poll);double best=-1;
+   bool real=false;
+   for(const auto& a:ev){
+    const double p=std::fmod(double(a.frame-ev.front().frame),period);
+    best=std::max(best,frontend_trial::phase_score(ev,period,p,poll));real|=fit.phase==p;
+   }
+   require(real,"invented phase anchor");
+   require(std::abs(fit.score-best)<=1e-9*std::max(1.,best),"circular phase full-search mismatch");
+  }
+ }
+ for(unsigned n:{64,65,66,128,129})for(bool loud_first:{false,true}){
+  std::vector<float> x(std::size_t((.2+n*.25)*sr));
+  std::vector<Frame> strong;
+  for(unsigned i=0;i<n;++i){Frame p=3200+4000*i;bool loud=(i%2==0)==loud_first;click(x,p,loud?.72:.16);if(loud)strong.push_back(p);}
+  auto r=pcm_board(x,x.size());const auto* p=near(r,120);
+  require(p!=nullptr,"120 BPM candidate absent");
+  require(p->matched.size()==strong.size(),"strong phase event count");
+  for(std::size_t i=0;i<strong.size();++i)
+   require(std::abs(double(p->matched[i])-double(strong[i]))<=400,"weak phase alias");
+  auto chunked=pcm_board(x,4093);const auto* q=near(chunked,120);
+  require(q&&q->id==p->id&&q->bpm==p->bpm&&q->matched==p->matched,"chunk phase changed");
+ }
+ std::vector<Event> many;for(unsigned i=0;i<1000;++i)many.push_back({Frame(i)*81,1.,{}});
+ unsigned checks=0;const Checkpoint cancel=[&]{if(++checks>=3)throw std::runtime_error("cancel");};
+ WorkPoll interrupted(cancel);bool stopped=false;
+ try{(void)frontend_trial::fit_phase(many,8000.,interrupted);}catch(const std::runtime_error&){stopped=true;}
+ require(stopped,"phase cancellation not observed");
+}
+void onset_controls(){
+ for(double bpm:{90.,120.}){
+  const unsigned n=unsigned(std::ceil((24.-.2)*bpm/60.));
+  for(int spike:{-1,0,11,int(n)-1}){
+   std::vector<float> x(24*sr);
+   for(unsigned k=0;k<n;++k)click(x,Frame(std::llround(sr*(.2+k*60./bpm))),int(k)==spike?.92:.018);
+   auto r=pcm_board(x,x.size());const auto* p=near(r,bpm);
+   require(r.onsets.at(0).size()>=n-2,"lost weak rhythm after outlier");
+   require(p&&p->matched.size()>=n-2,"global measured candidate absent after outlier");
+   auto q=pcm_board(x,4093);const auto* other=near(q,bpm);
+   require(other&&other->id==p->id&&other->bpm==p->bpm&&other->matched==p->matched,"chunk onset changed");
+   for(auto frame:p->matched)require(std::any_of(r.onsets.at(0).begin(),r.onsets.at(0).end(),[&](const Event& e){return e.frame==frame;}),"unobserved onset");
+  }
+  std::vector<float> isolated(24*sr);click(isolated,Frame(11*60.*sr/bpm),.92);
+  auto r=pcm_board(isolated,4093);require(!near(r,bpm),"isolated impulse became rhythm");
+  std::fill(isolated.begin(),isolated.end(),0.f);
+  auto silent=pcm_board(isolated,4093);require(silent.pulses.empty()&&silent.onsets.at(0).empty(),"silence became rhythm");
+ }
+}
+}
+int main(){try{phase_controls();onset_controls();std::cout<<"TOTAL "<<passed<<" PASS / 0 FAIL\n";return 0;}
+catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

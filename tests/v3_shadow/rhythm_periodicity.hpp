@@ -1,6 +1,9 @@
 #pragma once
 #include "rhythm_features.hpp"
 #include "rhythm_work.hpp"
+#ifdef ST3_TRIAL_PHASE
+#include "rhythm_frontend_trial.hpp"
+#endif
 namespace smart_tempo::rhythm_r1 {
 struct Pulse { Identity id; Identity observation; double bpm,periodicity,phase_support,event_support; std::vector<Frame> matched; };
 struct ResearchResult { std::vector<Observation> observations;std::vector<Pulse> pulses;std::vector<std::vector<Event>> onsets; };
@@ -26,7 +29,11 @@ inline void append_run(ResearchResult& out,Span decoded,feature_detail::FeatureI
    // Score all observed events against a common circular phase. Fit phase from
    // event anchors rather than inventing beat positions at absent onsets.
    double best=-1,phase=0;const Frame base=ev.front().frame;
+#ifdef ST3_TRIAL_PHASE
+   const auto fitted=frontend_trial::fit_phase(ev,period,poll);best=fitted.score;phase=fitted.phase;
+#else
    for(std::size_t a=0;a<ev.size();a+=std::max<std::size_t>(1,(ev.size()+63)/64)){double p=std::fmod(double(ev[a].frame-base),period);double score=0;for(auto& v:ev){poll.tick();double t=double(v.frame-base)-p;double d=std::abs(t-std::round(t/period)*period);if(d<=.12*period)score+=v.strength*(1-d/(.12*period));}if(score>best){best=score;phase=p;}}
+#endif
    // Retain at most one observed onset per beat cell. Gaps stay unmatched.
    std::vector<Frame> matched;std::vector<double> strength;long long last=std::numeric_limits<long long>::min();
    for(auto& v:ev){poll.tick();double t=double(v.frame-base)-phase;auto cell=std::llround(t/period);double d=std::abs(t-cell*period);if(d>.12*period)continue;double q=v.strength*(1-d/(.12*period));if(cell==last){if(q>strength.back()){matched.back()=v.frame;strength.back()=q;}}else{matched.push_back(v.frame);strength.push_back(q);last=cell;}}

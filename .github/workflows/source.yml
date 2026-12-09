@@ -148,7 +148,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           python3 -m unittest -v test_music_pulse_research.py test_music_prospective_matrix.py
-          python3 music_pulse_research.py --cxx "$CXX" --jobs 2
+          python3 music_pulse_research.py --cxx "$CXX" --jobs 2 --frontend-trial
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           test -z "$(git status --porcelain --untracked-files=no)"
           printf 'SMART_TEMPO_MUSIC_PULSE_RESEARCH_SOURCE=%s\n' "$EXPECTED_SHA"
