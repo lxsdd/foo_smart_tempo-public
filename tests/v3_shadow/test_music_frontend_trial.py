@@ -22,12 +22,13 @@ def captures():
         refs=frontend.matrix.reference(case)
         row,t=observation(case,"scalar" if refs else "non_scalar")
         row["strict_layer_outcome"]=None
+        row["strict_layer_sources"]=None
         orig.append((row,None,None,t,None,None))
     stress=[]
     for case in frontend.prospective.cases():
         kind="non_scalar" if case[1] in frontend.prospective.NON_SCALAR else "scalar"
         row,t=observation(case,kind)
-        row.update(reference_kind=kind,strict_pair=None)
+        row.update(reference_kind=kind,strict_pair=None,strict_layer_sources=None)
         stress.append((row,t,None,None))
     return orig,stress
 
@@ -80,6 +81,81 @@ class FrontendTrialTests(unittest.TestCase):
         b[0]["pcm"]="0"*64
         with self.assertRaisesRegex(ValueError,"paired PCM"):
             frontend.summarize("A1",a,b,1.)
+
+    def test_structure_audit_covers_every_prospective_pair(self):
+        original,stress=captures()
+        sources=[[4,32769,1],[4,32769,2]]
+        scalar=stress[0][0]
+        scalar["strict_layer_sources"]=sources
+        # Historical prospective v1 intentionally left strict_pair empty
+        # outside dual_layer. The new additive audit must count this pair.
+        self.assertIsNone(scalar["strict_pair"])
+        dual=next(x[0] for x in stress if x[0]["family"]=="dual_layer")
+        dual.update(strict_layer_sources=sources,strict_pair="correct_pair")
+        projected=frontend.project(original,stress)
+        structured=frontend.structure_rows("A0",original,stress,projected)
+        with contextlib.redirect_stdout(io.StringIO()):
+            report=frontend.summarize_structure("A0",structured,structured)
+        c=report["counts"]
+        self.assertEqual(c["prospective/scalar"]["unexpected_pair"],1)
+        self.assertEqual(c["prospective/pair_reference"]["cases"],30)
+        self.assertEqual(c["prospective/pair_reference"]["correct_pair"],1)
+        self.assertEqual(c["prospective/pair_reference"]["missing_pair"],29)
+        self.assertEqual(c["prospective/non_scalar"]["cases"],90)
+        self.assertEqual(c["original/pair_reference"]["missing_pair"],200)
+
+    def test_r01_structure_only_preserves_both_scalar_paths_and_capture_arm(self):
+        original,stress=captures()
+        projected=frontend.project(original,stress)
+        base=frontend.structure_rows("A0",original,stress,projected)
+        r01=frontend.structure_rows("R01",original,stress,projected)
+        pair_sources=[[4,32769,10],[4,32769,11]]
+        def pair(row,status):
+            row.update(pair_sources=pair_sources,pair_status=status,source_arm="R01")
+        pair(r01[600],"correct_pair")
+        pair(r01[601],"unexpected_pair")
+        # A selected scalar blocks importing even a seemingly correct pair.
+        base[601]["p4p6"]=dict(base[601]["p4p6"],bpm=120.,result="correct")
+        # The predicate is label-blind: the same evidence in a scalar class
+        # is still admitted to the research role and scored as unexpected.
+        pair(r01[0],"unexpected_pair")
+        combined=frontend.r01_pair_only(base,r01)
+        self.assertEqual(combined[600]["source_arm"],"R01")
+        self.assertEqual(combined[600]["pair_sources"],pair_sources)
+        self.assertIsNone(combined[601]["pair_sources"])
+        self.assertEqual(combined[0]["pair_status"],"unexpected_pair")
+        self.assertTrue(all(a[k]==b[k] for a,b in zip(base,combined) for k in ("terminal","p4p6")))
+        # Existing A0 pair stays attached to A0 even when R01 offers another.
+        base[600].update(pair_sources=[[4,32769,5],[4,32769,6]],
+                         pair_status="unexpected_pair",source_arm="A0")
+        self.assertEqual(frontend.r01_pair_only(base,r01)[600]["source_arm"],"A0")
+        r01[0]["pcm"]="0"*64
+        with self.assertRaisesRegex(ValueError,"structure paired identity"):
+            frontend.r01_pair_only(base,r01)
+
+    def test_structure_rejects_missing_duplicate_foreign_and_mislabeled_sources(self):
+        original,stress=captures()
+        projected=frontend.project(original,stress)
+        for changes in ({"strict_pair":"correct_pair"},
+                        {"strict_layer_sources":[[4,32769,1],[4,32769,1]]},
+                        {"strict_layer_sources":[[0,1,1],[4,32769,2]]},
+                        {"strict_layer_sources":[[4,32769,True],[4,32769,2]]},
+                        {"strict_layer_sources":[[4,32769,1],[4,32769,2]],"strict_pair":"correct_pair"}):
+            a,b=copy.deepcopy((original,stress))
+            b[0][0].update(changes)
+            with self.assertRaises(ValueError):
+                frontend.structure_rows("A0",a,b,projected)
+        a,b=copy.deepcopy((original,stress))
+        a[0][0]["strict_layer_sources"]=[[4,32769,1],[4,32769,2]]
+        with self.assertRaisesRegex(ValueError,"structure unexpected pair mislabeled"):
+            frontend.structure_rows("A0",a,b,projected)
+        with self.assertRaisesRegex(ValueError,"unknown capture arm"):
+            frontend.structure_rows("foreign",original,stress,projected)
+        base=frontend.structure_rows("A0",original,stress,projected)
+        r01=frontend.structure_rows("R01",original,stress,projected)
+        r01[0].update(pair_sources=[[4,32769,1],[4,32769,2]],source_arm="A1",pair_status="unexpected_pair")
+        with self.assertRaisesRegex(ValueError,"foreign source arm"):
+            frontend.r01_pair_only(base,r01)
 
     def test_capture_admission_rejects_bad_identity_and_outcome(self):
         original,stress=captures()

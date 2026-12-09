@@ -50,3 +50,44 @@ candidate_transform c43, same carrier, SDK and consumed frame counts,
 50 seeks, 20 s unique coverage. V3 shard audit preceded the failure.
 No common Legacy terminal output may be inferred; no tolerance change,
 no further identical qualification rerun before a distinct question.
+
+
+## Exact completed A0/R01/R02/A1 comparison and structure-role follow-up
+
+Engine f51725d4bfd9bfd12f063d020139de6e20ed3b4c; portable run
+48345039414, GCC job 148449669981 and Clang job 148449669374:
+49 suites / 11226 assertions each, all portable steps successful,
+zero artifacts, identical result hashes for all four 1300-case arms.
+Original 200 pair-reference cases: A0 139, R01 199, R02 139, A1 199
+correct strict pairs. The 780 single-reference P4/P6 outcomes
+(correct/wrong/Hold): A0 572/5/203; R01 573/5/202;
+R02 572/8/200; A1 573/8/199. Terminal correct scalar count 148
+for all four arms. The existing 320 prospective/original non-scalar
+denominator retained the 30 dual-layer references in its Hold scoring.
+R01 improves pair recognition, but also has a new terminal non-scalar
+accept; R02 introduces additional wrong P4/P6 scalars. No global
+activation of R01, R02 or A1. Native PR46 still uses the P7 donor.
+
+Confirmed reporting gap in music_prospective_matrix.py: run_case
+scores strict_pair only on dual_layer, despite keeping actual strict
+layer sources for every case. The A0 original CI rows contain no pair
+sources in the 300 stress cases; missing counts do not prove absence
+for the other arms. Preserve the frozen original result-row digest
+and existing comparison; the additive structure-role report counts
+every emitted strict pair, including unexpected pairs outside the
+reference class. Its pair-reference denominator is 200 + 30, single
+reference 600 + 180, other non-scalar 200 + 90. Scalar Hold scoring
+of dual_layer remains in the original report.
+
+Separate R01_PAIR_ONLY research projection retains both original A0
+scalar paths and any existing A0 pair; admits an otherwise absent
+R01 pair only when both captures' terminal and P4/P6 scalars abstain.
+The decision uses pair-source presence and scalar abstention, never
+the reference labels. Each pair remains bound to its capture arm and
+PCM; no R01 index is attached to an A0 board. No additional decode,
+new executable, engine decision, Hold change or threshold. Existing
+four-arm matrix execution supplies the evidence. This tests separation
+of structure and scalar output roles, not a single-pass production
+architecture or full B1 consolidation. B1 late common selection and
+native acceptance remain OPEN. Full new portable CI and independent
+review are pending; timing/real-music superiority NOT_MEASURED.
