@@ -79,7 +79,9 @@ def admit(m,runs,run_id,attempt):
     require_legacy_terminal_parity(m,maps,run_id,attempt)
     return p,maps
 
-def reject_mutations(m,runs,run_id,attempt):
+def reject_mutations(m,runs,run_id,attempt,*,v3_only=False):
+    if len(runs)!=(2 if v3_only else 4):
+        raise ValueError("native mutation run inventory")
     rejected=[]
     def reject(name,fn):
         try:
@@ -94,12 +96,14 @@ def reject_mutations(m,runs,run_id,attempt):
     reject("forged_v3_pcm",lambda:audit_v3(m,v,music_shard=True))
     v=copy.deepcopy(runs[0]);v["fixtures"][0]["result"]["frontend_arm"]="A0"
     reject("wrong_frontend_arm",lambda:audit_v3(m,v,music_shard=True))
-    v=copy.deepcopy(runs[2]);v["fixtures"][0]["runtime"]["decode_frames"]+=1
-    reject("forged_legacy_frames",lambda:audit_legacy(m,v,run_id,attempt,"x86",music_shard=True))
-    v=copy.deepcopy(runs[2]);v["run_id"]+="-stale"
-    reject("stale_legacy_run",lambda:audit_legacy(m,v,run_id,attempt,"x86",music_shard=True))
+    if not v3_only:
+        v=copy.deepcopy(runs[2]);v["fixtures"][0]["runtime"]["decode_frames"]+=1
+        reject("forged_legacy_frames",lambda:audit_legacy(m,v,run_id,attempt,"x86",music_shard=True))
+        v=copy.deepcopy(runs[2]);v["run_id"]+="-stale"
+        reject("stale_legacy_run",lambda:audit_legacy(m,v,run_id,attempt,"x86",music_shard=True))
     reject("frozen_v3_gate_rejects_shard",lambda:audit_v3(m,runs[0]))
-    reject("frozen_legacy_gate_rejects_shard",lambda:audit_legacy(m,runs[2],run_id,attempt,"x86"))
+    if not v3_only:
+        reject("frozen_legacy_gate_rejects_shard",lambda:audit_legacy(m,runs[2],run_id,attempt,"x86"))
     # Require real native witness coverage on the frozen balanced shard.
     witness=next((i for i,c in enumerate(runs[0]["fixtures"])
                   if c["result"]["tactus_phase_evidence"] is not None and
@@ -193,11 +197,27 @@ def diagnose_rejected_v3(m,runs,run_id,attempt,qualification_sha):
     import project_smart_tempo_v3_music_pulse as pulse
     proofs,deltas=pulse.admit_pair(runs,ids)
     mutations=pulse.actual_mutations(runs[0])
+    reports=project_v3_reports(m,runs[:2],ids,parity,proofs,deltas)
+    return {"schema":"smart_tempo_v3_music_rejected_legacy_diagnostic_v1",
+            "shard":m["shard"],"cases_per_arch":len(ids),"v3_host_observations":2*len(ids),
+            "matrix_total":1000,"full_matrix":False,"frontend_arm":PINNED_FRONTEND_ARM,"qualification_sha":qualification_sha,
+            "engine_sha":runs[0]["engine_sha"],"legacy_sha":runs[2]["engine_sha"],
+            "run_id":run_id,"attempt":attempt,"v3_architecture_parity":parity["paired_cases"],
+            "qualification_admission":"REJECTED_FROZEN_LEGACY_PARITY",
+            "legacy_score":"NOT_COMPUTED","reports":reports,
+            "actual_mutations_rejected":rejected,"pulse_mutations_rejected":mutations,
+            "research_is_nonterminal":True,"performance_comparison":"NOT_MEASURED",
+            "product_acceptance":"NOT_ATTESTED"}
+
+def project_v3_reports(m,runs,ids,parity,proofs,deltas):
+    """Shared original V3 projection, independent of the comparator state."""
+    import project_smart_tempo_v3_music_pulse as pulse
+    if len(runs)!=2 or len(proofs)!=2:
+        raise ValueError("V3 projection exact architecture inventory")
     if parity["paired_cases"]!=len(ids) or set(deltas)!=set(ids) or any(set(p)!=set(ids) for p in proofs):
         raise ValueError("diagnostic V3 proof extent")
     reports=[]
-    # Only now access labels, and only for original V3 outcomes. The
-    # failed Legacy comparison still has no label score in this action.
+    # Labels enter only here, after original native receipt and source admission.
     for arch,raw,proof in zip(("x86","x64"),runs[:2],proofs):
         vm={r["case_id"]:r["result"] for r in raw["fixtures"]}
         counts=defaultdict(Counter)
@@ -238,14 +258,26 @@ def diagnose_rejected_v3(m,runs,run_id,attempt,qualification_sha):
     for a,b in zip(reports[0]["cases"],reports[1]["cases"]):
         if any(a[k]!=b[k] for k in fields):
             raise ValueError("V3-only diagnostic case outcome/source mismatch")
-    return {"schema":"smart_tempo_v3_music_rejected_legacy_diagnostic_v1",
+    return reports
+
+def score_independent_v3(m,runs,run_id,attempt,qualification_sha):
+    """Axis A: original V3 hosts only. Neither historical nor release score."""
+    ids=shard.validate_manifest(m)
+    if len(runs)!=2 or re.fullmatch(r"[0-9a-f]{40}",qualification_sha) is None:
+        raise ValueError("independent V3 run scope")
+    parity=audit_architecture_pair(m,*runs,run_id=run_id,run_attempt=attempt,music_shard=True)
+    rejected=reject_mutations(m,runs,run_id,attempt,v3_only=True)
+    import project_smart_tempo_v3_music_pulse as pulse
+    proofs,deltas=pulse.admit_v3_pair(runs,ids)
+    mutations=pulse.actual_mutations(runs[0])
+    reports=project_v3_reports(m,runs,ids,parity,proofs,deltas)
+    return {"schema":"smart_tempo_v3_independent_music_shard_v1",
             "shard":m["shard"],"cases_per_arch":len(ids),"v3_host_observations":2*len(ids),
-            "matrix_total":1000,"full_matrix":False,"frontend_arm":PINNED_FRONTEND_ARM,"qualification_sha":qualification_sha,
-            "engine_sha":runs[0]["engine_sha"],"legacy_sha":runs[2]["engine_sha"],
+            "matrix_total":1000,"full_matrix":False,"frontend_arm":PINNED_FRONTEND_ARM,
+            "qualification_sha":qualification_sha,"engine_sha":runs[0]["engine_sha"],
             "run_id":run_id,"attempt":attempt,"v3_architecture_parity":parity["paired_cases"],
-            "qualification_admission":"REJECTED_FROZEN_LEGACY_PARITY",
-            "legacy_score":"NOT_COMPUTED","reports":reports,
-            "actual_mutations_rejected":rejected,"pulse_mutations_rejected":mutations,
+            "reports":reports,"actual_mutations_rejected":rejected,"pulse_mutations_rejected":mutations,
+            "historical_legacy_comparison":"NOT_EVALUATED","original_release_comparison":"NOT_RUN",
             "research_is_nonterminal":True,"performance_comparison":"NOT_MEASURED",
             "product_acceptance":"NOT_ATTESTED"}
 

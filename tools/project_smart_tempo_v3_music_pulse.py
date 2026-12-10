@@ -50,9 +50,17 @@ def compare_proofs(left,right,a,b):
     return max(deltas,default=0.)
 
 def admit_pair(runs,ids):
-    """Call only after original current-run native audit has succeeded."""
-    maps=[{c["case_id"]:c["result"] for c in run["fixtures"]} for run in runs[:2]]
-    if len(runs)!=4 or any(set(m)!=set(ids) or len(m)!=len(run["fixtures"]) for m,run in zip(maps,runs[:2])):
+    """Historical four-host comparison; preserve its original admission scope."""
+    if len(runs)!=4:
+        raise ValueError("pulse research four-run inventory")
+    return admit_v3_pair(runs[:2],ids)
+
+def admit_v3_pair(runs,ids):
+    """Call only after original current-run independent V3 native audit."""
+    if len(runs)!=2:
+        raise ValueError("pulse research two-run inventory")
+    maps=[{c["case_id"]:c["result"] for c in run["fixtures"]} for run in runs]
+    if any(set(m)!=set(ids) or len(m)!=len(run["fixtures"]) for m,run in zip(maps,runs)):
         raise ValueError("pulse research exact case inventory")
     proofs=[{},{}]
     deltas={}

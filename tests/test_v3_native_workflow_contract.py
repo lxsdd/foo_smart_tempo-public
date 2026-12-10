@@ -103,16 +103,32 @@ class V3NativeWorkflowContract(unittest.TestCase):
                  "if ($legacyParityRejected.Count -gt 0) {",
                  "throw ('Frozen Legacy architecture parity rejected music shards:",
                  "score_smart_tempo_v3_music_batch.py")
-        positions=[step.index(token) for token in ordered]
+        # The historical aggregate remains after the original hard failure.
+        positions=[step.rindex(token) if token=="score_smart_tempo_v3_music_batch.py" else step.index(token)
+                   for token in ordered]
         self.assertEqual(positions,sorted(positions))
         self.assertNotIn("continue-on-error",step)
         self.assertEqual(step.count("$legacyParityRejected = @()"),1)
-        self.assertEqual(step.count("score_smart_tempo_v3_music_batch.py"),1)
+        self.assertEqual(step.count("score_smart_tempo_v3_music_batch.py"),2)
         branch=step.split("if ($scoreExit -eq 3) {",1)[1].split("              continue\n",1)[0]
         self.assertIn("score_smart_tempo_v3_music_shard.py diagnose-v3",branch)
         self.assertIn("if ($LASTEXITCODE -ne 0) { throw 'Rejected-shard V3-only diagnostic failed' }",branch)
         self.assertNotIn("Set-Content",branch)
         self.assertNotIn("score_smart_tempo_v3_music_batch.py",branch)
+
+    def test_independent_v3_axis_precedes_historical_music_comparison(self):
+        step=WORKFLOW.split("Run first ten balanced public musical shards through both original engines",1)[1].split(
+            "Assert source-only and no uploaded-artifact boundary",1)[0]
+        a=step.index("--v3-only")
+        self.assertLess(step.index('build/v3-host/$arch/foo_smart_tempo.dll'),a)
+        self.assertLess(a,step.index('build/legacy-comparator/$arch/foo_smart_tempo.dll'))
+        self.assertLess(a,step.index("if ($scoreExit -eq 3)"))
+        self.assertLess(step.index("throw ('Frozen Legacy architecture parity rejected music shards:"),
+                        step.index("--two-batches"))
+        self.assertEqual(step.count('build/v3-host/$arch/foo_smart_tempo.dll'),1)
+        self.assertEqual(step.count('build/legacy-comparator/$arch/foo_smart_tempo.dll'),1)
+        self.assertIn("if ($LASTEXITCODE -ne 0) { throw 'Independent native V3 musical evidence rejected' }",step)
+        self.assertNotIn("continue-on-error",step)
 
     def test_both_real_host_architectures_and_exact_receipt_audits_are_mandatory(self):
         for token in ("Run real Win32 foobar2000 decoder", "Run real x64 foobar2000 decoder",

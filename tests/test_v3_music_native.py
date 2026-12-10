@@ -361,6 +361,112 @@ class MusicNativeTests(unittest.TestCase):
                 s.diagnose_rejected_v3(current,runs,"123","1","a"*40)
             scoring.assert_not_called()
 
+    def test_independent_v3_only_runs_original_auditors_without_legacy(self):
+        import score_smart_tempo_v3_music_shard as s
+        import project_smart_tempo_v3_music_pulse as p
+        from unittest.mock import patch
+        current=manifest()
+        ids=m.validate_manifest(current)
+        fixture=[{"case_id":cid,"result":{"bpm":None,"source":None,"reason":"base_unchanged"}}
+                 for cid in ids]
+        runs=[{"fixtures":copy.deepcopy(fixture),"engine_sha":"e"*40} for _ in range(2)]
+        def projection(case,proof,pcm):
+            result="held_candidate_present" if m.matrix.reference(case) else "non_scalar_hold"
+            return {"strict":result,"section":result,"transition":result,
+                    "strict_source":None,"strict_layer_sources":None,
+                    "strict_layer_outcome":None,"section_source":None,"transition_conflict":None}
+        proofs=[dict.fromkeys(ids,None),dict.fromkeys(ids,None)]
+        deltas=dict.fromkeys(ids,0.)
+        with patch.object(s,"audit_architecture_pair",return_value={"paired_cases":40}) as original, \
+                patch.object(s,"audit_legacy",side_effect=AssertionError("legacy used")), \
+                patch.object(s,"require_legacy_terminal_parity",side_effect=AssertionError("legacy parity used")), \
+                patch.object(s,"reject_mutations",return_value=["original_negative"]) as negative, \
+                patch.object(p,"admit_v3_pair",return_value=(proofs,deltas)) as admission, \
+                patch.object(p,"actual_mutations",return_value=["pulse_negative"]), \
+                patch.object(p,"score",side_effect=projection) as project:
+            result=s.score_independent_v3(current,runs,"123","1","a"*40)
+            original.assert_called_once_with(current,*runs,run_id="123",run_attempt="1",music_shard=True)
+            negative.assert_called_once_with(current,runs,"123","1",v3_only=True)
+            admission.assert_called_once_with(runs,ids)
+            self.assertEqual(project.call_count,80)
+        self.assertEqual(result["schema"],"smart_tempo_v3_independent_music_shard_v1")
+        self.assertEqual(result["historical_legacy_comparison"],"NOT_EVALUATED")
+        self.assertEqual(result["original_release_comparison"],"NOT_RUN")
+        self.assertEqual(result["reports"][0]["by_kind"]["scalar"]["terminal_held"],24)
+        self.assertEqual(result["reports"][0]["by_kind"]["pair_reference"]["terminal_scalar_hold"],8)
+        self.assertEqual(result["reports"][0]["by_kind"]["non_scalar"]["terminal_non_scalar_hold"],8)
+        with patch.object(s,"audit_architecture_pair",side_effect=ValueError("native proof missing")), \
+                patch.object(p,"score") as scoring:
+            with self.assertRaisesRegex(ValueError,"native proof missing"):
+                s.score_independent_v3(current,runs,"123","1","a"*40)
+            scoring.assert_not_called()
+        for bad in (runs[:1],runs+[{}],runs+[{},{}]):
+            with self.assertRaises(ValueError):
+                s.score_independent_v3(current,bad,"123","1","a"*40)
+        with self.assertRaises(ValueError):
+            p.admit_pair(runs,ids)
+        with self.assertRaises(ValueError):
+            p.admit_v3_pair(runs+[{},{}],ids)
+
+    def test_independent_batch_requires_all_original_slots_and_current_proofs(self):
+        import score_smart_tempo_v3_music_batch as b
+        from hashlib import sha256
+        from unittest.mock import patch
+        records=[]
+        for index in range(10):
+            schema=m.BATCH_SCHEMA if index<5 else m.EXTENDED_SCHEMA
+            current=manifest(index);current["schema"]=schema
+            for i,row in enumerate(current["fixtures"],m.index_base(index,schema)):
+                row.update(index=i,file=f"fixture_{i:03d}.wav",
+                           wav_sha256=f"{i:064x}",pcm_sha256=f"{i+1000:064x}",
+                           pcm16_sha256=sha256(row["case_id"].encode()).hexdigest())
+            records.append((current,sha256(str(index).encode()).hexdigest(),[{},{}]))
+        # Isolated aggregate contract, not original-host observations.
+        def report(current,runs,run_id,attempt,qualification_sha):
+            index=current["shard"]
+            ids=m.validate_manifest(current)
+            cases=[]
+            counts={}
+            for case in m.shard_cases(index):
+                ref=m.matrix.reference(case)
+                kind="pair_reference" if len(ref)==2 else "scalar" if ref else "non_scalar"
+                cases.append({"case_id":case[0],"family":case[1],"reference_kind":kind,
+                              "pcm16_sha256":ids[case[0]]["pcm16_sha256"]})
+                for k in (kind,kind+"/"+case[1]):
+                    counts.setdefault(k,Counter())["cases"]+=1
+            required=b.MUTATIONS-{"forged_legacy_frames","stale_legacy_run","frozen_legacy_gate_rejects_shard"}
+            return {"schema":"smart_tempo_v3_independent_music_shard_v1","shard":index,
+                    "engine_sha":b.PINNED_ENGINE_SHA,"frontend_arm":b.PINNED_FRONTEND_ARM,
+                    "run_id":run_id,"attempt":attempt,"qualification_sha":qualification_sha,
+                    "cases_per_arch":40,"v3_host_observations":80,"v3_architecture_parity":40,
+                    "actual_mutations_rejected":sorted(required),"pulse_mutations_rejected":sorted(b.pulse.MUTATIONS),
+                    "historical_legacy_comparison":"NOT_EVALUATED","original_release_comparison":"NOT_RUN",
+                    "reports":[{"architecture":a,"by_kind":copy.deepcopy(counts),"cases":copy.deepcopy(cases)}
+                               for a in ("x86","x64")]}
+        with patch.object(b,"score_independent_v3",side_effect=report) as score:
+            result=b.aggregate_independent_v3(iter(records),"123","1","a"*40)
+            self.assertEqual(score.call_count,10)
+            self.assertEqual((result["cases_per_arch"],result["v3_host_observations"]),(400,800))
+            self.assertEqual(len(result["shard_receipt_sha256"]),10)
+            self.assertEqual(result["reports"][0]["by_kind"]["scalar"]["cases"],240)
+            for bad in (records[:-1],records+[records[0]],records[:5]+records[:5],records[::-1]):
+                with self.assertRaises(ValueError):
+                    b.aggregate_independent_v3(iter(bad),"123","1","a"*40)
+            for key in ("wav_sha256","pcm_sha256","pcm16_sha256"):
+                bad=copy.deepcopy(records)
+                bad[5][0]["fixtures"][0][key]=bad[0][0]["fixtures"][0][key]
+                with self.assertRaises(ValueError):
+                    b.aggregate_independent_v3(iter(bad),"123","1","a"*40)
+        for field,value in (("engine_sha","0"*40),("run_id","124"),("qualification_sha","b"*40),
+                            ("original_release_comparison","PASS"),("actual_mutations_rejected",[]),
+                            ("v3_architecture_parity",39),("cases_per_arch",39)):
+            def bad_report(*args):
+                r=report(*args);r[field]=value
+                return r
+            with patch.object(b,"score_independent_v3",side_effect=bad_report):
+                with self.assertRaises(ValueError):
+                    b.aggregate_independent_v3(iter(records),"123","1","a"*40)
+
     def test_scoring_after_original_admission(self):
         import score_smart_tempo_v3_music_shard as s
         from unittest.mock import patch

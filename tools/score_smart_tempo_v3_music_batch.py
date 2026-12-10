@@ -10,7 +10,7 @@ import re
 import music_matrix_native as bridge
 from audit_smart_tempo_v3_probe_receipts import PINNED_ENGINE_SHA, PINNED_FRONTEND_ARM
 from audit_smart_tempo_v3_scorecard import FROZEN_LEGACY_SHA
-from score_smart_tempo_v3_music_shard import checked_manifest
+from score_smart_tempo_v3_music_shard import checked_manifest, score_independent_v3
 import project_smart_tempo_v3_music_pulse as pulse
 
 MUTATIONS={"missing_v3_case","forged_v3_pcm","wrong_frontend_arm","forged_legacy_frames","stale_legacy_run",
@@ -179,15 +179,123 @@ def aggregate_two_batches(records,run_id,attempt,qualification_sha):
             "batch_reports":reports,"reports":combined,"research_is_nonterminal":True,
             "performance_comparison":"NOT_MEASURED","product_acceptance":"NOT_ATTESTED"}
 
+def aggregate_independent_v3(records,run_id,attempt,qualification_sha):
+    """Consume only the original two V3 host runs per shard, never score.json.
+
+    All ten mandatory shards, all compiled slots and carrier identities must
+    be present in this attempt. Independent V3 qualification evidence cannot
+    satisfy the historical four-host gate or the protected release comparison.
+    """
+    if (re.fullmatch(r"[1-9][0-9]*",run_id) is None or
+        re.fullmatch(r"[1-9][0-9]*",attempt) is None or
+        re.fullmatch(r"[0-9a-f]{40}",qualification_sha) is None):
+        raise ValueError("independent V3 batch identity")
+    shard_count=2*bridge.BATCH_SHARDS
+    slots=set();ids=set();manifest_hashes=[]
+    hashes={k:set() for k in ("wav_sha256","pcm_sha256","pcm16_sha256")}
+    totals={a:defaultdict(Counter) for a in ("x86","x64")}
+    receipts=[]
+    required=MUTATIONS-{"forged_legacy_frames","stale_legacy_run","frozen_legacy_gate_rejects_shard"}
+    for index,(m,sha,runs) in enumerate(records):
+        if index>=shard_count:
+            raise ValueError("independent V3 excess shard")
+        admitted=bridge.validate_manifest(m)
+        schema=bridge.BATCH_SCHEMA if index<bridge.BATCH_SHARDS else bridge.EXTENDED_SCHEMA
+        if (m["schema"]!=schema or m["shard"]!=index or
+            re.fullmatch(r"[0-9a-f]{64}",sha) is None or sha in manifest_hashes or
+            ids.intersection(admitted)):
+            raise ValueError("independent V3 shard manifest identity")
+        manifest_hashes.append(sha);ids.update(admitted)
+        for row in admitted.values():
+            if row["index"] in slots:
+                raise ValueError("independent V3 duplicate compiled slot")
+            slots.add(row["index"])
+            for key,seen in hashes.items():
+                if row[key] in seen:
+                    raise ValueError("independent V3 duplicate carrier")
+                seen.add(row[key])
+        report=score_independent_v3(m,runs,run_id,attempt,qualification_sha)
+        if (report["schema"]!="smart_tempo_v3_independent_music_shard_v1" or
+            report["shard"]!=index or report["engine_sha"]!=PINNED_ENGINE_SHA or
+            report["frontend_arm"]!=PINNED_FRONTEND_ARM or report["run_id"]!=run_id or
+            report["attempt"]!=attempt or report["qualification_sha"]!=qualification_sha or
+            report["cases_per_arch"]!=bridge.COUNT or report["v3_host_observations"]!=2*bridge.COUNT or
+            report["v3_architecture_parity"]!=bridge.COUNT or
+            set(report["actual_mutations_rejected"])!=required or
+            len(report["actual_mutations_rejected"])!=len(required) or
+            set(report["pulse_mutations_rejected"])!=pulse.MUTATIONS or
+            len(report["pulse_mutations_rejected"])!=len(pulse.MUTATIONS) or
+            report["historical_legacy_comparison"]!="NOT_EVALUATED" or
+            report["original_release_comparison"]!="NOT_RUN"):
+            raise ValueError("independent V3 shard proof mismatch")
+        if [r["architecture"] for r in report["reports"]]!=["x86","x64"]:
+            raise ValueError("independent V3 architecture inventory")
+        plans=bridge.shard_cases(index)
+        for arch_report in report["reports"]:
+            arch=arch_report["architecture"]
+            if [x["case_id"] for x in arch_report["cases"]]!=[case[0] for case in plans]:
+                raise ValueError("independent V3 case order")
+            for x,case in zip(arch_report["cases"],plans):
+                ref=bridge.matrix.reference(case)
+                kind="pair_reference" if len(ref)==2 else "scalar" if ref else "non_scalar"
+                if (x["reference_kind"]!=kind or x["family"]!=case[1] or
+                    x["pcm16_sha256"]!=admitted[case[0]]["pcm16_sha256"]):
+                    raise ValueError("independent V3 case provenance")
+            for kind,counts in arch_report["by_kind"].items():
+                totals[arch][kind].update(counts)
+        report["manifest_sha256"]=sha
+        receipts.append(report)
+    n=shard_count*bridge.COUNT
+    expected={case[0] for index in range(shard_count) for case in bridge.shard_cases(index)}
+    if (len(receipts)!=shard_count or ids!=expected or len(ids)!=n or
+        slots!=set(range(bridge.OFFSET,bridge.OFFSET+n)) or any(len(s)!=n for s in hashes.values())):
+        raise ValueError("independent V3 complete disjoint coverage required")
+    if totals["x86"]!=totals["x64"]:
+        raise ValueError("independent V3 architecture outcome totals")
+    for arch,rows in totals.items():
+        if sum(rows[k]["cases"] for k in ("scalar","pair_reference","non_scalar"))!=n:
+            raise ValueError("independent V3 reference-kind extent")
+        if sum(c["cases"] for k,c in rows.items() if "/" in k)!=n:
+            raise ValueError("independent V3 family extent")
+    digest=lambda row:hashlib.sha256(json.dumps(row,separators=(",",":"),sort_keys=True,allow_nan=False).encode("ascii")).hexdigest()
+    return {"schema":"smart_tempo_v3_independent_music_batch_v1","shards":list(range(shard_count)),
+            "cases_per_arch":n,"v3_host_observations":2*n,"v3_architecture_parity":n,
+            "matrix_total":1000,"full_matrix":False,"qualification_sha":qualification_sha,
+            "engine_sha":PINNED_ENGINE_SHA,"frontend_arm":PINNED_FRONTEND_ARM,"run_id":run_id,"attempt":attempt,
+            "manifest_sha256":manifest_hashes,"shard_receipt_sha256":[digest(row) for row in receipts],
+            "reports":[{"architecture":arch,"by_kind":{k:dict(v) for k,v in rows.items()}}
+                       for arch,rows in totals.items()],
+            "historical_legacy_comparison":"NOT_EVALUATED","original_release_comparison":"NOT_RUN",
+            "native_evidence":"SYNTHETIC_400_CASES_ONLY","research_is_nonterminal":True,
+            "performance_comparison":"NOT_MEASURED","product_acceptance":"NOT_ATTESTED",
+            "shard_receipts":receipts}
+
+def read_independent_v3_records(root):
+    for index in range(2*bridge.BATCH_SHARDS):
+        folder=root/f"shard-{index:02d}"
+        path=folder/"input_manifest.json"
+        sha=hashlib.sha256(path.read_bytes()).hexdigest()
+        manifest=checked_manifest(path,sha)
+        runs=[json.loads((folder/f"music-v3-{arch}.json").read_text(encoding="utf-8-sig"))
+              for arch in ("Win32","x64")]
+        yield manifest,sha,runs
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root",type=Path,required=True)
     choice=p.add_mutually_exclusive_group(required=True)
     choice.add_argument("--batch",type=int)
     choice.add_argument("--two-batches",action="store_true")
+    choice.add_argument("--v3-only",action="store_true")
     for name in ("run-id","attempt","qualification-sha"):
         p.add_argument("--"+name,required=True)
     a=p.parse_args()
+    if a.v3_only:
+        result=aggregate_independent_v3(read_independent_v3_records(a.root),a.run_id,a.attempt,a.qualification_sha)
+        for row in result.pop("shard_receipts"):
+            print(json.dumps(row,sort_keys=True,allow_nan=False))
+        print(json.dumps(result,sort_keys=True,allow_nan=False))
+        return
     records=[]
     shards=range(2*bridge.BATCH_SHARDS) if a.two_batches else bridge.batch_shards(a.batch)
     for shard in shards:
