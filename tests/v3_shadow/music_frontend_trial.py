@@ -18,10 +18,14 @@ import music_prospective_matrix as prospective
 import music_late_trial as late_trial
 import music_pause_trial as pause_trial
 import music_pause_conflict as active_conflict
+import music_role_context as roles
+import music_role_controls as role_controls
+from functools import partial
 
 ROOT=Path(__file__).resolve().parent
 ARMS=(("R01",("ST3_TRIAL_PHASE",)),("R02",("ST3_TRIAL_ONSETS",)),
-      ("A1",("ST3_TRIAL_PHASE","ST3_TRIAL_ONSETS")))
+      ("A1",("ST3_TRIAL_PHASE","ST3_TRIAL_ONSETS")),
+      ("R03_ROLE_CONTEXT",("ST3_TRIAL_PHASE","ST3_TRIAL_ROLE_CONTEXT")))
 
 def project(original,stress):
     result=[]
@@ -260,24 +264,35 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm):
     with tempfile.TemporaryDirectory(prefix="st-v3-frontend-") as work:
         for arm,defines in ARMS:
             binary=Path(work)/arm
-            extra=("ST3_TRIAL_LATE",) if arm=="R01" else ()
+            extra=("ST3_TRIAL_LATE",) if arm in ("R01","R03_ROLE_CONTEXT") else ()
+            capture=partial(analyze_pcm,role_context_expected=True) if arm=="R03_ROLE_CONTEXT" else analyze_pcm
             subprocess.run([cxx,"-std=c++17","-O2","-Wall","-Wextra","-Wpedantic","-Werror",
                             *("-D"+name for name in defines+extra),str(ROOT/"music_pulse_analyzer.cpp"),"-o",str(binary)],
                            check=True,timeout=300)
             start=perf_counter()
             with ThreadPoolExecutor(max_workers=jobs) as pool:
-                rows=list(pool.map(lambda c:analyze_pcm(binary,matrix.render(c),c),matrix.cases()))
-            prospective_rows=prospective.evaluate(binary,analyze_pcm,jobs)
+                rows=list(pool.map(lambda c:capture(binary,matrix.render(c),c),matrix.cases()))
+            prospective_rows=prospective.evaluate(binary,capture,jobs)
             seconds=perf_counter()-start
             projected=project(rows,prospective_rows)
             summarize(arm,baseline,projected,seconds)
             structured=structure_rows(arm,rows,prospective_rows,projected)
             summarize_structure(arm,baseline_structure,structured)
+            if arm=="R03_ROLE_CONTEXT":
+                summarize("R03_ROLE_CONTEXT_VS_R01",r01_projected,projected,seconds)
+                summarize_structure("R03_ROLE_CONTEXT_VS_R01",r01_structure,structured)
+                roles.summarize(r01_roles,roles.project(rows,prospective_rows,projected,structured,guarded=True))
+                active_conflict.evaluate_controls(binary,capture,jobs,projected,arm="R03",baseline=r01_controls)
+                role_controls.summarize(r01_new_controls,role_controls.evaluate(binary,capture,jobs,True))
             if arm=="R01":
+                r01_projected=projected
+                r01_structure=structured
                 late_trial.summarize(rows,prospective_rows,projected)
                 pause_trial.summarize(rows,prospective_rows,projected)
                 active_conflict.summarize(rows,prospective_rows)
-                active_conflict.evaluate_controls(binary,analyze_pcm,jobs,projected)
+                r01_controls=active_conflict.evaluate_controls(binary,analyze_pcm,jobs,projected,return_rows=True)
+                r01_roles=roles.project(rows,prospective_rows,projected,structured)
+                r01_new_controls=role_controls.evaluate(binary,analyze_pcm,jobs,False)
                 pair_only=r01_pair_only(baseline_structure,structured)
                 summarize_structure("R01_PAIR_ONLY",baseline_structure,pair_only)
                 del pair_only

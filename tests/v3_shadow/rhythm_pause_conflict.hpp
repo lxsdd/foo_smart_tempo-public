@@ -40,6 +40,93 @@ inline Report collect(const ShadowResult& r,const Trial& pause,GlobalMeasurement
  }
  poll.check();return out;
 }
+// R03 nonterminal role comparison; retain the exact B1b result as input.
+struct ScopedConflict {std::size_t region;Identity a,b;};
+struct RivalRole {unsigned view;Identity source;std::vector<Identity> locals;std::vector<Frame> events,matches;};
+struct RoleGuard {std::vector<ScopedConflict> conflicts;std::vector<RivalRole> rivals;};
+// A temporary measurement board only: scope the existing source identities,
+// never replace the actual physical extent or generate another pulse.
+inline ResearchResult scoped_board(const ResearchResult& full,Span span,unsigned rate,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
+ if(full.observations.size()!=1||full.onsets.size()!=1)throw std::invalid_argument("role scope board");
+ validate_research_board(full,rate,{},checkpoint);
+ const auto& parent=full.observations.front();
+ if(span.begin<parent.decoded.begin||span.end>parent.decoded.end||span.begin>=span.end)
+  throw std::invalid_argument("role scope extent");
+ ResearchResult out;out.observations.push_back({parent.id,span});
+ const auto& ev=full.onsets.front();
+ auto first=std::lower_bound(ev.begin(),ev.end(),span.begin,[](const Event& e,Frame t){return e.frame<t;});
+ auto last=std::lower_bound(first,ev.end(),span.end,[](const Event& e,Frame t){return e.frame<t;});
+ out.onsets.emplace_back(first,last);
+ for(const auto& p:full.pulses){poll.tick();if(!(p.observation==parent.id))throw std::invalid_argument("role scope parent");
+  out.pulses.push_back(restrict_matches(p,span));}
+ validate_research_board(out,rate,{},checkpoint);poll.check();return out;
+}
+inline std::vector<ScopedConflict> scoped_conflicts(const ResearchResult& full,const std::vector<Span>& active,
+ unsigned rate,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();std::vector<ScopedConflict> out;
+ for(std::size_t i=0;i<active.size();++i){
+  poll.check();const auto span=active[i];
+  const auto local=scoped_board(full,span,rate,checkpoint);
+  // Reuse the original topology on active support, not the prefiltered
+  // whole-track graph. Unknown spectral distinction is not absence.
+  for(const auto& rel:relation_evidence(local,0,rate,checkpoint)){
+   poll.tick();if(rel.covering_source)continue;
+   Frame joint=0;
+   for(const auto& w:rel.windows){poll.tick();if(w.supported_a&&w.supported_b)joint=checked_add(joint,w.span.end-w.span.begin);}
+   if(joint>=.65*(span.end-span.begin))out.push_back({i,rel.pair.a,rel.pair.b});
+  }
+ }
+ poll.check();return out;
+}
+inline RoleGuard compare_roles(const ShadowResult& r,const Trial& pause,const ResearchEvidence& prior,
+ const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();RoleGuard out;
+ if(!pause.source)return out;
+ if(!r.complete||!r.rate||r.views.size()!=8)throw std::invalid_argument("role comparison capture");
+ const auto& raw=r.views.at(4);const auto extent=raw.global.observations.at(0).decoded;
+ const auto active=active_spans(extent,pause.gaps,r.rate,checkpoint);
+ if(active.empty())throw std::invalid_argument("role comparison active extent");
+ auto p=std::find_if(raw.global.pulses.begin(),raw.global.pulses.end(),[&](const Pulse& q){return q.id==*pause.source;});
+ if(p==raw.global.pulses.end())throw std::invalid_argument("role comparison proposal source");
+ out.conflicts=scoped_conflicts(raw.global,active,r.rate,checkpoint);
+ // Compare stable view roles and actual explicit incumbents on identical
+ // support. A different rate alone cannot veto, nor can a mere Hold.
+ for(unsigned i=0;i<8;++i){
+  const auto& v=r.views.at(i);
+  for(const auto& q:v.global.pulses){
+   poll.tick();if(q.id==p->id||tempo_log_near(q.bpm,p->bpm,.008))continue;
+   const bool incumbent=(v.track.stable_source&&*v.track.stable_source==q.id)||
+    (r.decision.source&&r.decision.view==i&&*r.decision.source==q.id)||
+    (prior.section_choice&&r.decision.view==i&&*prior.section_choice==q.id)||
+    (i==4&&prior.strict.preference&&prior.strict.preference->source==q.id)||
+    (r.tactus&&r.tactus->preference&&r.tactus->preference->view==i&&r.tactus->preference->source==q.id);
+   if(!incumbent)continue;
+   RivalRole rival{i,q.id,{},{},q.matched};const auto& events=v.global.onsets.at(0);
+   bool supported=true;
+   for(auto span:active){
+    poll.tick();auto part=restrict_matches(q,span);Identity local{};
+    if(!qualified(measure(part,events,span,r.rate,checkpoint))||
+       !sustained_bins(part,span,r.rate,checkpoint)||
+       !region_local(q,v,span,r.rate,checkpoint,&local)){supported=false;break;}
+    rival.locals.push_back(local);
+   }
+   if(supported){for(const auto& e:events){poll.tick();rival.events.push_back(e.frame);}out.rivals.push_back(std::move(rival));}
+  }
+ }
+ poll.check();return out;
+}
+inline void write_roles(std::ostream& o,const RoleGuard& g){
+ o<<"ROLE_HEADER "<<g.conflicts.size()<<' '<<g.rivals.size()<<'\n';
+ for(const auto& c:g.conflicts)o<<"ROLE_REGION "<<c.region<<' '<<c.a.analysis<<' '<<c.a.serial<<' '<<c.b.analysis<<' '<<c.b.serial<<'\n';
+ for(const auto& r:g.rivals){
+  o<<"ROLE_RIVAL "<<r.view<<' '<<r.source.analysis<<' '<<r.source.serial<<' '<<r.locals.size()<<' '<<r.events.size()<<' '<<r.matches.size();
+  for(auto id:r.locals)o<<' '<<id.analysis<<' '<<id.serial;
+  for(auto t:r.events)o<<' '<<t;
+  for(auto t:r.matches)o<<' '<<t;
+  o<<'\n';
+ }
+}
 inline void write(std::ostream& o,const Report& r,const std::vector<Event>& events){
  // Serialize the original six-band evidence once per active capture, not
  // one copy per edge or region. No spectrum or candidate is synthesized.

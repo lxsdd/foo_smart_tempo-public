@@ -14,9 +14,10 @@ namespace periodicity_detail {
 // directly by its board; no intermediate copy or invented observation.
 inline void append_run(ResearchResult& out,Span decoded,feature_detail::FeatureIterator first,
  feature_detail::FeatureIterator last,unsigned rate,std::size_t hop,std::uint64_t analysis_id,
- std::uint64_t& serial,WorkPoll& poll,const Checkpoint& checkpoint){
+ std::uint64_t& serial,WorkPoll& poll,const Checkpoint& checkpoint,
+ std::optional<std::pair<feature_detail::FeatureIterator,feature_detail::FeatureIterator>> context={}){
  poll.check();Identity parent{analysis_id,++serial};out.observations.push_back({parent,decoded});
- out.onsets.push_back(feature_detail::events_range(decoded,first,last,rate,hop,checkpoint));
+ out.onsets.push_back(feature_detail::events_range(decoded,first,last,rate,hop,checkpoint,context));
  const auto& ev=out.onsets.back();if(ev.size()<4)return;
   const double step=double(hop), min_lag=60.*rate/360, max_lag=60.*rate/30;
   auto bins=std::size_t(std::ceil(max_lag/step))+2;std::vector<double> h(bins),smooth(bins);
@@ -55,7 +56,17 @@ inline ResearchResult analyze_valid_window(const FeatureRun& run,Span support,un
  auto first=std::lower_bound(run.frames.cbegin(),run.frames.cend(),support.begin,[](const Feature& f,Frame t){return f.center<t;});
  auto last=std::lower_bound(first,run.frames.cend(),support.end,[](const Feature& f,Frame t){return f.center<t;});
  ResearchResult out;std::uint64_t serial=0;
+#ifdef ST3_TRIAL_ROLE_CONTEXT
+ // Peak neighborhoods borrow only actual contiguous features from this run.
+ // No context is manufactured across a real decode boundary.
+ validate_feature_clock(rate,hop);
+ const auto radius=std::max<std::size_t>(1,static_cast<std::size_t>(.035*rate/hop));
+ const auto lo=first-std::min<std::ptrdiff_t>(first-run.frames.cbegin(),static_cast<std::ptrdiff_t>(radius));
+ const auto hi=last+std::min<std::ptrdiff_t>(run.frames.cend()-last,static_cast<std::ptrdiff_t>(radius));
+ append_run(out,run.decoded,first,last,rate,hop,analysis_id,serial,poll,checkpoint,std::make_pair(lo,hi));
+#else
  append_run(out,run.decoded,first,last,rate,hop,analysis_id,serial,poll,checkpoint);
+#endif
  poll.check();return out;
 }
 } // namespace periodicity_detail

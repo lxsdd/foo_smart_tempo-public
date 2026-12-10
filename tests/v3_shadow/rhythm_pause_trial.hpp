@@ -64,7 +64,7 @@ inline bool qualified(const Evidence& e){
 // Same local rate and observed-frame corroboration as the strict arm,
 // but restricted to the intersection of an existing local window and an
 // independently witnessed active region. Never bridge the quiet interval.
-inline bool region_local(const Pulse& p,const View& v,Span active,unsigned rate,const Checkpoint& checkpoint={}){
+inline bool region_local(const Pulse& p,const View& v,Span active,unsigned rate,const Checkpoint& checkpoint={},Identity* witness=nullptr){
  WorkPoll poll(checkpoint);poll.check();
  for(const auto& w:v.local){
   poll.tick();const Span overlap{std::max(active.begin,w.support.begin),std::min(active.end,w.support.end)};
@@ -77,7 +77,7 @@ inline bool region_local(const Pulse& p,const View& v,Span active,unsigned rate,
    if(!qualified(measure(clip,w.analysis.onsets.at(0),overlap,rate,checkpoint)))continue;
    const auto tol=Frame(std::min(.025*rate,.10*60.*rate/p.bpm));
    const auto shared=match_frames(orig.matched.begin(),orig.matched.end(),clip.matched.begin(),clip.matched.end(),tol,checkpoint);
-   if(shared>=.70*std::max(orig.matched.size(),clip.matched.size()))return true;
+   if(shared>=.70*std::max(orig.matched.size(),clip.matched.size())){if(witness)*witness=q.id;return true;}
   }
  }
  poll.check();return false;

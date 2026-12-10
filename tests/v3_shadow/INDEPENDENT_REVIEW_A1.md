@@ -356,3 +356,77 @@ and PCM manifest 8cac44754200a7a478951f934a193decc1be67378fc62909b1460405847e47b
 run 48420637633, jobs 148720626595 and 148720626777 SUCCESS. Legacy
 source gate remains separately failed and frozen. No production change,
 no blind-holdout/real-audio/native qualification of this new arm.
+
+
+### Review II: R03_ROLE_CONTEXT first bounded ablation
+
+Exact reviewed E=264c695b87be00913261756da114dd4be83fa609.
+Both original portable jobs completed 49/49 suites, 11252 assertions;
+the 116 compound pause controls confirmed 8 -> 15 unsafe scalars on
+96 non-scalar controls, 11 -> 16 correct on 20 straight controls.
+B1b automatic override is not qualified. The prepared B1d full raw
+clock audit is deferred (not an engine decision improvement).
+ST2-01 and ST2-02 are source-confirmed; R03 adds a separately compiled
+R01-based experimental arm. Local peak context borrows actual nearby
+features only within the same contiguous run. Normalization, threshold,
+and emitted event support stay inside the original window. The pair
+experiment considers all original distinct explanations and selects a
+unique direct representative only if every other explanation has an
+identical other role and a properly nested source grid with positively
+measured spectral centroid proximity in both halves. No transitive
+merging, no BPM-only grouping or new candidate. Existing local-region
+qualification still applies. Synthetic structural positive/negative
+tests are added to the existing original phase-path suite. R03 compares
+all 1300 exact inputs against A0 and R01, with separate structure
+denominators; no R03 native or accuracy results until actual CI.
+ST2-03/04 still require the common regional and cross-view role comparison;
+this initial delta does not promote B1b or claim to fix those decisions.
+ST2-05 frozen Legacy architecture gate remains FAIL (shards 5/6);
+no comparator changes. Independent second-context audit OPEN.
+
+
+R03 now also has a separately scored same-support pause role comparison
+(ST2-03/04 first experiment). It runs only for an existing B1b proposal
+that passed all original vetoes. A temporary scoped measurement board
+borrows the original identity and restricts only observed events/matches;
+the actual capture extent is unchanged. Reuse existing .75/.8/.20
+topology eligibility and .65 joint window support, no relaxation; do not
+discard regional competition just because global eligibility failed.
+Retain existing covering-grid semantics. Compare original stable view
+sources and explicit incumbent paths on identical active time spans.
+A different rate alone is not a veto: require the original occupancy,
+phase, share, sustained support and positive local source in every
+active region. An unresolved rival blocks the new pause override, not
+the incumbent by default. Local phase/role switches and covered regional
+relations are still OPEN; not a full ST2-03/04 correction.
+Receiver replays the scoped topology from admitted raw frames and
+recalculates reported rival support; it checks local source domain but
+not all local boards or completeness of the emitted cross-view rivals.
+Original B1b unchanged, all 1300 paired outcomes plus same 116 compound
+controls in separate schemas, exact PCM and separate 780/230/290 classes.
+Review II's exact external generator for the 96 BPM counterexample was
+not supplied (only the review Markdown), so its reported PCM hash is
+not claimed locally reproduced. Full new CI and independent audit
+remain pending. No production writer or native donor change.
+
+
+R03 additional controls: exact existing original/prospective generators
+gain an optional secondary-offset argument whose omitted default
+preserves the original PCM arithmetic. Seven reviewed pair case IDs
+are evaluated at 0/35/70/140 ms (28 separate comparisons), including
+both named boundary cases and the prospective alias cases. Eight new
+deterministic accent/subdivision/noise/pause controls include 96 BPM
+and genuine 192 BPM. They are NOT the exact external review generator
+and no same-hash or reproduced 96->192 regression is claimed. Both
+R01 and R03 receive byte-identical input per new case; exact inventory,
+digest, pair outcomes and unsafe scalar outcomes are reported.
+
+
+R03 hardening before first exact-tree CI: exact source/BPM identity
+required even for one explanation; duplicate or foreign pairs rejected,
+equal-BPM distinct source IDs are not collapsed. Scope admission checks
+the entire original board before clipping, so a malformed frame cannot
+disappear merely by falling outside the active span. Additional receiver
+tests exercise a positive original rival frame inventory and foreign,
+duplicate, missing, same-rate and invalid local-ID mutations. All tests
+are prepared; no new accuracy or native measurement is claimed.

@@ -273,6 +273,60 @@ inline Assessment assess_energy(const ShadowResult& r,const std::vector<Weighted
  }
  poll.check();return out;
 }
+// Research hypothesis: two candidate IDs can describe nested versions of one
+// observed role. A BPM ratio alone, absent spectral measurement or graph
+// connectivity never suffices. Require exact event containment and measured
+// similarity of the subset to the complementary events in both halves.
+inline bool nested_role_alias(const Pulse& larger,const Pulse& smaller,const std::vector<Event>& events,
+ Span span,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
+ if(larger.id==smaller.id||!(larger.observation==smaller.observation)||
+    !std::isfinite(larger.bpm)||!std::isfinite(smaller.bpm)||smaller.bpm<=0||
+    larger.matched.size()<=smaller.matched.size()||smaller.matched.empty())return false;
+ const auto ratio=larger.bpm/smaller.bpm;
+ if(ratio<1.5||ratio>=4.5)return false;
+ const auto n=std::lround(ratio);
+ if(n<2||n>4||!tempo_log_near(ratio,double(n),.015))return false;
+ std::vector<Frame> remainder;auto it=smaller.matched.begin();
+ for(auto t:larger.matched){poll.tick();if(it!=smaller.matched.end()&&*it<t)return false;
+  if(it!=smaller.matched.end()&&*it==t)++it;else remainder.push_back(t);}
+ if(it!=smaller.matched.end())return false;
+ const auto s=smart_tempo::rhythm_layers::layer_separation(smaller.matched,remainder,events,span.begin,span.end,checkpoint);
+ return s.measured&&s.distance[0]<.20&&s.distance[1]<.20;
+}
+inline std::optional<LayerPair> unique_role_pair(const std::vector<LayerPair>& pairs,
+ const ResearchResult& board,const Checkpoint& checkpoint={}){
+ WorkPoll poll(checkpoint);poll.check();
+ if(pairs.empty())return std::nullopt;
+ auto get=[&](Identity id)->const Pulse&{
+  auto it=std::find_if(board.pulses.begin(),board.pulses.end(),[&](const Pulse& p){poll.tick();return p.id==id;});
+  if(it==board.pulses.end())throw std::invalid_argument("role alias foreign source");
+  return *it;
+ };
+ for(std::size_t i=0;i<pairs.size();++i){
+  poll.tick();const auto& p=pairs[i];
+  if(p.a==p.b||get(p.a).bpm!=p.bpm_a||get(p.b).bpm!=p.bpm_b||p.bpm_a<=p.bpm_b)
+   throw std::invalid_argument("role alias pair identity");
+  for(std::size_t j=0;j<i;++j){poll.tick();if(p.a==pairs[j].a&&p.b==pairs[j].b)throw std::invalid_argument("duplicate role explanation");}
+ }
+ if(pairs.size()==1)return pairs.front();
+ const auto span=board.observations.at(0).decoded;const auto& events=board.onsets.at(0);
+ auto same_or_alias=[&](Identity a,Identity b){return a==b||nested_role_alias(get(a),get(b),events,span,checkpoint);};
+ std::optional<LayerPair> winner;
+ for(const auto& p:pairs){
+  bool covers_all=true;
+  for(const auto& q:pairs){
+   poll.tick();
+   // Require a direct witness with an identical other role. No transitive
+   // collapse, no pair order preference, no synthesis of a new source.
+   const bool same=((p.a==q.a||p.b==q.b)&&same_or_alias(p.a,q.a)&&same_or_alias(p.b,q.b))||
+                   ((p.a==q.b||p.b==q.a)&&same_or_alias(p.a,q.b)&&same_or_alias(p.b,q.a));
+   if(!same){covers_all=false;break;}
+  }
+  if(covers_all){if(winner)return std::nullopt;winner=p;}
+ }
+ poll.check();return winner;
+}
 inline Assessment assess(const ShadowResult& r,const FeatureRun& raw,const Checkpoint& checkpoint={},GlobalMeasurements* shared=nullptr,AssessmentTrace* trace=nullptr){
  WorkPoll poll(checkpoint);poll.check();Assessment out;
  if(trace)*trace=AssessmentTrace{};
@@ -296,6 +350,9 @@ inline Assessment assess(const ShadowResult& r,const FeatureRun& raw,const Check
  // sustained pulses into a single scalar by loudness. A covering faster
  // grid is not proof of two independent pulses.
  unsigned distinct=0;
+#ifdef ST3_TRIAL_ROLE_CONTEXT
+ std::vector<LayerPair> explanations;
+#endif
  for(const auto& row:relation_evidence(v.global,0,r.rate,checkpoint,&measured.board(4,checkpoint))){poll.tick();
   if(row.covering_source)continue;
   const auto layer=layer_relation(v.global,0,row,checkpoint);
@@ -306,7 +363,13 @@ inline Assessment assess(const ShadowResult& r,const FeatureRun& raw,const Check
   const auto& a=source(row.pair.a);const auto& b=source(row.pair.b);
   if(!sustained_bins(a,span,r.rate,checkpoint)||!sustained_bins(b,span,r.rate,checkpoint))continue;
   ++distinct;if(distinct==1)out.layers=LayerPair{a.id,b.id,a.bpm,b.bpm};else out.layers.reset();
+#ifdef ST3_TRIAL_ROLE_CONTEXT
+  explanations.push_back({a.id,b.id,a.bpm,b.bpm});
+#endif
  }
+#ifdef ST3_TRIAL_ROLE_CONTEXT
+ if(distinct>1)out.layers=unique_role_pair(explanations,v.global,checkpoint);
+#endif
  if(out.unresolved_layers){if(trace)trace->route="layer_conflict";return out;}
  const auto weights=weighted_events(v.global.onsets.at(0),raw,r.rate,checkpoint);
  return assess_energy(r,weights,measured,checkpoint,trace);

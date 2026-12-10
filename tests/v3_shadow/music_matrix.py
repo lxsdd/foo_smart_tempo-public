@@ -40,8 +40,10 @@ def reference(case):
         return (bpm, bpm * 3 / 4)
     return (bpm,)
 
-def render(case):
+def render(case,*,secondary_offset=None):
     cid, family, bpm, variation = case
+    if secondary_offset is not None and (family not in ("poly32","poly43") or not math.isfinite(secondary_offset) or not 0<=secondary_offset<=.14):
+        raise ValueError("secondary phase control")
     rng = random.Random(SEED ^ int(cid[3:]))
     buf = [0.] * FRAMES
     phase = 0.12 + variation * 0.013
@@ -92,8 +94,9 @@ def render(case):
             secondary = reference(case)[1]
             period = 60 / secondary
             n = 0
-            while phase + n * period < 24:
-                transient(phase + n * period, .14 + .035 * variation,
+            origin=phase if secondary_offset is None else phase+secondary_offset
+            while origin + n * period < 24:
+                transient(origin + n * period, .14 + .035 * variation,
                           820 + 150 * (variation % 3), 750)
                 n += 1
     if noise:

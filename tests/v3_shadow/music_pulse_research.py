@@ -19,6 +19,7 @@ import music_conflict_frame_witness as frame_witness
 import music_late_trial as late_trial
 import music_pause_trial as pause_trial
 import music_pause_conflict as active_conflict
+import music_role_context as roles
 
 ROOT=Path(__file__).resolve().parent
 
@@ -309,13 +310,16 @@ def evaluate_section(case,receipt,row,actual):
     return {"case_id":row["case_id"],"family":row["family"],"source":None if actual is None else list(actual[0]),
             "before":previous,"after":candidate,"pcm_sha256":row["pcm_sha256"]}
 
-def analyze_pcm(binary,pcm,case):
+def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     if len(pcm)!=matrix.FRAMES*2:
         raise ValueError("analysis PCM extent")
     p=subprocess.run([str(binary)],input=pcm,capture_output=True,timeout=90)
     if p.returncode or p.stderr:
         raise RuntimeError(f"{case[0]} analyzer failed: {p.stderr[-500:]!r}")
-    text,late_rows=late_trial.split(p.stdout.decode("ascii"))
+    text,role_rows=roles.split(p.stdout.decode("ascii"))
+    if (role_rows is not None)!=role_context_expected:
+        raise ValueError("role comparison arm receipt mismatch")
+    text,late_rows=late_trial.split(text)
     text,active_rows=active_conflict.split(text)
     text,pause_rows=pause_trial.split(text)
     if (late_rows is None)!=(pause_rows is None) or (pause_rows is None)!=(active_rows is None):
@@ -338,6 +342,10 @@ def analyze_pcm(binary,pcm,case):
         row["pause_trial"]=pause_trial.score_case(case,pause,receipt[0][0][2])
         row["active_conflict"]=active_conflict.admit_capture(active_rows,pause,receipt[0][0][2],
                                                            list(map(int,pause_rows[1].split()[2:])),pcm)
+        if role_rows is not None:
+            row["role_guard"]=roles.admit(role_rows,pause,receipt[0][0][2],list(map(int,pause_rows[1].split()[2:])),active_rows)
+    elif role_rows is not None:
+        raise ValueError("role comparison requires original pause receipt")
     row["pcm_sha256"]=hashlib.sha256(pcm).hexdigest()
     section=evaluate_section(case,receipt,row,actual)
     transition=evaluate_transition(case,receipt,section,transition_witness,observed)

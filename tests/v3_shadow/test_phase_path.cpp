@@ -77,4 +77,54 @@ int main(){unsigned n=0;auto check=[&](bool ok,const char* s){if(!ok)throw std::
  c=rows;c[0][1].evidence.score=std::numeric_limits<double>::quiet_NaN();reject([&]{solve(c,rate,{0,9000});},"nonfinite evidence rejected");
  c=rows;c[1][2].owned.begin--;reject([&]{solve(c,rate,{0,9000});},"ownership drift rejected");
  c=rows;c[1][2].matched.front()=2999;reject([&]{solve(c,rate,{0,9000});},"unobserved extent rejected");
+ // Measured peak support at an artificial window edge: borrow the halo,
+ // but do not emit its events or normalize on its energy.
+ FeatureRun halo{{0,1000},{}};
+ for(Frame t=10;t<1000;t+=10){Feature feature{};feature.center=t;halo.frames.push_back(feature);}
+ auto set_flux=[&](Frame t,double value){halo.frames.at(t/10-1).flux[0]=value;};
+ set_flux(300,.8);set_flux(590,1.);set_flux(650,10.);
+ auto hf=halo.frames.cbegin()+29,hl=halo.frames.cbegin()+59;
+ const auto cut=feature_detail::events_range(halo.decoded,hf,hl,1000,10);
+ const auto kept=feature_detail::events_range(halo.decoded,hf,hl,1000,10,{},std::make_pair(hf-3,hl+3));
+ check(cut.empty()&&kept.size()==2&&kept.front().frame==300&&kept.back().frame==590,"real edge context, support-only normalization/emission");
+ set_flux(610,2.);
+ const auto competed=feature_detail::events_range(halo.decoded,hf,hl,1000,10,{},std::make_pair(hf-3,hl+3));
+ check(competed.size()==1&&competed.front().frame==300,"strong halo suppresses artificial boundary peak but is never emitted");
+ reject([&]{(void)feature_detail::events_range(halo.decoded,hf,hl,1000,10,[]{throw std::invalid_argument("cancel");},std::make_pair(hf-3,hl+3));},"local context cancellation");
+ // Full role, exact nested alias, and a distinct other role.
+ namespace roles=smart_tempo::rhythm_pulse_research;
+ ResearchResult role_board;role_board.observations.push_back({{100,1},{0,24000}});
+ Pulse full{{100,2},{100,1},120,1,1,1,{}},sub{{100,3},{100,1},60,1,1,1,{}},other{{100,4},{100,1},80,1,1,1,{}};
+ std::vector<Event> role_events;
+ for(Frame t=0;t<24000;t+=500){full.matched.push_back(t);if(t%1000==0)sub.matched.push_back(t);Event e{t,1.,{}};e.flux[0]=1;role_events.push_back(e);}
+ for(Frame t=125;t<24000;t+=750){other.matched.push_back(t);Event e{t,1.,{}};e.flux[3]=1;role_events.push_back(e);}
+ std::sort(role_events.begin(),role_events.end(),[](const Event& u,const Event& v){return u.frame<v.frame;});
+ role_board.pulses={full,sub,other};role_board.onsets.push_back(role_events);
+ const roles::LayerPair main_pair{full.id,other.id,120,80},alias_pair{other.id,sub.id,80,60};
+ auto chosen=roles::unique_role_pair({main_pair,alias_pair},role_board);
+ check(chosen&&chosen->a==full.id&&chosen->b==other.id,"nested same-spectrum source role cannot delete original pair");
+ chosen=roles::unique_role_pair({alias_pair,main_pair},role_board);
+ check(chosen&&chosen->a==full.id,"pair result independent of enumeration");
+ auto shifted=sub;shifted.matched[0]=125;
+ check(!roles::nested_role_alias(full,shifted,role_events,{0,24000}),"equal ratio with nonincluded events is not an alias");
+ auto distinct_flux=role_events;
+ for(auto& e:distinct_flux)if(e.frame%1000==500){e.flux[0]=0;e.flux[2]=1;}
+ check(!roles::nested_role_alias(full,sub,distinct_flux,{0,24000}),"genuine distinct spectral subdivision not collapsed");
+ auto sparse_alias=sub;sparse_alias.matched.resize(3);
+ check(!roles::nested_role_alias(full,sparse_alias,role_events,{0,24000}),"unmeasured spectrum does not prove equivalence");
+ check(!roles::unique_role_pair({main_pair,{full.id,sub.id,120,60}},role_board),"unexplained third relation cannot be collapsed");
+ auto same_rate_board=role_board;auto different_source=other;different_source.id={100,5};same_rate_board.pulses.push_back(different_source);
+ check(!roles::unique_role_pair({main_pair,{full.id,different_source.id,120,80}},same_rate_board),"same BPM does not establish same source role");
+ reject([&]{(void)roles::unique_role_pair({main_pair,main_pair},role_board);},"duplicate role explanation rejected");
+ reject([&]{(void)roles::unique_role_pair({{full.id,{100,99},120,80}},role_board);},"foreign role source rejected");
+ auto scoped=pc::scoped_board(role_board,{0,6000},1000);
+ scoped.pulses.erase(scoped.pulses.begin()+1);
+ auto sparse_board=scoped;sparse_board.observations[0].decoded.end=24000;
+ check(relations(sparse_board,0,1000).empty(),"global occupancy hides sparse-region roles");
+ const auto recovered_edges=pc::scoped_conflicts(sparse_board,{{0,6000}},1000);
+ check(recovered_edges.size()==1&&recovered_edges.front().a==full.id&&recovered_edges.front().b==other.id,"same-support topology recovers existing independent roles");
+ reject([&]{(void)pc::scoped_board(sparse_board,{0,24001},1000);},"role scope rejects foreign extent");
+ auto invalid_scope=sparse_board;invalid_scope.pulses[0].matched.push_back(19001);
+ reject([&]{(void)pc::scoped_board(invalid_scope,{0,6000},1000);},"invalid original frame cannot disappear at scope boundary");
+ reject([&]{(void)pc::scoped_conflicts(sparse_board,{{0,6000}},1000,[]{throw std::invalid_argument("cancel");});},"role scope cancellation");
  check(solve({},rate,{0,9000}).segments.empty(),"empty board no invented beat");std::cout<<"TOTAL "<<n<<"/"<<n<<'\n';}

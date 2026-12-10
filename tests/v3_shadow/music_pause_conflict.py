@@ -254,7 +254,7 @@ def mute(pcm,variant):
         out[lo:hi]=bytes(hi-lo)
     return bytes(out)
 
-def evaluate_controls(binary,analyze_pcm,jobs,projected):
+def evaluate_controls(binary,analyze_pcm,jobs,projected,*,arm="R01",baseline=None,return_rows=False):
     base={p["id"]:p for p in projected}
     expected=controls()
     if len(expected)!=116 or len({c[0] for _,c in expected})!=116:
@@ -275,6 +275,9 @@ def evaluate_controls(binary,analyze_pcm,jobs,projected):
         if d["active_regions"] and (d["pcm_flux_replay"]!="PASS_RELATIVE_TO_EMITTED_RAW_EVENTS" or d["pcm_flux_events"]<=0):
             raise ValueError("compound active PCM flux evidence missing")
         result=t["outcome"] if t["source"] is not None else transition["after"]
+        if arm=="R03":
+            from music_role_context import outcome
+            result=outcome(transition["after"],t,row["role_guard"])
         scalar=c[1]=="straight"
         # Pair and changing-tempo cases have no unique scalar target.
         # Any accepted scalar is counted as unsafe even if it matches one layer.
@@ -282,17 +285,23 @@ def evaluate_controls(binary,analyze_pcm,jobs,projected):
             if not scalar:
                 return "hold" if x["bpm"] is None else "unsafe_scalar"
             return "hold" if x["bpm"] is None else ("correct" if x["result"]=="correct" else "wrong")
-        return dict(id=c[0],family=c[1],variant=c[3],base_pcm=before,pcm=digest,
+        result_row=dict(id=c[0],family=c[1],variant=c[3],base_pcm=before,pcm=digest,
                     base=category(base[c[0]]["p4p6"]),before=category(transition["after"]),
                     after=category(result),observed_pause=bool(t["gaps"]),
                     reason=t["reason"],source=t["source"],proposal=t["proposed"],
                     proposal_outcome=None if t["proposal_outcome"] is None else category(t["proposal_outcome"]),
                     active_conflict=d)
+        if arm=="R03":
+            result_row["role_guard"]=row["role_guard"]
+        return result_row
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         rows=list(pool.map(run,expected))
     digests={r["pcm"] for r in rows}
     if len(digests)!=len(rows) or digests&{p["pcm"] for p in projected}:
         raise ValueError("compound duplicate PCM")
+    if arm=="R03" and (baseline is None or [(r["id"],r["pcm"]) for r in rows]!=[(r["id"],r["pcm"]) for r in baseline]):
+        raise ValueError("role compound paired input mismatch")
+    prior={r["id"]:r["after"] for r in (baseline or [])}
     counts=defaultdict(Counter)
     for r in rows:
         c=counts[r["family"]];c["cases"]+=1;c["observed_pause"]+=int(r["observed_pause"])
@@ -300,15 +309,17 @@ def evaluate_controls(binary,analyze_pcm,jobs,projected):
         c["paired_"+r["before"]+"_to_"+r["after"]]+=1
         c["new_unsafe_scalar"]+=int(r["before"]!="unsafe_scalar" and r["after"]=="unsafe_scalar")
         c["proposal_unsafe_scalar"]+=int(r["proposal_outcome"]=="unsafe_scalar")
-        print(json.dumps({"schema":"v3_compound_pause_case_v1",**r},sort_keys=True,allow_nan=False))
+        if arm=="R03":
+            c["b1b_to_r03_"+prior[r["id"]]+"_to_"+r["after"]]+=1
+        print(json.dumps({"schema":"v3_compound_pause_case_v1" if arm=="R01" else "v3_r03_compound_case_v1",**r},sort_keys=True,allow_nan=False))
     if {k:v["cases"] for k,v in counts.items()}!={"straight":20,"poly32":20,"poly43":20,"tempo_change":20,
                                                "dual_layer":12,"octave_switch":12,"irregular":12}:
         raise ValueError("compound denominator mismatch")
-    report=dict(schema="v3_compound_pause_controls_v1",cases=len(rows),
+    report=dict(schema="v3_compound_pause_controls_v1" if arm=="R01" else "v3_r03_compound_controls_v1",cases=len(rows),
                 counts={k:dict(v) for k,v in counts.items()},
                 pcm_manifest_sha256=hashlib.sha256("\n".join(r["pcm"] for r in rows).encode("ascii")).hexdigest(),
                 result_sha256=hashlib.sha256("\n".join(json.dumps(r,sort_keys=True) for r in rows).encode("ascii")).hexdigest(),
                 scope="separate_development_controls_not_frozen_1300_or_blind_holdout",
                 native="NOT_RUN",product_change="NONE")
     print(json.dumps(report,sort_keys=True,allow_nan=False),flush=True)
-    return report
+    return rows if return_rows else report

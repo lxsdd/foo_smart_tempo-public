@@ -445,6 +445,68 @@ int main(int argc,char** argv){
             with self.assertRaises(ValueError):
                 replay.verify(data,rows)
 
+    def test_review_ii_new_control_inventory_and_default_pcm(self):
+        import music_role_controls as controls
+        plans={c[0]:c for c in frontend.matrix.cases()+frontend.prospective.cases()}
+        for cid in controls.PHASE_IDS:
+            c=plans[cid];original=cid.startswith("m1_")
+            render=frontend.matrix.render if original else frontend.prospective.render
+            self.assertEqual(render(c),render(c,secondary_offset=0. if original else .07))
+            self.assertNotEqual(render(c,secondary_offset=.035),render(c,secondary_offset=.14))
+        planned=list(controls.fixtures())
+        self.assertEqual(len(planned),36)
+        self.assertEqual(len({c[0] for c in planned}),36)
+        self.assertEqual(sum(c[3]=="pair_reference" for c in planned),28)
+        self.assertEqual(sum(c[3]=="scalar" for c in planned),8)
+        pcm=controls.accent_pcm(96.,.045,True,True,False)
+        self.assertEqual(pcm,controls.accent_pcm(96.,.045,True,True,False))
+        for a,b in ((4.6,7.9),(16.4,19.3)):
+            lo,hi=round(a*16000)*2,round(b*16000)*2
+            self.assertEqual(pcm[lo:hi],bytes(hi-lo))
+
+    def test_role_context_scoped_replay_and_incumbent(self):
+        import music_role_context as roles
+        rate=frontend.matrix.RATE
+        a=list(range(0,6*rate,rate//2))
+        b=list(range(1000,6*rate,3*rate//4))
+        events=sorted(set(a)|set(b))
+        x=(4,32769,2);y=(4,32769,3)
+        sources=[dict(id=x,bpm=120.,frames=a),dict(id=y,bpm=80.,frames=b)]
+        self.assertEqual(roles.regional_conflicts(sources,events,[(0,6*rate)]),[[0,list(x),list(y)]])
+        self.assertEqual(roles.regional_conflicts(sources,events,[(0,24*rate)]),[])
+        prior={"bpm":96.,"result":"correct"}
+        trial={"source":list(x),"outcome":{"bpm":192.,"result":"wrong"}}
+        self.assertEqual(roles.outcome(prior,trial,{"regional":[],"rivals":[{"source":[0,1,2]}]}),prior)
+        self.assertEqual(roles.outcome(prior,trial,{"regional":[[0,list(x),list(y)]],"rivals":[]}),prior)
+        self.assertEqual(roles.outcome(prior,trial,{"regional":[],"rivals":[]}),trial["outcome"])
+        self.assertEqual(roles.admit(["ROLE_HEADER 0 0"],{"source":None},{},[],[]),{"regional":[],"rivals":[]})
+        for rows in (["ROLE_HEADER 1 0","ROLE_REGION 0 32769 2 32769 3"],["ROLE_HEADER 1 0"]):
+            with self.assertRaises(ValueError):
+                roles.admit(rows,{"source":None},{},[],[])
+        self.assertEqual(roles.split("original\nROLE_HEADER 0 0\nCOMPLETE 384000"),
+                         ("original\nCOMPLETE 384000",["ROLE_HEADER 0 0"]))
+        raw=(4,32769,2);rival=(0,1,2)
+        board={raw:192.,rival:96.}
+        candidate=dict(source=list(raw),gaps=[dict(begin=8*rate,end=12*rate)])
+        # Local IDs are emitted source witnesses. Only their identity domain
+        # and the full rival global match support are replayable here.
+        matched=[t for t in range(0,24*rate,10000) if not 8*rate<=t<12*rate]
+        frames=" ".join(map(str,matched))
+        rival_line=f"ROLE_RIVAL 0 1 2 2 {len(matched)} {len(matched)} 2 3 4 5 {frames} {frames}"
+        raw_line="ACTIVE_SOURCE 32769 2 192 0 0 0 0"
+        good=["ROLE_HEADER 0 1",rival_line]
+        result=roles.admit(good,candidate,board,[],[raw_line])
+        self.assertEqual(result["rivals"][0]["source"],list(rival))
+        for bad in ([good[0],rival_line.replace("0 1 2","0 1 99",1)],
+                    [good[0],rival_line.replace("2 3 4 5","1 3 4 5",1)],
+                    [good[0],rival_line.rsplit(" ",1)[0]+" 383999"],
+                    ["ROLE_HEADER 0 2",rival_line,rival_line],
+                    ["ROLE_HEADER 0 1"]):
+            with self.assertRaises(ValueError):
+                roles.admit(bad,candidate,board,[],[raw_line])
+        with self.assertRaises(ValueError):
+            roles.admit(good,candidate,{raw:192.,rival:192.},[],[raw_line])
+
     def test_compound_controls_preserve_all_unmuted_pcm(self):
         controls=active.controls()
         self.assertEqual(len(controls),116)

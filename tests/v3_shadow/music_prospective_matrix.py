@@ -33,8 +33,10 @@ def score_case(case):
     # or simultaneous tempo schedules are explicitly non-scalar controls.
     return cid, "tempo_change" if family in NON_SCALAR else "straight", bpm, v
 
-def render(case):
+def render(case,*,secondary_offset=None):
     cid, family, bpm, v = case
+    if secondary_offset is not None and (family!="dual_layer" or not math.isfinite(secondary_offset) or not 0<=secondary_offset<=.14):
+        raise ValueError("prospective secondary phase control")
     if family not in FAMILIES or bpm not in TEMPI or not 0 <= v < 5:
         raise ValueError("prospective fixture")
     rng = random.Random(SEED ^ int(cid[3:]))
@@ -105,7 +107,7 @@ def render(case):
             t+=p
             n+=1
         if family=="dual_layer":
-            t=phase+.07
+            t=phase+(.07 if secondary_offset is None else secondary_offset)
             while t<24:
                 hit(t,.25+.05*v,690+55*v,.049,1)
                 t+=period*1.5
@@ -142,6 +144,8 @@ def run_case(binary, case, analyze_pcm):
         result["late_trial"]=dict(trial,outcome=dict(trial["outcome"],family=family))
     if "pause_trial" in row:
         result["active_conflict"]=row["active_conflict"]
+        if "role_guard" in row:
+            result["role_guard"]=row["role_guard"]
         pause=row["pause_trial"]
         result["pause_trial"]=dict(pause,**{k:None if pause[k] is None else dict(pause[k],family=family)
                                            for k in ("proposal_outcome","outcome")})
