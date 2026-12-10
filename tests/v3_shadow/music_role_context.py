@@ -170,3 +170,93 @@ def summarize(before,after):
                 product_change="NONE",native="NOT_RUN",blind_holdout="NO",local_witness_replay="NOT_RUN")
     print(json.dumps(report,sort_keys=True,allow_nan=False),flush=True)
     return report
+
+
+def hold_consensus_decision(before, after, baseline):
+    """Research only: recover a hold without changing an incumbent value.
+
+    R01 and R03 each retain their own source boards. A newly proposed
+    scalar needs both admitted pause proposals, no competing pair evidence
+    in any of the three captures, no role guard, and matching measured
+    tempos. No score, family, reference kind or harmonic folding is used.
+    R01 remains the only source of the returned scalar.
+    """
+    prior=before["p4p6"]
+    if prior["bpm"] is not None:
+        return prior,"incumbent_unchanged"
+    if any(row["pair_sources"] is not None for row in (baseline,before,after)):
+        return prior,"pair_evidence"
+    if before["proposal"] is None or after["proposal"] is None:
+        return prior,"missing_paired_proposal"
+    if any(row["guard"]["regional"] or row["guard"]["rivals"] for row in (before,after)):
+        return prior,"role_conflict"
+    first,second,context=(before["scalar"]["bpm"],after["scalar"]["bpm"],after["p4p6"]["bpm"])
+    for value in (first,second,context):
+        if value is not None and (type(value) not in (int,float) or not math.isfinite(value) or value<=0):
+            raise ValueError("hold consensus invalid BPM evidence")
+    if first is None or second is None:
+        return prior,"proposal_not_selected"
+    # Same existing relative distinction as the role receiver, not an
+    # octave-normalized or reference-dependent agreement criterion.
+    def agrees(a,b):
+        return abs(math.log(a)-math.log(b))<=.008
+    if not agrees(first,second) or (context is not None and not agrees(second,context)):
+        return prior,"tempo_disagreement"
+    return before["scalar"],"hold_recovered"
+
+
+def summarize_hold_consensus(before,after,baseline):
+    """Evaluate the same 1,300 PCM captures without an extra DSP pass."""
+    keys=("id","family","kind","pcm")
+    identity=lambda rows:[tuple(r[k] for k in keys) for r in rows]
+    if (len(before)!=1300 or identity(before)!=identity(after) or
+            identity(before)!=identity(baseline) or
+            len({r["id"] for r in before})!=1300 or len({r["pcm"] for r in before})!=1300):
+        raise ValueError("hold consensus paired inventory")
+    counts=defaultdict(Counter)
+    results=[]
+    def category(kind,value):
+        if value["bpm"] is None:
+            return "hold"
+        if kind!="scalar":
+            return "unsafe_scalar"
+        return "correct" if value["result"]=="correct" else "wrong"
+    for a,b,base in zip(before,after,baseline):
+        result,reason=hold_consensus_decision(a,b,base)
+        owner="R01_PAUSE" if reason=="hold_recovered" else "R01_P4P6"
+        # Score labels are downstream only; source IDs stay on their boards.
+        row=dict(id=a["id"],family=a["family"],kind=a["kind"],pcm=a["pcm"],
+                 outcome=result,reason=reason,source_arm=owner,
+                 source=a["proposal"] if owner=="R01_PAUSE" else None)
+        results.append(row)
+        old,new=category(a["kind"],a["p4p6"]),category(a["kind"],result)
+        prior=category(a["kind"],a["scalar"])
+        context=category(a["kind"],b["scalar"])
+        for label in (a["kind"],a["kind"]+"/"+a["family"]):
+            c=counts[label];c["cases"]+=1
+            c["p4p6_"+old]+=1;c["b1b_"+prior]+=1;c["r03_"+context]+=1;c["consensus_"+new]+=1
+            c["p4p6_to_consensus_"+old+"_to_"+new]+=1
+            c["b1b_to_consensus_"+prior+"_to_"+new]+=1
+            c["reason_"+reason]+=1
+        if a["p4p6"]["bpm"] is None and (a["proposal"] is not None or b["proposal"] is not None):
+            print(json.dumps(dict(schema="v3_r04_hold_consensus_witness_v1",result=row,
+                                  r01_proposal=a["proposal"],r03_proposal=b["proposal"],
+                                  r01_bpm=a["scalar"]["bpm"],r03_bpm=b["scalar"]["bpm"],
+                                  r03_incumbent=b["p4p6"]["bpm"],
+                                  pair_sources={k:v["pair_sources"] for k,v in
+                                                (("A0",base),("R01",a),("R03",b))},
+                                  regional_conflict=bool(b["guard"]["regional"]),
+                                  rival_conflict=bool(b["guard"]["rivals"])),
+                             sort_keys=True,allow_nan=False))
+    expected={"scalar":780,"pair_reference":230,"non_scalar":290}
+    if any(counts[k]["cases"]!=v for k,v in expected.items()):
+        raise ValueError("hold consensus reference denominator")
+    report=dict(schema="v3_r04_hold_consensus_v1",cases=len(results),
+                counts={k:dict(v) for k,v in counts.items()},
+                pcm_manifest_sha256=hashlib.sha256("\n".join(r["pcm"] for r in results).encode("ascii")).hexdigest(),
+                result_sha256=hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False)
+                                                        for r in results).encode("ascii")).hexdigest(),
+                scope="separate_capture_research_hold_recovery_only",product_change="NONE",
+                native="NOT_RUN",blind_holdout="NO",performance="NOT_MEASURED")
+    print(json.dumps(report,sort_keys=True,allow_nan=False),flush=True)
+    return report
