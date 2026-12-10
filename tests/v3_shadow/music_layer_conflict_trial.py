@@ -144,7 +144,7 @@ def admit(lines,receipt,trace):
             "preserved_pair":strict[3] is not None,"edges":edges,
             "energy_route":energy_trace["route"],"strict_gate":energy_trace["strict"]}
 
-def single_grid(trial):
+def single_grid(trial,*,energy=False):
     """Research-only alternative using complete, admitted raw-frame witnesses.
 
     Require exclusive regional corroboration and strict observed-event dominance
@@ -152,6 +152,9 @@ def single_grid(trial):
     rivals not directly connected to the proposed source. Measured independent
     spectral layers and preserved pairs are never overridden. No family,
     reference BPM, source rank, or synthesized BPM enters this decision.
+    The separate energy trial replaces only the per-quarter count dominance
+    with positive phase-local energy dominance and minimum actual match
+    support; the original strict admission, regions and pair veto remain.
     """
     if trial is None or trial["strict"] is None or trial["preserved_pair"]:
         return None
@@ -166,6 +169,22 @@ def single_grid(trial):
     pairs=witness["pairs"]
     if not rivals or len(pairs)!=len(rivals) or {tuple(p["rival"]) for p in pairs}!=rivals:
         return None
+    if energy:
+        roles=trial.get("grid_roles")
+        if roles is None or roles["source"]!=source or roles["switches"]:
+            return None
+        profiles={tuple(p["source"]):p["scores"] for p in roles["profiles"]}
+        key=tuple(source)
+        if (len(profiles)!=len(roles["profiles"]) or key not in profiles or
+            not rivals<=set(profiles) or any(len(v)!=4 or any(not math.isfinite(x) or
+                not 0<=x<=1.00000000001 for x in v) for v in profiles.values())):
+            return None
+        # Compare with every admitted conflict endpoint AND octave rival.
+        # Neither an unobserved fit nor an ambiguous quarter is dominance.
+        if any(a<=0 or b<=0 or b>=.92*a
+               for rival,v in profiles.items() if rival!=key
+               for a,b in zip(profiles[key],v)):
+            return None
     for p in pairs:
         if not p["regions"][0] or p["regions"][1] or p["separate_regions"]:
             return None
@@ -178,7 +197,10 @@ def single_grid(trial):
             sum(row[2] for row in bins)!=p["rival_only"] or
             sum(sum(row) for row in bins)!=witness["observed"]):
             return None
-        if any(row[1]<=row[2] for row in bins):
+        if energy:
+            if any(row[0]+row[1]<3 for row in bins):
+                return None
+        elif any(row[1]<=row[2] for row in bins):
             return None
     return source
 
@@ -191,12 +213,18 @@ def guarded_single_grid(trial):
         raise ValueError("missing source-bound single-grid role proof")
     return None if roles["switches"] else source
 
+def energy_single_grid(trial):
+    """Additive, nonterminal trial; do not replace an admitted incumbent."""
+    incumbent=guarded_single_grid(trial)
+    return incumbent if incumbent is not None else single_grid(trial,energy=True)
+
 def evaluate(case,receipt,trial,transition):
     before=transition["after"]
     result={"case_id":case[0],"family":case[1],"pcm_sha256":transition["pcm_sha256"],
             "before":before["result"],"trial":trial,"pair_reference":len(matrix.reference(case))==2}
-    for arm in ("energy","strict","guarded","single_grid","single_grid_role"):
-        key=(guarded_single_grid(trial) if arm=="single_grid_role" else
+    for arm in ("energy","strict","guarded","single_grid","single_grid_role","single_grid_energy"):
+        key=(energy_single_grid(trial) if arm=="single_grid_energy" else
+             guarded_single_grid(trial) if arm=="single_grid_role" else
              single_grid(trial) if arm=="single_grid" else None if trial is None else trial[arm])
         if key is not None and before["bpm"] is not None:
             raise ValueError("layer trial cannot replace earlier scalar")
@@ -298,6 +326,7 @@ def summarize(corpus,rows,baseline):
 
     summarize_single_grid(corpus,rows)
     summarize_single_grid(corpus,rows,"single_grid_role","v3_single_grid_role_selection")
+    summarize_single_grid(corpus,rows,"single_grid_energy","v3_single_grid_energy_selection")
 
 def summarize_single_grid(corpus,rows,arm="single_grid",schema="v3_single_grid_selection"):
     """Score only after selection; retain the frozen P9 ledger independently."""
@@ -322,6 +351,10 @@ def summarize_single_grid(corpus,rows,arm="single_grid",schema="v3_single_grid_s
         if arm=="single_grid_role":
             c["role_vetoes"]+=int(blocked)
             item["role_switches"]=r["trial"]["grid_roles"]["switches"] if blocked else []
+        if arm=="single_grid_energy":
+            recovered=selected and r["single_grid_role"]["source"] is None
+            c["energy_recoveries"]+=int(recovered)
+            item["energy_recovery"]=recovered
         discrete.append(item)
         if selected or blocked:
             print(json.dumps({"schema":schema+"_row_v1","corpus":corpus,

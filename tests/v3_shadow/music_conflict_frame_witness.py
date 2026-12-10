@@ -33,12 +33,15 @@ def admit_roles(lines,trial,board):
     if source not in board or source[0]!=4:
         raise ValueError("single-grid role proposed source")
     bpm=board[source]
-    def relevant(key,rate):
-        if key[0]!=4:
+    endpoints={tuple(s) for edge in trial["edges"] for s in edge["sources"]}
+    if any(key not in board or key[0]!=4 for key in endpoints):
+        raise ValueError("foreign grid role endpoint")
+    def octave(key,rate):
+        if key[0]!=4 or key==source:
             return False
         ratio=rate/bpm
-        return key==source or abs(math.log(ratio/2))<=.008 or abs(math.log(ratio*2))<=.008
-    expected=[key for key,rate in board.items() if relevant(key,rate)]
+        return abs(math.log(ratio/2))<=.008 or abs(math.log(ratio*2))<=.008
+    expected=[key for key,rate in board.items() if key==source or key in endpoints or octave(key,rate)]
     head=lines[0].split() if lines else []
     if (len(head)!=4 or head[0]!="GRID_ROLES" or (4,*map(int,head[1:3]))!=source or
         int(head[3])!=len(expected) or len(lines)!=1+len(expected)):
@@ -53,7 +56,7 @@ def admit_roles(lines,trial,board):
         role_changes(values,values)  # finite/bounded/extent validation
         scores[key]=values
         flags[key]=fields[-1]=="1"
-    switches=[key for key in expected if key!=source and role_changes(scores[source],scores[key])]
+    switches=[key for key in expected if octave(key,board[key]) and role_changes(scores[source],scores[key])]
     if any(flags[key]!=(key in switches) for key in expected):
         raise ValueError("single-grid role change replay")
     return {"source":list(source),"profiles":[{"source":list(key),"scores":scores[key]} for key in expected],

@@ -81,9 +81,13 @@ int main(){try{
    for(const auto& q:board){
     poll.tick();const bool same=q.id==proposed->id;
     const auto ratio=q.bpm/proposed->bpm;
-    if(!same&&std::abs(std::log(ratio/2))>.008&&std::abs(std::log(ratio*2))>.008)continue;
+    const bool octave=!same&&(std::abs(std::log(ratio/2))<=.008||std::abs(std::log(ratio*2))<=.008);
+    const bool endpoint=std::any_of(witnesses.begin(),witnesses.end(),[&](const Witness& v){poll.tick();return v.rival==q.id;});
+    if(!same&&!octave&&!endpoint)continue;
     const auto scores=same?base:roles::profile(weights,span.begin,span.end,q.bpm,captured.rate,poll,research::energy_cell_score);
-    grid_roles.push_back({q.id,scores,!same&&roles::changes(base,scores)});
+    // Keep the earlier octave-only role veto unchanged. Other actual
+    // conflict endpoints supply only the separate energy comparison.
+    grid_roles.push_back({q.id,scores,octave&&roles::changes(base,scores)});
    }
    poll.check();
   }

@@ -334,7 +334,7 @@ class PulseResearchTests(unittest.TestCase):
     def test_single_grid_role_proof_detects_only_repeated_octave_role_change(self):
         import music_conflict_frame_witness as w
         a,b,c=([4,32769,i] for i in (2,3,4))
-        trial={"strict":a}
+        trial={"strict":a,"edges":[]}
         board={tuple(a):120.,tuple(b):60.,tuple(c):80.}
         rows=["GRID_ROLES 32769 2 2","GRID_ROLE_SCORE 32769 2 .8 .8 .4 .4 0",
               "GRID_ROLE_SCORE 32769 3 .4 .4 .8 .8 1"]
@@ -354,6 +354,54 @@ class PulseResearchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             w.admit_roles(rows,None,board)
         self.assertIsNone(w.admit_roles(["GRID_ROLES NONE"],None,board))
+        trial["edges"]=[{"sources":[a,c]}]
+        extended=[rows[0].replace("2 2","2 3"),*rows[1:],"GRID_ROLE_SCORE 32769 4 .4 .4 .8 .8 0"]
+        self.assertEqual(w.admit_roles(extended,trial,board)["switches"],[b])
+        with self.assertRaises(ValueError):
+            w.admit_roles(rows,trial,board)
+        with self.assertRaises(ValueError):
+            w.admit_roles(extended[:-1]+[extended[-1][:-1]+"1"],trial,board)
+
+    def test_single_grid_energy_requires_complete_positive_role_evidence(self):
+        import copy
+        import music_layer_conflict_trial as layer
+        a,b,c,d=([4,32769,i] for i in (2,3,4,5))
+        def pair(rival,bins):
+            return {"rival":rival,"regions":[3,0],"separate_regions":False,
+                    "bins":bins,"shared":sum(x[0] for x in bins),
+                    "proposed_only":sum(x[1] for x in bins),"rival_only":sum(x[2] for x in bins)}
+        trial={"strict":a,"preserved_pair":False,
+               "edges":[{"sources":[b,c],"measured":True,"distinct":False}],
+               "frame_witness":{"source":a,"observed":40,"pairs":[
+                   pair(b,[[1,2,3,4],[1,4,1,4],[1,3,2,4],[1,3,2,4]]),
+                   pair(c,[[1,3,2,4] for _ in range(4)])]},
+               "grid_roles":{"source":a,"switches":[],"profiles":[
+                   {"source":key,"scores":[score]*4} for key,score in
+                   ((a,.8),(b,.4),(c,.5),(d,.6))]}}
+        self.assertIsNone(layer.guarded_single_grid(trial))
+        self.assertEqual(layer.energy_single_grid(trial),a)
+        for modify in (
+            lambda t:t.update(preserved_pair=True),
+            lambda t:t["edges"][0].update(distinct=True),
+            lambda t:t["edges"][0].update(measured=False),
+            lambda t:t["frame_witness"]["pairs"][0].update(regions=[3,1]),
+            lambda t:t["frame_witness"]["pairs"][0].update(regions=[0,0]),
+            lambda t:t["frame_witness"]["pairs"][0].update(separate_regions=True),
+            lambda t:t["frame_witness"]["pairs"].pop(),
+            lambda t:t["frame_witness"]["pairs"][0].update(bins=[[1,1,4,4],[1,5,0,4],[1,3,2,4],[1,3,2,4]]),
+            lambda t:t["grid_roles"].update(switches=[d]),
+            lambda t:t["grid_roles"].update(source=b),
+            lambda t:t["grid_roles"]["profiles"].pop(1),
+            lambda t:t["grid_roles"]["profiles"][1].update(source=c),
+            lambda t:t["grid_roles"]["profiles"][2]["scores"].__setitem__(1,.8),
+            lambda t:t["grid_roles"]["profiles"][2]["scores"].__setitem__(1,0),
+            lambda t:t["grid_roles"]["profiles"][3]["scores"].__setitem__(1,.9)):
+            changed=copy.deepcopy(trial);modify(changed)
+            self.assertIsNone(layer.energy_single_grid(changed))
+        incumbent=copy.deepcopy(trial)
+        incumbent["frame_witness"]["pairs"][0]=pair(b,[[1,3,2,4]]*4)
+        incumbent["grid_roles"]["profiles"][3]["scores"]=[.9]*4
+        self.assertEqual(layer.energy_single_grid(incumbent),a)
 
     def test_conflict_frame_witness_complete_source_partition(self):
         import music_conflict_frame_witness as w
@@ -433,8 +481,9 @@ class PulseResearchTests(unittest.TestCase):
             "LAYER_WITNESS 32769 2 12 1 2 3 4 5 6 7 8 9 10 11 12",
             "WITNESS_SOURCE 32769 2 10 1 2 3 4 5 6 7 8 9 10",
             "WITNESS_SOURCE 32769 3 4 1 2 3 4",
-            "WITNESS_REGIONS 32769 3 1 0","GRID_ROLES 32769 2 2",
-            "GRID_ROLE_SCORE 32769 2 .8 .8 .8 .8 0","GRID_ROLE_SCORE 32769 4 .4 .4 .4 .4 0",rows[-1]]
+            "WITNESS_REGIONS 32769 3 1 0","GRID_ROLES 32769 2 3",
+            "GRID_ROLE_SCORE 32769 2 .8 .8 .8 .8 0","GRID_ROLE_SCORE 32769 3 .5 .5 .5 .5 0",
+            "GRID_ROLE_SCORE 32769 4 .4 .4 .4 .4 0",rows[-1]]
         result=run(conflict)
         self.assertIsNone(result[3]["profile"])
         self.assertIsNone(result[3]["after"]["bpm"])
