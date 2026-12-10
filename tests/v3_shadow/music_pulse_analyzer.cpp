@@ -1,5 +1,10 @@
 // Public synthetic development only: fixed PCM16LE stdin, no labels or path.
 #include "rhythm_pulse_research_receipt.hpp"
+#ifdef ST3_TRIAL_LATE
+#include "rhythm_late_selection.hpp"
+#include "rhythm_pause_trial.hpp"
+#include "rhythm_pause_conflict.hpp"
+#endif
 #include <iostream>
 #include <iomanip>
 #include <locale>
@@ -16,12 +21,28 @@ int main(){try{
  smart_tempo::rhythm_pulse_research::ResearchEvidence evidence;
  smart_tempo::rhythm_pulse_research::AssessmentTrace trace;
  std::optional<smart_tempo::rhythm_pulse_research::LayerTrial> trial;
+#ifdef ST3_TRIAL_LATE
+ smart_tempo::rhythm_late_selection::Trial late;
+ smart_tempo::rhythm_pause_trial::Trial pause;
+ smart_tempo::rhythm_pause_conflict::Report active_conflict;
+#ifdef ST3_TRIAL_ROLE_CONTEXT
+ smart_tempo::rhythm_pause_conflict::RoleGuard role_guard;
+#endif
+#endif
  // Portable-only direct comparisons; the original engine and P9 guard are unchanged.
  struct Witness {Identity rival;unsigned proposed_regions,rival_regions;};
  std::vector<Witness> witnesses;
  ShadowSession session(rate,1,frames);session.push(0,pcm.data(),pcm.size());
  const auto r=session.finish([&](const ShadowResult& captured,const FeatureRun& raw,GlobalMeasurements& measured,const Checkpoint& checkpoint){
   evidence=smart_tempo::rhythm_pulse_research::collect_research(captured,raw,measured,checkpoint,&trace);
+#ifdef ST3_TRIAL_LATE
+  late=smart_tempo::rhythm_late_selection::collect(captured,raw,measured,evidence,checkpoint);
+  pause=smart_tempo::rhythm_pause_trial::collect(captured,raw,measured,evidence,checkpoint);
+  active_conflict=smart_tempo::rhythm_pause_conflict::collect(captured,pause,measured,evidence,checkpoint);
+#ifdef ST3_TRIAL_ROLE_CONTEXT
+  role_guard=smart_tempo::rhythm_pause_conflict::compare_roles(captured,pause,evidence,checkpoint);
+#endif
+#endif
   trial=smart_tempo::rhythm_pulse_research::resolve_conflicts(captured,raw,measured,evidence.pulse,evidence.strict,trace,checkpoint);
   if(trial&&trial->strict){
    namespace research=smart_tempo::rhythm_pulse_research;
@@ -111,6 +132,14 @@ int main(){try{
   }
   for(const auto& w:witnesses)std::cout<<"WITNESS_REGIONS "<<w.rival.analysis<<' '<<w.rival.serial<<' '<<w.proposed_regions<<' '<<w.rival_regions<<'\n';
  }
+#ifdef ST3_TRIAL_LATE
+ smart_tempo::rhythm_pause_trial::write(std::cout,pause,r.views.at(4).global.onsets.at(0));
+ smart_tempo::rhythm_pause_conflict::write(std::cout,active_conflict,r.views.at(4).global.onsets.at(0));
+ smart_tempo::rhythm_late_selection::write(std::cout,late);
+#ifdef ST3_TRIAL_ROLE_CONTEXT
+ smart_tempo::rhythm_pause_conflict::write_roles(std::cout,role_guard);
+#endif
+#endif
  std::cout<<"COMPLETE "<<frames<<'\n';
  return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

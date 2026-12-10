@@ -15,10 +15,17 @@ import tempfile
 from time import perf_counter
 import music_matrix as matrix
 import music_prospective_matrix as prospective
+import music_late_trial as late_trial
+import music_pause_trial as pause_trial
+import music_pause_conflict as active_conflict
+import music_role_context as roles
+import music_role_controls as role_controls
+from functools import partial
 
 ROOT=Path(__file__).resolve().parent
 ARMS=(("R01",("ST3_TRIAL_PHASE",)),("R02",("ST3_TRIAL_ONSETS",)),
-      ("A1",("ST3_TRIAL_PHASE","ST3_TRIAL_ONSETS")))
+      ("A1",("ST3_TRIAL_PHASE","ST3_TRIAL_ONSETS")),
+      ("R03_ROLE_CONTEXT",("ST3_TRIAL_PHASE","ST3_TRIAL_ROLE_CONTEXT")))
 
 def project(original,stress):
     result=[]
@@ -77,7 +84,9 @@ def category(r):
         return s
     raise ValueError("unknown front-end outcome")
 
-def summarize(arm,baseline,rows,seconds):
+def summarize(arm,baseline,rows,seconds,*,reference_arm="A0"):
+    if reference_arm not in ("A0","R01") or (reference_arm=="R01")!=(arm=="R03_ROLE_CONTEXT_VS_R01"):
+        raise ValueError("front-end comparison reference arm")
     keys=("id","family","kind","pcm")
     if [tuple(x[k] for k in keys) for x in baseline]!=[tuple(x[k] for k in keys) for x in rows]:
         raise ValueError("front-end paired PCM or inventory drift")
@@ -107,7 +116,8 @@ def summarize(arm,baseline,rows,seconds):
     report={"schema":"v3_frontend_ablation_v1","arm":arm,"cases":len(rows),
             "pcm_manifest_sha256":hashlib.sha256("\n".join(x["pcm"] for x in rows).encode("ascii")).hexdigest(),
             "result_sha256":digest,"counts":{k:dict(v) for k,v in counts.items()},
-            "paired_vs_A0":{k:dict(v) for k,v in paired.items()},
+            "reference_arm":reference_arm,
+            "paired_vs_"+reference_arm:{k:dict(v) for k,v in paired.items()},
             "matrix_wall_seconds":seconds,"timing_scope":"render_capture_admission_scoring_parallel_not_DSP",
             "native":"NOT_RUN","blind_holdout":"NO","product_change":"NONE","acceptance":"NOT_ATTESTED"}
     # Log paired category changes with actual BPMs, not an unexplained net
@@ -133,7 +143,7 @@ def structure_rows(arm,original,stress,projected):
     Prospective v1 reports scored pairs only for dual_layer; account for
     every emitted pair here, including unexpected pairs outside that class.
     """
-    if arm not in ("A0","R01","R02","A1"):
+    if arm not in ("A0",*(name for name,_ in ARMS)):
         raise ValueError("structure unknown capture arm")
     if len(original)!=1000 or len(stress)!=300 or len(projected)!=1300:
         raise ValueError("structure exact cohort extent")
@@ -204,7 +214,29 @@ def r01_pair_only(baseline,phase):
             rows.append(dict(a))
     return rows
 
-def summarize_structure(arm,baseline,rows):
+def r03_pair_only(baseline,phase,context):
+    """Extend R01's pair-only projection with exact R03 source witnesses.
+
+    Keep A0 terminal/P4P6 results and all incumbent A0/R01 pair objects.
+    Only a missing pair may be filled from the separate R03 capture;
+    every scalar path in all three captures must abstain. No reference
+    label, correctness, family or matching BPM decides whether to fill.
+    This is a downstream research projection, not a single-pass engine.
+    """
+    rows=r01_pair_only(baseline,phase)
+    paired_structure_identity(baseline,context)
+    for a,b,c,r in zip(baseline,phase,context,rows):
+        if c["source_arm"]!=("R03_ROLE_CONTEXT" if c["pair_sources"] is not None else None):
+            raise ValueError("structure foreign source arm")
+        if (r["pair_sources"] is None and c["pair_sources"] is not None and
+                all(x[k]["bpm"] is None for x in (a,b,c) for k in ("terminal","p4p6"))):
+            r.update(pair_sources=c["pair_sources"],pair_status=c["pair_status"],
+                     source_arm=c["source_arm"])
+    return rows
+
+def summarize_structure(arm,baseline,rows,*,reference_arm="A0"):
+    if reference_arm not in ("A0","R01") or (reference_arm=="R01")!=(arm=="R03_ROLE_CONTEXT_VS_R01"):
+        raise ValueError("structure comparison reference arm")
     paired_structure_identity(baseline,rows)
     counts=defaultdict(Counter)
     paired=defaultdict(Counter)
@@ -223,13 +255,13 @@ def summarize_structure(arm,baseline,rows):
               "prospective/scalar":180,"prospective/pair_reference":30,"prospective/non_scalar":90}
     if any(counts[k]["cases"]!=n for k,n in expected.items()):
         raise ValueError("structure denominator mismatch")
-    if arm=="R01_PAIR_ONLY" and any(a[k]!=b[k] for a,b in zip(baseline,rows) for k in ("terminal","p4p6")):
+    if arm in ("R01_PAIR_ONLY","R03_PAIR_ONLY") and any(a[k]!=b[k] for a,b in zip(baseline,rows) for k in ("terminal","p4p6")):
         raise ValueError("structure scalar projection drift")
     # Preserve case-level changed-source witnesses without relabeling them
     # as a single capture. Only public, deterministic synthetic inputs.
     for a,b in zip(baseline,rows):
         if (b["pair_status"]=="unexpected_pair" or
-                (arm=="R01_PAIR_ONLY" and b["source_arm"]=="R01")):
+                (arm in ("R01_PAIR_ONLY","R03_PAIR_ONLY") and b["source_arm"] in ("R01","R03_ROLE_CONTEXT"))):
             print(json.dumps({"schema":"v3_frontend_structure_role_witness_v1",
                               "arm":arm,"id":b["id"],"family":b["family"],
                               "pcm":b["pcm"],"pair_status":b["pair_status"],
@@ -240,7 +272,8 @@ def summarize_structure(arm,baseline,rows):
                                     for x in rows).encode("ascii")).hexdigest()
     report={"schema":"v3_frontend_structure_roles_v1","arm":arm,"cases":len(rows),
             "counts":{k:dict(v) for k,v in counts.items()},
-            "paired_vs_A0":{k:dict(v) for k,v in paired.items()},
+            "reference_arm":reference_arm,
+            "paired_vs_"+reference_arm:{k:dict(v) for k,v in paired.items()},
             "pcm_manifest_sha256":hashlib.sha256("\n".join(x["pcm"] for x in rows).encode("ascii")).hexdigest(),
             "result_sha256":digest,"capture_scope":"separate_source_boards_same_pcm",
             "timing_scope":"projection_only_not_single_pass_DSP",
@@ -257,19 +290,38 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm):
     with tempfile.TemporaryDirectory(prefix="st-v3-frontend-") as work:
         for arm,defines in ARMS:
             binary=Path(work)/arm
+            extra=("ST3_TRIAL_LATE",) if arm in ("R01","R03_ROLE_CONTEXT") else ()
+            capture=partial(analyze_pcm,role_context_expected=True) if arm=="R03_ROLE_CONTEXT" else analyze_pcm
             subprocess.run([cxx,"-std=c++17","-O2","-Wall","-Wextra","-Wpedantic","-Werror",
-                            *("-D"+name for name in defines),str(ROOT/"music_pulse_analyzer.cpp"),"-o",str(binary)],
+                            *("-D"+name for name in defines+extra),str(ROOT/"music_pulse_analyzer.cpp"),"-o",str(binary)],
                            check=True,timeout=300)
             start=perf_counter()
             with ThreadPoolExecutor(max_workers=jobs) as pool:
-                rows=list(pool.map(lambda c:analyze_pcm(binary,matrix.render(c),c),matrix.cases()))
-            prospective_rows=prospective.evaluate(binary,analyze_pcm,jobs)
+                rows=list(pool.map(lambda c:capture(binary,matrix.render(c),c),matrix.cases()))
+            prospective_rows=prospective.evaluate(binary,capture,jobs)
             seconds=perf_counter()-start
             projected=project(rows,prospective_rows)
             summarize(arm,baseline,projected,seconds)
             structured=structure_rows(arm,rows,prospective_rows,projected)
             summarize_structure(arm,baseline_structure,structured)
+            if arm=="R03_ROLE_CONTEXT":
+                summarize("R03_ROLE_CONTEXT_VS_R01",r01_projected,projected,seconds,reference_arm="R01")
+                summarize_structure("R03_ROLE_CONTEXT_VS_R01",r01_structure,structured,reference_arm="R01")
+                pair_only=r03_pair_only(baseline_structure,r01_structure,structured)
+                summarize_structure("R03_PAIR_ONLY",baseline_structure,pair_only)
+                del pair_only
+                roles.summarize(r01_roles,roles.project(rows,prospective_rows,projected,structured,guarded=True))
+                active_conflict.evaluate_controls(binary,capture,jobs,projected,arm="R03",baseline=r01_controls)
+                role_controls.summarize(r01_new_controls,role_controls.evaluate(binary,capture,jobs,True))
             if arm=="R01":
+                r01_projected=projected
+                r01_structure=structured
+                late_trial.summarize(rows,prospective_rows,projected)
+                pause_trial.summarize(rows,prospective_rows,projected)
+                active_conflict.summarize(rows,prospective_rows)
+                r01_controls=active_conflict.evaluate_controls(binary,analyze_pcm,jobs,projected,return_rows=True)
+                r01_roles=roles.project(rows,prospective_rows,projected,structured)
+                r01_new_controls=role_controls.evaluate(binary,analyze_pcm,jobs,False)
                 pair_only=r01_pair_only(baseline_structure,structured)
                 summarize_structure("R01_PAIR_ONLY",baseline_structure,pair_only)
                 del pair_only

@@ -296,12 +296,29 @@ class V3NativeWorkflowContract(unittest.TestCase):
             self.assertIn("& $pythonExe -m unittest", native_workflow)
             self.assertNotRegex(native_workflow, r"(?m)^\s+python(?:\s|$)")
 
+    def test_new_role_controls_are_mandatory_without_global_r03_activation(self):
+        step=WORKFLOW.split("Compile and run original role and phase-path controls on MSVC Win32 and x64",1)[1].split(
+            "Run real Win32 foobar2000 decoder",1)[0]
+        for token in ("'test_phase_path','test_shadow'", "@('x86','x64')",
+                      "if ($LASTEXITCODE -ne 0)", "$match.Success",
+                      "Original control assertion count mismatch",
+                      "Role/phase assertion extent differs across architectures",
+                      "SCOPE=ISOLATED_CPP_NOT_FOOBAR_R03"):
+            self.assertIn(token,step)
+        self.assertNotIn("continue-on-error",step)
+        build=WORKFLOW.split("Build isolated v3 probe DLLs for Win32 and x64",1)[1].split(
+            "Compile and run original P4 research regressions",1)[0]
+        self.assertIn("/DST3_TRIAL_PHASE",build)
+        self.assertNotIn("/DST3_TRIAL_ROLE_CONTEXT",build)
+        self.assertNotIn("/DST3_TRIAL_LATE",build)
+        self.assertNotIn("/DST3_TRIAL_ONSETS",build)
+
     def test_exact_reviewed_engine_commit_and_imported_subtree_are_pinned(self):
-        commit = "6a8415a7fef9ccb25c62c624e06a455d20a5e876"
+        commit = "3bb8cffedd69a62a25977866cdfbb70054224cf2"
         self.assertIn(f"V3_ENGINE_SHA: {commit}", WORKFLOW)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', SCORECARD)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', RECEIPT_AUDIT)
-        self.assertIn("if ($tree -cne 'bb4ba123cd1e2a6c632d20c53ba637e55a24537d')", WORKFLOW)
+        self.assertIn("if ($tree -cne 'de883657ff666e59783ffcdf91ed39b1b9a143c9')", WORKFLOW)
 
     def test_r01_mode_is_compiled_only_into_native_v3_and_attested_by_host(self):
         step=WORKFLOW.split("Build isolated v3 probe DLLs for Win32 and x64",1)[1].split(

@@ -7,6 +7,9 @@ import unittest
 from unittest.mock import patch
 import music_frontend_trial as frontend
 import music_pulse_research as pulse
+import music_late_trial as late
+import music_pause_trial as pause
+import music_pause_conflict as active
 
 def captures():
     def observation(case,kind):
@@ -104,6 +107,37 @@ class FrontendTrialTests(unittest.TestCase):
         self.assertEqual(c["prospective/non_scalar"]["cases"],90)
         self.assertEqual(c["original/pair_reference"]["missing_pair"],200)
 
+    def test_all_configured_capture_arms_and_explicit_r01_comparison(self):
+        original,stress=captures()
+        sources=[[4,32769,1],[4,32769,2]]
+        original[600][0].update(strict_layer_sources=sources,
+                                strict_layer_outcome="correct_pair")
+        projected=frontend.project(original,stress)
+        structures={}
+        for arm in ("A0",*(name for name,_ in frontend.ARMS)):
+            structures[arm]=frontend.structure_rows(arm,original,stress,projected)
+            self.assertEqual(structures[arm][600]["source_arm"],arm)
+            self.assertIsNone(structures[arm][0]["source_arm"])
+        for bad in ("foreign","R01_PAIR_ONLY","R03_ROLE_CONTEXT_VS_R01"):
+            with self.assertRaisesRegex(ValueError,"unknown capture arm"):
+                frontend.structure_rows(bad,original,stress,projected)
+        name="R03_ROLE_CONTEXT_VS_R01"
+        with contextlib.redirect_stdout(io.StringIO()):
+            scalar=frontend.summarize(name,projected,projected,1.,reference_arm="R01")
+            pair=frontend.summarize_structure(name,structures["R01"],
+                         structures["R03_ROLE_CONTEXT"],reference_arm="R01")
+        for report in (scalar,pair):
+            self.assertEqual(report["reference_arm"],"R01")
+            self.assertIn("paired_vs_R01",report)
+            self.assertNotIn("paired_vs_A0",report)
+        self.assertEqual(pair["counts"]["original/pair_reference"]["source_R03_ROLE_CONTEXT"],1)
+        with self.assertRaisesRegex(ValueError,"comparison reference arm"):
+            frontend.summarize(name,projected,projected,1.)
+        with self.assertRaisesRegex(ValueError,"comparison reference arm"):
+            frontend.summarize_structure(name,structures["R01"],structures["R03_ROLE_CONTEXT"])
+        with self.assertRaisesRegex(ValueError,"comparison reference arm"):
+            frontend.summarize("A1",projected,projected,1.,reference_arm="R01")
+
     def test_r01_structure_only_preserves_both_scalar_paths_and_capture_arm(self):
         original,stress=captures()
         projected=frontend.project(original,stress)
@@ -133,6 +167,54 @@ class FrontendTrialTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"structure paired identity"):
             frontend.r01_pair_only(base,r01)
 
+    def test_r03_pair_only_retains_incumbents_and_all_scalar_paths(self):
+        original,stress=captures()
+        projected=frontend.project(original,stress)
+        a,b,c=[frontend.structure_rows(arm,original,stress,projected)
+               for arm in ("A0","R01","R03_ROLE_CONTEXT")]
+        def pair(rows,i,arm,serial,status="correct_pair"):
+            rows[i].update(pair_sources=[[4,32769,serial],[4,32769,serial+1]],
+                           pair_status=status,source_arm=arm)
+        pair(a,600,"A0",1,"unexpected_pair")
+        pair(b,600,"R01",3)
+        pair(c,600,"R03_ROLE_CONTEXT",5)
+        pair(b,601,"R01",7)
+        pair(c,601,"R03_ROLE_CONTEXT",9)
+        pair(c,602,"R03_ROLE_CONTEXT",11)
+        # Neither correct labels nor the scalar-reference class is a gate.
+        pair(c,0,"R03_ROLE_CONTEXT",13,"unexpected_pair")
+        # A scalar in any of the three captures and in either output
+        # path prevents a new R03 pair. Preserve every original scalar.
+        for i,(rows,key) in enumerate(((r,k) for r in (a,b,c)
+                                      for k in ("terminal","p4p6")),603):
+            pair(c,i,"R03_ROLE_CONTEXT",20+2*(i-603))
+            rows[i][key]=dict(rows[i][key],bpm=120.,result="correct")
+        before=copy.deepcopy((a,b,c))
+        combined=frontend.r03_pair_only(a,b,c)
+        self.assertEqual((a,b,c),before)
+        self.assertEqual(combined[600],a[600])
+        self.assertEqual(combined[601]["pair_sources"],b[601]["pair_sources"])
+        self.assertEqual(combined[601]["source_arm"],"R01")
+        self.assertEqual(combined[602]["pair_sources"],c[602]["pair_sources"])
+        self.assertEqual(combined[602]["source_arm"],"R03_ROLE_CONTEXT")
+        self.assertEqual(combined[0]["pair_status"],"unexpected_pair")
+        self.assertTrue(all(combined[i]["pair_sources"] is None for i in range(603,609)))
+        self.assertTrue(all(x[k]==y[k] for x,y in zip(a,combined) for k in ("terminal","p4p6")))
+        with contextlib.redirect_stdout(io.StringIO()):
+            report=frontend.summarize_structure("R03_PAIR_ONLY",a,combined)
+        self.assertEqual(report["counts"]["original/pair_reference"]["source_R03_ROLE_CONTEXT"],1)
+        self.assertEqual(report["counts"]["original/scalar"]["unexpected_pair"],1)
+        mutated=copy.deepcopy(combined)
+        mutated[602]["p4p6"]=dict(mutated[602]["p4p6"],bpm=120.,result="correct")
+        with self.assertRaisesRegex(ValueError,"scalar projection drift"):
+            frontend.summarize_structure("R03_PAIR_ONLY",a,mutated)
+        for changes,pattern in (({"pcm":"0"*64},"paired identity"),
+                                ({"source_arm":"R01"},"foreign source arm")):
+            bad=copy.deepcopy(c)
+            bad[602].update(changes)
+            with self.assertRaisesRegex(ValueError,pattern):
+                frontend.r03_pair_only(a,b,bad)
+
     def test_structure_rejects_missing_duplicate_foreign_and_mislabeled_sources(self):
         original,stress=captures()
         projected=frontend.project(original,stress)
@@ -156,6 +238,370 @@ class FrontendTrialTests(unittest.TestCase):
         r01[0].update(pair_sources=[[4,32769,1],[4,32769,2]],source_arm="A1",pair_status="unexpected_pair")
         with self.assertRaisesRegex(ValueError,"foreign source arm"):
             frontend.r01_pair_only(base,r01)
+
+    def test_late_role_receipt_and_independent_section_replay(self):
+        board={(4,32769,1):120.,(4,32769,2):60.}
+        local=" ".join(f"{32770+i} 1" for i in range(7))
+        def role(serial,bpm,scores):
+            return f"LATE_ROLE 32769 {serial} {bpm} eligible 1 .8 1.5 1 7 4 {local} {scores}"
+        good=["LATE_HEADER unique_role 2 32769 1",
+              role(1,120,".8 .8 .8 .8"),role(2,60,".5 .5 .5 .5")]
+        self.assertEqual(late.admit(good,board)["source"],[4,32769,1])
+        for bad in ([good[0],good[2],good[1]],good[:-1],
+                    [good[0].replace("32769 1","32769 2"),*good[1:]],
+                    [good[0],good[1].replace("32770 1","32799 1"),good[2]],
+                    [good[0],good[1].replace("120","121",1),good[2]],
+                    [good[0],good[1],role(2,60,".79 .79 .79 .79")],
+                    [good[0],good[1],role(2,60,".5 .5 .9 .9")]):
+            with self.assertRaises(ValueError):
+                late.admit(bad,board)
+        held=["LATE_HEADER no_unique_role 2 0 0",good[1],
+              role(2,60,".5 .5 .9 .9")]
+        self.assertIsNone(late.admit(held,board)["source"])
+        spread=f"LATE_ROLE 32769 2 60 rate_variation 1 .8 1.5 0 7 0 {local}"
+        self.assertEqual(late.admit([good[0],good[1],spread],board)["source"],[4,32769,1])
+        with self.assertRaises(ValueError):
+            late.admit([good[0],good[1],spread.replace("1 .8","1 .3")],board)
+        self.assertEqual(late.split("original\n"+"\n".join(good)+"\nCOMPLETE 384000"),
+                         ("original\nCOMPLETE 384000",good))
+        with self.assertRaises(ValueError):
+            late.split("original\n"+good[1]+"\nCOMPLETE 384000")
+
+    def test_pause_receipt_replays_pcm_and_preserves_competing_role(self):
+        from array import array
+        import sys
+        rate=frontend.matrix.RATE
+        a,b=6*rate,10*rate
+        radius=int(.045*rate);guard=2*radius
+        lo,hi=a+guard,b-guard
+        samples=array("h",[3277])*frontend.matrix.FRAMES
+        # Leave margins so the entire FFT support inside the quiet interval
+        # has low energy. Adjacent event windows remain high-energy.
+        samples[a+radius+256:b-radius-256]=array("h",[10])*(b-a-2*radius-512)
+        if sys.byteorder!="little":
+            samples.byteswap()
+        pcm=samples.tobytes()
+        peak=pause.pcm_peak(pcm,lo,hi)
+        left=pause.pcm_peak(pcm,a-radius,a+radius+1)
+        right=pause.pcm_peak(pcm,b-radius,b+radius+1)
+        self.assertLessEqual(peak,.1*min(left,right))
+        board={(4,32769,1):120.,(4,32769,2):60.}
+        gap=f"PAUSE_GAP {a} {b} {lo} {hi} {peak} {left} {right}"
+        bins=pause.bin_count(pause.spans([dict(begin=lo,end=hi)]))
+        first=f"PAUSE_ROLE 32769 1 120 eligible 1 {bins} "+" ".join([".8"]*bins)
+        rival=f"PAUSE_ROLE 32769 2 60 eligible 0 {bins} "+" ".join([".5"]*bins)
+        events=f"PAUSE_EVENTS 2 {a} {b}"
+        good=["PAUSE_HEADER unique_role 1 2 32769 1 32769 1",events,gap,first,rival]
+        self.assertEqual(pause.admit(good,board,pcm)["source"],[4,32769,1])
+        for bad in ([good[0],events,gap.replace(str(lo),str(lo+1),1),first,rival],
+                    [good[0],events,f"PAUSE_GAP {a} {b} {lo} {hi} 0 {left} {right}",first,rival],
+                    [good[0],events,gap,first,rival.replace("32769 2","32769 3")],
+                    [good[0],events,gap,first,rival.replace(".5",".79")],
+                    [good[0],events,gap,first.replace("eligible 1","eligible 0"),rival],
+                    [good[0],gap,first,rival],
+                    [good[0],f"PAUSE_EVENTS 3 {a} {b}",gap,first,rival],
+                    [good[0],f"PAUSE_EVENTS 2 {b} {a}",gap,first,rival],
+                    [good[0],f"PAUSE_EVENTS 2 {a} {a}",gap,first,rival],
+                    [good[0],f"PAUSE_EVENTS 2 {a} {frontend.matrix.FRAMES}",gap,first,rival],
+                    [good[0],f"PAUSE_EVENTS 3 {a} {(a+b)//2} {b}",gap,first,rival],
+                    ["PAUSE_HEADER no_observed_pause 0 0 0 0 0 0",events]):
+            with self.assertRaises(ValueError):
+                pause.admit(bad,board,pcm)
+        held=["PAUSE_HEADER layer_structure_conflict 1 2 32769 1 0 0",events,gap,first,rival]
+        self.assertIsNone(pause.admit(held,board,pcm)["source"])
+        no_pause="PAUSE_HEADER no_observed_pause 0 0 0 0 0 0"
+        self.assertEqual(pause.admit([no_pause,"PAUSE_EVENTS 0"],board,pcm)["gaps"],[])
+        self.assertEqual(pause.admit([no_pause,f"PAUSE_EVENTS 3 {a} {(a+b)//2} {b}"],board,pcm)["gaps"],[])
+        text="original\n"+"\n".join(good)+"\nCOMPLETE 384000"
+        self.assertEqual(pause.split(text),("original\nCOMPLETE 384000",good))
+
+    def test_active_conflict_exact_sources_and_region_support(self):
+        rate=frontend.matrix.RATE
+        import math
+        def source(serial,bpm,frames):
+            period=60.*rate/bpm
+            phase=abs(sum(complex(math.cos(2*math.pi*(t%period)/period),
+                                  math.sin(2*math.pi*(t%period)/period))
+                          for t in frames))/len(frames)
+            return f"ACTIVE_SOURCE 32769 {serial} {bpm} {min(1.,len(frames)/(24*bpm/60))} {min(1.,phase)} {len(frames)/len(events)} {len(frames)} "+" ".join(map(str,frames))
+        # Two exact frame grids, with a real missing event interval.
+        a=[t for t in range(0,24*rate,8000) if not 8*rate<=t<12*rate]
+        b=[t for t in range(1000,24*rate,12000) if not 8*rate<=t<12*rate]
+        board={(4,32769,1):120.,(4,32769,2):80.}
+        events=sorted(set(a)|set(b))
+        t=dict(gaps=[dict(begin=8*rate,end=12*rate)],reason="layer_structure_conflict")
+        s1,s2=source(1,120.,a),source(2,80.,b)
+        regions=pause.spans(t["gaps"])
+        joint=[active.joint_frames({"frames":a,"bpm":120.},{"frames":b,"bpm":80.},span) for span in regions]
+        first=set(a)
+        spectral=[f"ACTIVE_EVENT {t} "+("1 0 0 0 0 0" if t in first else "0 0 0 1 0 0") for t in events]
+        edge="ACTIVE_EDGE 32769 1 32769 2 0 0 3 2 2 "+" ".join(f"{n} 1 1" for n in joint)
+        head=f"ACTIVE_HEADER 1 1 0 2 1 {len(events)}"
+        good=[head,*spectral,s1,s2,edge]
+        r=active.admit(good,t,board,events)
+        self.assertEqual(r["uncovered"],1)
+        self.assertTrue(all(x["sustained"] and x["distinct"] for x in r["edges"][0]["regions"]))
+        same=[f"ACTIVE_EVENT {t} 1 0 0 0 0 0" for t in events]
+        same_edge="ACTIVE_EDGE 32769 1 32769 2 0 0 3 2 2 "+" ".join(f"{n} 1 0" for n in joint)
+        r=active.admit([head,*same,s1,s2,same_edge],t,board,events)
+        self.assertTrue(all(x["measured"] and not x["distinct"] for x in r["edges"][0]["regions"]))
+        zeros=[f"ACTIVE_EVENT {t} 0 0 0 0 0 0" for t in events]
+        unmeasured="ACTIVE_EDGE 32769 1 32769 2 0 0 3 2 2 "+" ".join(f"{n} 0 0" for n in joint)
+        self.assertFalse(any(x["measured"] for x in active.admit([head,*zeros,s1,s2,unmeasured],t,board,events)["edges"][0]["regions"]))
+        for bad in ([head,*spectral,s2,s1,edge],good[:-1],
+                    [head,*spectral,s1,s2,edge.replace("32769 2","32769 9")],
+                    [head,*spectral,s1,s2,edge.replace(f"{joint[0]} 1 1",f"{joint[0]+1} 1 1",1)],
+                    [f"ACTIVE_HEADER 1 1 0 2 0 {len(events)}",*spectral,s1,s2],
+                    [head,*spectral,s1.replace(" 120.0 "," 121.0 ",1),s2,edge],
+                    [head,*spectral," ".join(s1.split()[:4]+["0","0","0"]+s1.split()[7:]),s2,edge],
+                    [head,*spectral,s1,s2,same_edge],
+                    [head,*same,s1,s2,edge],
+                    [head,*zeros,s1,s2,edge],
+                    [head,*spectral[1:],s1,s2,edge],
+                    [head,spectral[1],spectral[0],*spectral[2:],s1,s2,edge],
+                    [head,spectral[0].replace("1 0 0 0 0 0","nan 0 0 0 0 0"),*spectral[1:],s1,s2,edge]):
+            with self.assertRaises(ValueError):
+                active.admit(bad,t,board,events)
+        with self.assertRaises(ValueError):
+            active.admit(good,dict(t,reason="unique_role"),board,events)
+        self.assertEqual(active.split("original\n"+"\n".join(good)+"\nCOMPLETE 384000"),
+                         ("original\nCOMPLETE 384000",good))
+
+    def test_spectral_replay_against_original_cpp_kernel(self):
+        # Same deterministic comparison on each portable compiler. Compile
+        # only the original isolated classifier, not another analyzer.
+        from collections import Counter
+        import os
+        from pathlib import Path
+        import random
+        import subprocess
+        import tempfile
+        rng=random.Random(301216)
+        rows=[];expected=[];counts=Counter()
+        for i in range(600):
+            mode=i%6;end=1000
+            a=sorted(rng.sample(range(end),rng.randint(16,60)))
+            b=sorted(rng.sample(range(end),rng.randint(16,60)))
+            if mode==4:
+                b=a.copy()
+            if mode==5:
+                b=b[:3]
+            spectra={}
+            for t in sorted(set(a)|set(b)):
+                if mode==0:
+                    flux=[rng.random()*.02 for _ in range(6)]
+                    flux[0 if t in a else 3]=1
+                elif mode==1:
+                    flux=[1,0,0,0,0,0]
+                elif mode==2:
+                    flux=[0]*6
+                else:
+                    flux=[rng.random() for _ in range(6)]
+                spectra[t]=flux
+            result=active.spectral_replay({"frames":a},{"frames":b},(0,end),spectra)
+            expected.append(result);counts[result]+=1
+            rows.append(f"{end} {len(a)} {len(b)} {len(spectra)}\n"+
+                        " ".join(map(str,a))+"\n"+" ".join(map(str,b))+"\n"+
+                        "\n".join(str(t)+" "+" ".join(map(repr,f)) for t,f in spectra.items()))
+        self.assertEqual(counts,{(True,True):100,(True,False):200,(False,False):300})
+        harness=r"""#include "rhythm_layer_signature.hpp"
+#include <iostream>
+struct Event { std::uint64_t frame; std::array<double,6> flux; };
+int main(){
+ unsigned n;std::cin>>n;
+ while(n--){
+  std::uint64_t end;unsigned na,nb,ne;std::cin>>end>>na>>nb>>ne;
+  std::vector<std::uint64_t>a(na),b(nb);std::vector<Event>e(ne);
+  for(auto&t:a)std::cin>>t;
+  for(auto&t:b)std::cin>>t;
+  for(auto& x:e){std::cin>>x.frame;for(auto& f:x.flux)std::cin>>f;}
+  auto r=smart_tempo::rhythm_layers::layer_separation(a,b,e,0,end);
+  std::cout<<r.measured<<' '<<r.distinct<<'\n';
+ }
+}
+"""
+        with tempfile.TemporaryDirectory(prefix="st3-spectral-replay-") as work:
+            source=Path(work)/"compare.cpp";binary=Path(work)/"compare"
+            source.write_text(harness,encoding="utf-8")
+            env=dict(os.environ,ASAN_OPTIONS="halt_on_error=1:detect_leaks=1",
+                     UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
+            subprocess.run([os.environ.get("CXX","g++"),"-std=c++17","-Wall","-Wextra","-Wpedantic","-Werror",
+                            "-fsanitize=address,undefined","-fno-omit-frame-pointer","-no-pie",
+                            "-I",str(Path(__file__).resolve().parent),str(source),"-o",str(binary)],
+                           check=True,timeout=90,env=env)
+            actual=subprocess.run([str(binary)],input=str(len(rows))+"\n"+"\n".join(rows)+"\n",
+                                  text=True,capture_output=True,check=True,timeout=30,env=env)
+            self.assertEqual(actual.stderr,"")
+            self.assertEqual(actual.stdout.splitlines(),
+                             [f"{int(m)} {int(d)}" for m,d in expected])
+
+    def test_pcm_flux_replay_against_original_extractor(self):
+        from array import array
+        import math
+        import os
+        from pathlib import Path
+        import random
+        import subprocess
+        import sys
+        import tempfile
+        import music_pcm_flux_replay as replay
+        rng=random.Random(301217)
+        frames=frontend.matrix.FRAMES
+        samples=array("h")
+        for i in range(frames):
+            s=i//64000
+            if s==0:
+                v=0
+            elif s==1:
+                v=rng.randrange(-32768,32768)
+            elif s==2:
+                v=round(30000*math.sin(2*math.pi*100*i/16000))
+            elif s==3:
+                v=round(15000*(math.sin(2*math.pi*600*i/16000)+math.sin(2*math.pi*4000*i/16000)))
+            elif s==4:
+                v=32767 if i%799==0 else (-32768 if i%793==0 else 0)
+            else:
+                v=round(16000*math.sin(2*math.pi*3125*i/16000)*((i%8000)/8000))
+            samples.append(v)
+        if sys.byteorder!="little":
+            samples.byteswap()
+        pcm=samples.tobytes()
+        indices=sorted({1,2,4792,*rng.sample(range(3,4792),597)})
+        self.assertEqual(len(indices),600)
+        harness=r"""#include "rhythm_features.hpp"
+#include <fstream>
+#include <iostream>
+#include <iomanip>
+using namespace smart_tempo::rhythm_r1;
+int main(int argc,char** argv){
+ if(argc!=2)return 2;
+ constexpr unsigned rate=16000,frames=384000;
+ std::ifstream in(argv[1],std::ios::binary);
+ std::vector<unsigned char> bytes(frames*2);
+ if(!in.read(reinterpret_cast<char*>(bytes.data()),bytes.size()))return 3;
+ std::vector<float> pcm(frames);
+ for(unsigned i=0;i<frames;++i){int q=int(bytes[2*i])+(int(bytes[2*i+1])<<8);if(q>=32768)q-=65536;pcm[i]=float(q)/32768;}
+ Extractor ex(rate,1);ex.push(0,pcm.data(),pcm.size());auto f=ex.finish();
+ const auto& run=f.runs.at(0);
+ std::cout<<std::setprecision(17);
+ auto write=[](const char* tag,Frame t,const Band& flux){
+  std::cout<<tag<<' '<<t;for(double v:flux)std::cout<<' '<<v;std::cout<<'\n';
+ };
+ std::size_t i;while(std::cin>>i){const auto& x=run.frames.at(i);write("FEATURE",x.center,x.flux);}
+ for(const auto& e:events(run,f.rate,f.hop))write("EVENT",e.frame,e.flux);
+}
+"""
+        with tempfile.TemporaryDirectory(prefix="st3-pcm-flux-") as work:
+            source=Path(work)/"compare.cpp";binary=Path(work)/"compare"
+            input_file=Path(work)/"input.pcm"
+            input_file.write_bytes(pcm);source.write_text(harness,encoding="utf-8")
+            env=dict(os.environ,ASAN_OPTIONS="halt_on_error=1:detect_leaks=1",
+                     UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
+            subprocess.run([os.environ.get("CXX","g++"),"-std=c++17","-O1","-Wall","-Wextra","-Wpedantic","-Werror",
+                            "-fsanitize=address,undefined","-fno-omit-frame-pointer","-no-pie",
+                            "-I",str(Path(__file__).resolve().parent),str(source),"-o",str(binary)],
+                           check=True,timeout=90,env=env)
+            actual=subprocess.run([str(binary),str(input_file)],input="\n".join(map(str,indices))+"\n",
+                                  text=True,capture_output=True,check=True,timeout=30,env=env)
+            self.assertEqual(actual.stderr,"")
+        spectra={"FEATURE":{},"EVENT":{}}
+        for line in actual.stdout.splitlines():
+            tag,t,*flux=line.split()
+            self.assertEqual(len(flux),6)
+            self.assertNotIn(int(t),spectra[tag])
+            spectra[tag][int(t)]=list(map(float,flux))
+        self.assertEqual(list(spectra["FEATURE"]),[256+80*i for i in indices])
+        self.assertEqual(replay.verify(pcm,spectra["FEATURE"]),600)
+        self.assertGreater(len(spectra["EVENT"]),0)
+        self.assertEqual(replay.verify(pcm,spectra["EVENT"]),len(spectra["EVENT"]))
+        observed=spectra["FEATURE"]
+        t=next(t for t,v in observed.items() if max(v)>1e-6)
+        mutated=observed[t].copy();mutated[0]+=.001
+        for data,rows in ((pcm,{t:mutated}),(pcm,{t+1:observed[t]}),
+                          (pcm,{256:[0.]*6}),(pcm[:-2],{}),
+                          (bytes(len(pcm)),{t:observed[t]}),(pcm,{t:[float("nan")]*6}),
+                          (pcm,dict(reversed(list(observed.items())))),(pcm,{frames:[0.]*6})):
+            with self.assertRaises(ValueError):
+                replay.verify(data,rows)
+
+    def test_review_ii_new_control_inventory_and_default_pcm(self):
+        import music_role_controls as controls
+        plans={c[0]:c for c in frontend.matrix.cases()+frontend.prospective.cases()}
+        for cid in controls.PHASE_IDS:
+            c=plans[cid];original=cid.startswith("m1_")
+            render=frontend.matrix.render if original else frontend.prospective.render
+            self.assertEqual(render(c),render(c,secondary_offset=0. if original else .07))
+            self.assertNotEqual(render(c,secondary_offset=.035),render(c,secondary_offset=.14))
+        planned=list(controls.fixtures())
+        self.assertEqual(len(planned),36)
+        self.assertEqual(len({c[0] for c in planned}),36)
+        self.assertEqual(sum(c[3]=="pair_reference" for c in planned),28)
+        self.assertEqual(sum(c[3]=="scalar" for c in planned),8)
+        pcm=controls.accent_pcm(96.,.045,True,True,False)
+        self.assertEqual(pcm,controls.accent_pcm(96.,.045,True,True,False))
+        for a,b in ((4.6,7.9),(16.4,19.3)):
+            lo,hi=round(a*16000)*2,round(b*16000)*2
+            self.assertEqual(pcm[lo:hi],bytes(hi-lo))
+
+    def test_role_context_scoped_replay_and_incumbent(self):
+        import music_role_context as roles
+        rate=frontend.matrix.RATE
+        a=list(range(0,6*rate,rate//2))
+        b=list(range(1000,6*rate,3*rate//4))
+        events=sorted(set(a)|set(b))
+        x=(4,32769,2);y=(4,32769,3)
+        sources=[dict(id=x,bpm=120.,frames=a),dict(id=y,bpm=80.,frames=b)]
+        self.assertEqual(roles.regional_conflicts(sources,events,[(0,6*rate)]),[[0,list(x),list(y)]])
+        self.assertEqual(roles.regional_conflicts(sources,events,[(0,24*rate)]),[])
+        prior={"bpm":96.,"result":"correct"}
+        trial={"source":list(x),"outcome":{"bpm":192.,"result":"wrong"}}
+        self.assertEqual(roles.outcome(prior,trial,{"regional":[],"rivals":[{"source":[0,1,2]}]}),prior)
+        self.assertEqual(roles.outcome(prior,trial,{"regional":[[0,list(x),list(y)]],"rivals":[]}),prior)
+        self.assertEqual(roles.outcome(prior,trial,{"regional":[],"rivals":[]}),trial["outcome"])
+        self.assertEqual(roles.admit(["ROLE_HEADER 0 0"],{"source":None},{},[],[]),{"regional":[],"rivals":[]})
+        for rows in (["ROLE_HEADER 1 0","ROLE_REGION 0 32769 2 32769 3"],["ROLE_HEADER 1 0"]):
+            with self.assertRaises(ValueError):
+                roles.admit(rows,{"source":None},{},[],[])
+        self.assertEqual(roles.split("original\nROLE_HEADER 0 0\nCOMPLETE 384000"),
+                         ("original\nCOMPLETE 384000",["ROLE_HEADER 0 0"]))
+        raw=(4,32769,2);rival=(0,1,2)
+        board={raw:192.,rival:96.}
+        candidate=dict(source=list(raw),gaps=[dict(begin=8*rate,end=12*rate)])
+        # Local IDs are emitted source witnesses. Only their identity domain
+        # and the full rival global match support are replayable here.
+        matched=[t for t in range(0,24*rate,10000) if not 8*rate<=t<12*rate]
+        frames=" ".join(map(str,matched))
+        rival_line=f"ROLE_RIVAL 0 1 2 2 {len(matched)} {len(matched)} 2 3 4 5 {frames} {frames}"
+        raw_line="ACTIVE_SOURCE 32769 2 192 0 0 0 0"
+        good=["ROLE_HEADER 0 1",rival_line]
+        result=roles.admit(good,candidate,board,[],[raw_line])
+        self.assertEqual(result["rivals"][0]["source"],list(rival))
+        for bad in ([good[0],rival_line.replace("0 1 2","0 1 99",1)],
+                    [good[0],rival_line.replace("2 3 4 5","1 3 4 5",1)],
+                    [good[0],rival_line.rsplit(" ",1)[0]+" 383999"],
+                    ["ROLE_HEADER 0 2",rival_line,rival_line],
+                    ["ROLE_HEADER 0 1"]):
+            with self.assertRaises(ValueError):
+                roles.admit(bad,candidate,board,[],[raw_line])
+        with self.assertRaises(ValueError):
+            roles.admit(good,candidate,{raw:192.,rival:192.},[],[raw_line])
+
+    def test_compound_controls_preserve_all_unmuted_pcm(self):
+        controls=active.controls()
+        self.assertEqual(len(controls),116)
+        self.assertEqual(len({c[0] for _,c in controls}),116)
+        pcm=b"\x01\x02"*frontend.matrix.FRAMES
+        for v,intervals in ((0,((8,12),)),(1,((5,8),(16,19)))):
+            actual=active.mute(pcm,v);last=0
+            for a,b in intervals:
+                lo,hi=2*a*frontend.matrix.RATE,2*b*frontend.matrix.RATE
+                self.assertEqual(actual[last:lo],pcm[last:lo])
+                self.assertEqual(actual[lo:hi],bytes(hi-lo));last=hi
+            self.assertEqual(actual[last:],pcm[last:])
+        with self.assertRaises(ValueError):
+            active.mute(pcm,2)
+        with self.assertRaises(ValueError):
+            active.mute(pcm[:-1],0)
 
     def test_capture_admission_rejects_bad_identity_and_outcome(self):
         original,stress=captures()

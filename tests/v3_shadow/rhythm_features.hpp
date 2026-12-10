@@ -166,26 +166,32 @@ inline std::optional<double> observed_rms_peak(const FeatureRun& raw,Frame t,Fra
 struct Event {Frame frame; double strength; Band flux;};
 namespace feature_detail {
 inline std::vector<Event> events_range(Span decoded,FeatureIterator first,FeatureIterator last,
- std::uint32_t rate,std::size_t hop,const Checkpoint& checkpoint={}){
+ std::uint32_t rate,std::size_t hop,const Checkpoint& checkpoint={},
+ std::optional<std::pair<FeatureIterator,FeatureIterator>> context={}){
 
  WorkPoll poll(checkpoint);poll.check();
  // Index-based peak neighborhoods require consecutive observed hop centers.
  validate_feature_clock(rate,hop);validate_feature_range(decoded,first,last,hop,checkpoint);
  const auto count=std::size_t(last-first);
- std::vector<Event> e;if(count<3)return e;
+ std::vector<Event> e;if(!count||(!context&&count<3))return e;
+ const auto lo=context?context->first:first,hi=context?context->second:last;
+ if(lo>first||hi<last)throw std::invalid_argument("local peak context");
+ if(context)validate_feature_range(decoded,lo,hi,hop,checkpoint);
+ const auto offset=std::size_t(first-lo),limit=offset+count;
  // Band normalization is computed once per observed run; no oracle or metadata.
  Band peak{};for(auto it=first;it!=last;++it){poll.tick();const auto& f=*it;for(std::size_t b=0;b<bands;++b)peak[b]=std::max(peak[b],f.flux[b]);}
 #ifdef ST3_TRIAL_ONSETS
  peak=frontend_trial::block_reference(peak,first,last,std::size_t(6ULL*rate/hop),poll);
- std::vector<double> x;x.reserve(count);for(auto it=first;it!=last;++it){poll.tick();const auto& f=*it;double s=0;for(std::size_t b=0;b<bands;++b)if(peak[b]>1e-5)s+=std::min(1.,f.flux[b]/peak[b]);x.push_back(s/bands);}
+ std::vector<double> x;x.reserve(std::size_t(hi-lo));for(auto it=lo;it!=hi;++it){poll.tick();const auto& f=*it;double s=0;for(std::size_t b=0;b<bands;++b)if(peak[b]>1e-5)s+=std::min(1.,f.flux[b]/peak[b]);x.push_back(s/bands);}
 #else
- std::vector<double> x;x.reserve(count);for(auto it=first;it!=last;++it){poll.tick();const auto& f=*it;double s=0;for(std::size_t b=0;b<bands;++b)if(peak[b]>1e-5)s+=f.flux[b]/peak[b];x.push_back(s/bands);}
+ std::vector<double> x;x.reserve(std::size_t(hi-lo));for(auto it=lo;it!=hi;++it){poll.tick();const auto& f=*it;double s=0;for(std::size_t b=0;b<bands;++b)if(peak[b]>1e-5)s+=f.flux[b]/peak[b];x.push_back(s/bands);}
 #endif
- double max=*std::max_element(x.begin(),x.end());if(max<1e-4)return e;
+ // Normalize and threshold on the original support, not on the halo.
+ double max=*std::max_element(x.begin()+offset,x.begin()+limit);if(max<1e-4)return e;
  auto radius=std::max<std::size_t>(1,static_cast<std::size_t>(.035*rate/hop));
- for(std::size_t i=1;i+1<x.size();++i){poll.tick();if(x[i]<.12*max||x[i]<=x[i-1]||x[i]<x[i+1])continue;
+ for(std::size_t i=std::max<std::size_t>(1,offset);i<limit&&i+1<x.size();++i){poll.tick();if(x[i]<.12*max||x[i]<=x[i-1]||x[i]<x[i+1])continue;
   bool best=true;for(std::size_t j=i>radius?i-radius:0;j<std::min(x.size(),i+radius+1);++j){poll.tick();if(x[j]>x[i]||(x[j]==x[i]&&j<i)){best=false;break;}}
-  if(best){const auto& f=first[static_cast<std::ptrdiff_t>(i)];e.push_back({f.center,x[i],f.flux});}
+  if(best){const auto& f=lo[static_cast<std::ptrdiff_t>(i)];e.push_back({f.center,x[i],f.flux});}
  }poll.check();return e;
 }
 } // namespace feature_detail
