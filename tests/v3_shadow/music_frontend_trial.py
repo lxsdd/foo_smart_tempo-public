@@ -214,6 +214,26 @@ def r01_pair_only(baseline,phase):
             rows.append(dict(a))
     return rows
 
+def r03_pair_only(baseline,phase,context):
+    """Extend R01's pair-only projection with exact R03 source witnesses.
+
+    Keep A0 terminal/P4P6 results and all incumbent A0/R01 pair objects.
+    Only a missing pair may be filled from the separate R03 capture;
+    every scalar path in all three captures must abstain. No reference
+    label, correctness, family or matching BPM decides whether to fill.
+    This is a downstream research projection, not a single-pass engine.
+    """
+    rows=r01_pair_only(baseline,phase)
+    paired_structure_identity(baseline,context)
+    for a,b,c,r in zip(baseline,phase,context,rows):
+        if c["source_arm"]!=("R03_ROLE_CONTEXT" if c["pair_sources"] is not None else None):
+            raise ValueError("structure foreign source arm")
+        if (r["pair_sources"] is None and c["pair_sources"] is not None and
+                all(x[k]["bpm"] is None for x in (a,b,c) for k in ("terminal","p4p6"))):
+            r.update(pair_sources=c["pair_sources"],pair_status=c["pair_status"],
+                     source_arm=c["source_arm"])
+    return rows
+
 def summarize_structure(arm,baseline,rows,*,reference_arm="A0"):
     if reference_arm not in ("A0","R01") or (reference_arm=="R01")!=(arm=="R03_ROLE_CONTEXT_VS_R01"):
         raise ValueError("structure comparison reference arm")
@@ -235,13 +255,13 @@ def summarize_structure(arm,baseline,rows,*,reference_arm="A0"):
               "prospective/scalar":180,"prospective/pair_reference":30,"prospective/non_scalar":90}
     if any(counts[k]["cases"]!=n for k,n in expected.items()):
         raise ValueError("structure denominator mismatch")
-    if arm=="R01_PAIR_ONLY" and any(a[k]!=b[k] for a,b in zip(baseline,rows) for k in ("terminal","p4p6")):
+    if arm in ("R01_PAIR_ONLY","R03_PAIR_ONLY") and any(a[k]!=b[k] for a,b in zip(baseline,rows) for k in ("terminal","p4p6")):
         raise ValueError("structure scalar projection drift")
     # Preserve case-level changed-source witnesses without relabeling them
     # as a single capture. Only public, deterministic synthetic inputs.
     for a,b in zip(baseline,rows):
         if (b["pair_status"]=="unexpected_pair" or
-                (arm=="R01_PAIR_ONLY" and b["source_arm"]=="R01")):
+                (arm in ("R01_PAIR_ONLY","R03_PAIR_ONLY") and b["source_arm"] in ("R01","R03_ROLE_CONTEXT"))):
             print(json.dumps({"schema":"v3_frontend_structure_role_witness_v1",
                               "arm":arm,"id":b["id"],"family":b["family"],
                               "pcm":b["pcm"],"pair_status":b["pair_status"],
@@ -287,6 +307,9 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm):
             if arm=="R03_ROLE_CONTEXT":
                 summarize("R03_ROLE_CONTEXT_VS_R01",r01_projected,projected,seconds,reference_arm="R01")
                 summarize_structure("R03_ROLE_CONTEXT_VS_R01",r01_structure,structured,reference_arm="R01")
+                pair_only=r03_pair_only(baseline_structure,r01_structure,structured)
+                summarize_structure("R03_PAIR_ONLY",baseline_structure,pair_only)
+                del pair_only
                 roles.summarize(r01_roles,roles.project(rows,prospective_rows,projected,structured,guarded=True))
                 active_conflict.evaluate_controls(binary,capture,jobs,projected,arm="R03",baseline=r01_controls)
                 role_controls.summarize(r01_new_controls,role_controls.evaluate(binary,capture,jobs,True))

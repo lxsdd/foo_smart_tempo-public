@@ -167,6 +167,54 @@ class FrontendTrialTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"structure paired identity"):
             frontend.r01_pair_only(base,r01)
 
+    def test_r03_pair_only_retains_incumbents_and_all_scalar_paths(self):
+        original,stress=captures()
+        projected=frontend.project(original,stress)
+        a,b,c=[frontend.structure_rows(arm,original,stress,projected)
+               for arm in ("A0","R01","R03_ROLE_CONTEXT")]
+        def pair(rows,i,arm,serial,status="correct_pair"):
+            rows[i].update(pair_sources=[[4,32769,serial],[4,32769,serial+1]],
+                           pair_status=status,source_arm=arm)
+        pair(a,600,"A0",1,"unexpected_pair")
+        pair(b,600,"R01",3)
+        pair(c,600,"R03_ROLE_CONTEXT",5)
+        pair(b,601,"R01",7)
+        pair(c,601,"R03_ROLE_CONTEXT",9)
+        pair(c,602,"R03_ROLE_CONTEXT",11)
+        # Neither correct labels nor the scalar-reference class is a gate.
+        pair(c,0,"R03_ROLE_CONTEXT",13,"unexpected_pair")
+        # A scalar in any of the three captures and in either output
+        # path prevents a new R03 pair. Preserve every original scalar.
+        for i,(rows,key) in enumerate(((r,k) for r in (a,b,c)
+                                      for k in ("terminal","p4p6")),603):
+            pair(c,i,"R03_ROLE_CONTEXT",20+2*(i-603))
+            rows[i][key]=dict(rows[i][key],bpm=120.,result="correct")
+        before=copy.deepcopy((a,b,c))
+        combined=frontend.r03_pair_only(a,b,c)
+        self.assertEqual((a,b,c),before)
+        self.assertEqual(combined[600],a[600])
+        self.assertEqual(combined[601]["pair_sources"],b[601]["pair_sources"])
+        self.assertEqual(combined[601]["source_arm"],"R01")
+        self.assertEqual(combined[602]["pair_sources"],c[602]["pair_sources"])
+        self.assertEqual(combined[602]["source_arm"],"R03_ROLE_CONTEXT")
+        self.assertEqual(combined[0]["pair_status"],"unexpected_pair")
+        self.assertTrue(all(combined[i]["pair_sources"] is None for i in range(603,609)))
+        self.assertTrue(all(x[k]==y[k] for x,y in zip(a,combined) for k in ("terminal","p4p6")))
+        with contextlib.redirect_stdout(io.StringIO()):
+            report=frontend.summarize_structure("R03_PAIR_ONLY",a,combined)
+        self.assertEqual(report["counts"]["original/pair_reference"]["source_R03_ROLE_CONTEXT"],1)
+        self.assertEqual(report["counts"]["original/scalar"]["unexpected_pair"],1)
+        mutated=copy.deepcopy(combined)
+        mutated[602]["p4p6"]=dict(mutated[602]["p4p6"],bpm=120.,result="correct")
+        with self.assertRaisesRegex(ValueError,"scalar projection drift"):
+            frontend.summarize_structure("R03_PAIR_ONLY",a,mutated)
+        for changes,pattern in (({"pcm":"0"*64},"paired identity"),
+                                ({"source_arm":"R01"},"foreign source arm")):
+            bad=copy.deepcopy(c)
+            bad[602].update(changes)
+            with self.assertRaisesRegex(ValueError,pattern):
+                frontend.r03_pair_only(a,b,bad)
+
     def test_structure_rejects_missing_duplicate_foreign_and_mislabeled_sources(self):
         original,stress=captures()
         projected=frontend.project(original,stress)
