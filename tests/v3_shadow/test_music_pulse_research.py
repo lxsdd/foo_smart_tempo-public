@@ -289,6 +289,48 @@ class PulseResearchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             trial.conflict_topology(a,[],False)
 
+    def test_single_grid_releases_dominant_observed_pulse_not_conflict_aliases(self):
+        import copy
+        import music_layer_conflict_trial as layer
+        a,b,c=([4,32769,i] for i in (2,3,4))
+        def pair(rival):
+            return {"rival":rival,"regions":[3,0],"separate_regions":False,
+                    "bins":[[1,3,2,4] for _ in range(4)],
+                    "shared":4,"proposed_only":12,"rival_only":8}
+        # Disconnected/directly absent proposal remains eligible only when
+        # every endpoint is independently dominated in every quarter.
+        trial={"strict":a,"preserved_pair":False,
+               "edges":[{"sources":[b,c],"measured":True,"distinct":False}],
+               "frame_witness":{"source":a,"observed":40,"pairs":[pair(b),pair(c)]}}
+        self.assertEqual(layer.single_grid(trial),a)
+        reverse=copy.deepcopy(trial)
+        reverse["frame_witness"]["pairs"].reverse()
+        self.assertEqual(layer.single_grid(reverse),a)
+        for modify in (
+            lambda t:t.update(preserved_pair=True),
+            lambda t:t.update(strict=None),
+            lambda t:t.update(edges=[]),
+            lambda t:t["edges"][0].update(distinct=True),
+            lambda t:t["edges"][0].update(measured=False),
+            lambda t:t.update(frame_witness=None),
+            lambda t:t["frame_witness"].update(source=b),
+            lambda t:t["frame_witness"]["pairs"].pop(),
+            lambda t:t["frame_witness"]["pairs"][1].update(rival=b),
+            lambda t:t["frame_witness"]["pairs"][1].update(regions=[3,1]),
+            lambda t:t["frame_witness"]["pairs"][1].update(regions=[0,0]),
+            lambda t:t["frame_witness"]["pairs"][1].update(separate_regions=True),
+            lambda t:t["frame_witness"]["pairs"][0].update(shared=5),
+            lambda t:t["frame_witness"]["pairs"][0].update(bins=[[1,3,2,4]]*3),
+            lambda t:t["frame_witness"]["pairs"][0]["bins"][0].__setitem__(1,-1)):
+            changed=copy.deepcopy(trial)
+            modify(changed)
+            self.assertIsNone(layer.single_grid(changed))
+        # Equal total support is not sufficient: one losing quarter vetoes.
+        changed=copy.deepcopy(trial)
+        changed["frame_witness"]["pairs"][0]["bins"]=[[1,2,3,4],[1,4,1,4],[1,3,2,4],[1,3,2,4]]
+        self.assertIsNone(layer.single_grid(changed))
+        self.assertIsNone(layer.single_grid(None))
+
     def test_conflict_frame_witness_complete_source_partition(self):
         import music_conflict_frame_witness as w
         a,b,c=([4,32769,i] for i in (2,3,4))

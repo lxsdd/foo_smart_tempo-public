@@ -144,12 +144,50 @@ def admit(lines,receipt,trace):
             "preserved_pair":strict[3] is not None,"edges":edges,
             "energy_route":energy_trace["route"],"strict_gate":energy_trace["strict"]}
 
+def single_grid(trial):
+    """Research-only alternative using complete, admitted raw-frame witnesses.
+
+    Require exclusive regional corroboration and strict observed-event dominance
+    in every chronological quarter against every conflict endpoint, including
+    rivals not directly connected to the proposed source. Measured independent
+    spectral layers and preserved pairs are never overridden. No family,
+    reference BPM, source rank, or synthesized BPM enters this decision.
+    """
+    if trial is None or trial["strict"] is None or trial["preserved_pair"]:
+        return None
+    source=trial["strict"]
+    edges=trial["edges"]
+    if not edges or any(not e["measured"] or e["distinct"] for e in edges):
+        return None
+    witness=trial.get("frame_witness")
+    if witness is None or witness["source"]!=source:
+        return None
+    rivals={tuple(s) for edge in edges for s in edge["sources"]}-{tuple(source)}
+    pairs=witness["pairs"]
+    if not rivals or len(pairs)!=len(rivals) or {tuple(p["rival"]) for p in pairs}!=rivals:
+        return None
+    for p in pairs:
+        if not p["regions"][0] or p["regions"][1] or p["separate_regions"]:
+            return None
+        bins=p["bins"]
+        if len(bins)!=4 or any(len(row)!=4 or any(type(n) is not int or n<0 for n in row)
+                               for row in bins):
+            return None
+        if (sum(row[0] for row in bins)!=p["shared"] or
+            sum(row[1] for row in bins)!=p["proposed_only"] or
+            sum(row[2] for row in bins)!=p["rival_only"] or
+            sum(sum(row) for row in bins)!=witness["observed"]):
+            return None
+        if any(row[1]<=row[2] for row in bins):
+            return None
+    return source
+
 def evaluate(case,receipt,trial,transition):
     before=transition["after"]
     result={"case_id":case[0],"family":case[1],"pcm_sha256":transition["pcm_sha256"],
             "before":before["result"],"trial":trial,"pair_reference":len(matrix.reference(case))==2}
-    for arm in ("energy","strict","guarded"):
-        key=None if trial is None else trial[arm]
+    for arm in ("energy","strict","guarded","single_grid"):
+        key=single_grid(trial) if arm=="single_grid" else None if trial is None else trial[arm]
         if key is not None and before["bpm"] is not None:
             raise ValueError("layer trial cannot replace earlier scalar")
         bpm=None if key is None else receipt[0][0][2][tuple(key)]
@@ -247,3 +285,37 @@ def summarize(corpus,rows,baseline):
          "scope":"original raw matched-frame sets and existing exclusive regional witness",
          "region_reextraction":"NOT_INDEPENDENT","decision_change":"NONE","native":"NOT_RUN"},
          sort_keys=True,allow_nan=False))
+
+    summarize_single_grid(corpus,rows)
+
+def summarize_single_grid(corpus,rows):
+    """Score only after selection; retain the frozen P9 ledger independently."""
+    totals=defaultdict(Counter)
+    discrete=[]
+    for r in rows:
+        c=totals[r["family"]]
+        c["cases"]+=1
+        decision=r["single_grid"]
+        selected=decision["source"] is not None
+        c["releases"]+=int(selected)
+        c["new_correct"]+=int(selected and not r["pair_reference"] and
+                              r["before"]!="correct" and decision["result"]=="correct")
+        c["new_wrong"]+=int(selected and (decision["result"].startswith("wrong_") or
+                                          decision["result"]=="non_scalar_accept"))
+        c["pair_scalar_release"]+=int(selected and r["pair_reference"])
+        c["after_"+decision["result"]]+=1
+        item={"case_id":r["case_id"],"pcm_sha256":r["pcm_sha256"],"before":r["before"],
+              "source":decision["source"],"result":decision["result"],
+              "frame_sha256":None if not selected else r["trial"]["frame_witness"]["frame_sha256"]}
+        discrete.append(item)
+        if selected:
+            print(json.dumps({"schema":"v3_single_grid_selection_row_v1","corpus":corpus,
+                              "family":r["family"],"bpm":decision["bpm"],**item},sort_keys=True,allow_nan=False))
+    result_sha256=hashlib.sha256(json.dumps(discrete,separators=(",",":"),sort_keys=True).encode("ascii")).hexdigest()
+    unsafe=sum(c["new_wrong"]+c["pair_scalar_release"] for c in totals.values())
+    print(json.dumps({"schema":"v3_single_grid_selection_v1","corpus":corpus,
+                      "cases":len(rows),"by_family":{k:dict(v) for k,v in totals.items()},
+                      "result_sha256":result_sha256,"unsafe_releases":unsafe,
+                      "status":"REJECTED" if unsafe else "DEVELOPMENT_ONLY_REVIEW_REQUIRED",
+                      "product_change":"NONE","native":"NOT_RUN","blind_holdout":"NO"},
+                     sort_keys=True,allow_nan=False))
