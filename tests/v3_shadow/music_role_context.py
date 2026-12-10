@@ -126,6 +126,8 @@ def outcome(prior,trial,guard):
 
 def project(original,stress,projected,structure,*,guarded=False):
     captures=[x[0] for x in original]+[x[0] for x in stress]
+    if len(captures)!=1300 or len(projected)!=1300 or len(structure)!=1300:
+        raise ValueError("role projection extent")
     rows=[]
     for r,p,s in zip(captures,projected,structure):
         if (r["case_id"],r["pcm_sha256"])!=(p["id"],p["pcm"]) or (s["id"],s["pcm"])!=(p["id"],p["pcm"]):
@@ -257,6 +259,93 @@ def summarize_hold_consensus(before,after,baseline):
                 result_sha256=hashlib.sha256("\n".join(json.dumps(r,sort_keys=True,allow_nan=False)
                                                         for r in results).encode("ascii")).hexdigest(),
                 scope="separate_capture_research_hold_recovery_only",product_change="NONE",
+                native="NOT_RUN",blind_holdout="NO",performance="NOT_MEASURED")
+    print(json.dumps(report,sort_keys=True,allow_nan=False),flush=True)
+    return report
+
+
+def pause_trace(original,stress):
+    """Retain admitted pause gate evidence, not a second selector."""
+    traces=[]
+    for r in [x[0] for x in original]+[x[0] for x in stress]:
+        t=r["pause_trial"]
+        traces.append(dict(id=r["case_id"],pcm=r["pcm_sha256"],reason=t["reason"],
+                           proposed=t["proposed"],selected=t["source"],
+                           gap_count=len(t["gaps"]),role_count=len(t["roles"]),
+                           eligible_count=sum(x["gate"]=="eligible" for x in t["roles"]),
+                           local_count=sum(x["local"] for x in t["roles"])))
+    return traces
+
+
+def summarize_hold_blockers(before,after,baseline,r01_trace,r03_trace):
+    """Explain R04 unresolved scalar holds and changed B1b outputs.
+
+    Both pause receipts were already admitted from their own capture.
+    This downstream audit changes no decision, threshold or source board.
+    Reference classes are used exclusively to stratify the report.
+    """
+    keys=("id","family","kind","pcm")
+    identity=lambda rows:[tuple(r[k] for k in keys) for r in rows]
+    if (len(before)!=1300 or identity(before)!=identity(after) or
+            identity(before)!=identity(baseline) or
+            len({r["id"] for r in before})!=1300 or
+            len({r["pcm"] for r in before})!=1300 or
+            len(r01_trace)!=1300 or len(r03_trace)!=1300):
+        raise ValueError("hold blocker paired inventory")
+    counts=defaultdict(Counter)
+    witnesses=[]
+    for a,b,base,t1,t3 in zip(before,after,baseline,r01_trace,r03_trace):
+        for row,t in ((a,t1),(b,t3)):
+            if (t["id"],t["pcm"])!=(row["id"],row["pcm"]):
+                raise ValueError("hold blocker capture identity")
+            if (t["reason"] not in pause.REASONS or
+                    t["selected"]!=row["proposal"] or
+                    (t["reason"]=="unique_role")!=(t["selected"] is not None) or
+                    (t["selected"] is not None and t["selected"]!=t["proposed"])):
+                raise ValueError("hold blocker pause source/reason")
+            extent=[t[k] for k in ("gap_count","role_count","eligible_count","local_count")]
+            if (any(type(n) is not int or n<0 for n in extent) or
+                    not extent[3]<=extent[2]<=extent[1]):
+                raise ValueError("hold blocker pause inventory")
+        result,reason=hold_consensus_decision(a,b,base)
+        issues=[]
+        if a["kind"]=="scalar" and result["bpm"] is None:
+            issues.append("scalar_hold")
+        if result["bpm"]!=a["scalar"]["bpm"]:
+            issues.append("b1b_output_changed")
+        if a["kind"]!="scalar" and result["bpm"] is not None:
+            issues.append("non_scalar_output")
+        pair=t1["reason"]+"__"+t3["reason"]
+        for label in (a["kind"],a["kind"]+"/"+a["family"]):
+            c=counts[label];c["cases"]+=1
+            for issue in issues:
+                c[issue]+=1
+                c[issue+"_pause_"+pair]+=1
+                c[issue+"_consensus_"+reason]+=1
+        if issues:
+            witnesses.append(dict(schema="v3_r05_hold_blocker_witness_v1",
+                                  id=a["id"],family=a["family"],kind=a["kind"],pcm=a["pcm"],
+                                  issues=issues,consensus_reason=reason,
+                                  p4p6_bpm=a["p4p6"]["bpm"],b1b_bpm=a["scalar"]["bpm"],
+                                  r03_bpm=b["scalar"]["bpm"],consensus_bpm=result["bpm"],
+                                  r01_pause=t1,r03_pause=t3,
+                                  pair_sources={k:v["pair_sources"] for k,v in
+                                                (("A0",base),("R01",a),("R03",b))},
+                                  r01_guard=dict(regional=bool(a["guard"]["regional"]),
+                                                 rivals=bool(a["guard"]["rivals"])),
+                                  r03_guard=dict(regional=bool(b["guard"]["regional"]),
+                                                 rivals=bool(b["guard"]["rivals"]))))
+    expected={"scalar":780,"pair_reference":230,"non_scalar":290}
+    if any(counts[k]["cases"]!=v for k,v in expected.items()):
+        raise ValueError("hold blocker reference denominator")
+    encoded=[json.dumps(w,sort_keys=True,allow_nan=False) for w in witnesses]
+    for line in encoded:
+        print(line)
+    report=dict(schema="v3_r05_hold_blockers_v1",cases=len(before),
+                counts={k:dict(v) for k,v in counts.items()},witnesses=len(witnesses),
+                pcm_manifest_sha256=hashlib.sha256("\n".join(r["pcm"] for r in before).encode("ascii")).hexdigest(),
+                witness_sha256=hashlib.sha256("\n".join(encoded).encode("ascii")).hexdigest(),
+                scope="admitted_pause_gate_diagnostics_only",product_change="NONE",
                 native="NOT_RUN",blind_holdout="NO",performance="NOT_MEASURED")
     print(json.dumps(report,sort_keys=True,allow_nan=False),flush=True)
     return report
