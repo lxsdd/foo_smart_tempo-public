@@ -331,6 +331,30 @@ class PulseResearchTests(unittest.TestCase):
         self.assertIsNone(layer.single_grid(changed))
         self.assertIsNone(layer.single_grid(None))
 
+    def test_single_grid_role_proof_detects_only_repeated_octave_role_change(self):
+        import music_conflict_frame_witness as w
+        a,b,c=([4,32769,i] for i in (2,3,4))
+        trial={"strict":a}
+        board={tuple(a):120.,tuple(b):60.,tuple(c):80.}
+        rows=["GRID_ROLES 32769 2 2","GRID_ROLE_SCORE 32769 2 .8 .8 .4 .4 0",
+              "GRID_ROLE_SCORE 32769 3 .4 .4 .8 .8 1"]
+        self.assertEqual(w.admit_roles(rows,trial,board)["switches"],[b])
+        self.assertEqual(w.split_roles(["LAYER_WITNESS placeholder",*rows]),(["LAYER_WITNESS placeholder"],rows))
+        steady=rows[:-1]+["GRID_ROLE_SCORE 32769 3 .2 .2 .2 .2 0"]
+        self.assertEqual(w.admit_roles(steady,trial,board)["switches"],[])
+        self.assertFalse(w.role_changes([.8,.8,.4,.8],[.4,.4,.8,.4]))
+        self.assertFalse(w.role_changes([.8,.8,.4,0],[.4,.4,.8,.8]))
+        self.assertTrue(w.role_changes([.4,.4,.8,.8],[.8,.8,.4,.4]))
+        for bad in (rows[:-1],rows+[rows[-1]],rows[:2]+[rows[-1].replace(" 1"," 0")],
+                    rows[:2]+[rows[-1].replace("32769 3","32769 4")],
+                    rows[:2]+[rows[-1].replace(".4 .4","nan .4")],
+                    [rows[0].replace(" 2 2"," 3 2"),*rows[1:]]):
+            with self.assertRaises(ValueError):
+                w.admit_roles(bad,trial,board)
+        with self.assertRaises(ValueError):
+            w.admit_roles(rows,None,board)
+        self.assertIsNone(w.admit_roles(["GRID_ROLES NONE"],None,board))
+
     def test_conflict_frame_witness_complete_source_partition(self):
         import music_conflict_frame_witness as w
         a,b,c=([4,32769,i] for i in (2,3,4))
@@ -389,7 +413,7 @@ class PulseResearchTests(unittest.TestCase):
                 sections.append(f"SECTION 4 32769 {serial} {start} {start+96000} 4 2 2 2.0 1.0 0.5 {start+1} {start+2}")
         terminal=rows[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS NONE","SECTION_PREFERENCE NONE"]+sections+[
             "TRANSITION NONE","FATE_ROUTE terminal not_applicable NONE",
-            "LAYER_TRIAL NONE","LAYER_WITNESS NONE",rows[-1]]
+            "LAYER_TRIAL NONE","LAYER_WITNESS NONE","GRID_ROLES NONE",rows[-1]]
         result=run(terminal)
         self.assertEqual(result[3]["profile"],result[1])
         self.assertIsNotNone(result[3]["profile"])
@@ -409,13 +433,14 @@ class PulseResearchTests(unittest.TestCase):
             "LAYER_WITNESS 32769 2 12 1 2 3 4 5 6 7 8 9 10 11 12",
             "WITNESS_SOURCE 32769 2 10 1 2 3 4 5 6 7 8 9 10",
             "WITNESS_SOURCE 32769 3 4 1 2 3 4",
-            "WITNESS_REGIONS 32769 3 1 0",rows[-1]]
+            "WITNESS_REGIONS 32769 3 1 0","GRID_ROLES 32769 2 2",
+            "GRID_ROLE_SCORE 32769 2 .8 .8 .8 .8 0","GRID_ROLE_SCORE 32769 4 .4 .4 .4 .4 0",rows[-1]]
         result=run(conflict)
         self.assertIsNone(result[3]["profile"])
         self.assertIsNone(result[3]["after"]["bpm"])
         self.assertEqual(result[5]["trial"]["frame_witness"]["pairs"][0]["proposed_only"],6)
         self.assertEqual(result[5]["strict"]["bpm"],72.)
-        bad=conflict[:-2]+[conflict[-2].replace("1 0","1 2"),conflict[-1]]
+        bad=[line.replace("1 0","1 2") if line.startswith("WITNESS_REGIONS ") else line for line in conflict]
         with self.assertRaises(ValueError):
             run(bad)
         with self.assertRaises(ValueError):

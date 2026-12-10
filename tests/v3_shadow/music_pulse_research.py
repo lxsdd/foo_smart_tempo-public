@@ -326,13 +326,16 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
         raise ValueError("incomplete R01 structural trial pair")
     original,trial_rows=conflicts.split_trial(text)
     trial_rows,witness_rows=frame_witness.split(trial_rows)
+    witness_rows,role_rows=frame_witness.split_roles(witness_rows)
     original,trace_rows=fates.split_trace(original)
     receipt,profile,actual,transition_witness,observed=parse_transition_research(original)
     trace=fates.admit(trace_rows,receipt)
     trial=conflicts.admit(trial_rows,receipt,trace)
     conflict_witness=frame_witness.admit(witness_rows,trial,receipt[0][0][2],matrix.FRAMES)
+    grid_roles=frame_witness.admit_roles(role_rows,trial,receipt[0][0][2])
     if trial is not None:
         trial["frame_witness"]=conflict_witness
+        trial["grid_roles"]=grid_roles
     late=None if late_rows is None else late_trial.admit(late_rows,receipt[0][0][2])
     row=evaluate_strict(case,receipt)
     if late is not None:

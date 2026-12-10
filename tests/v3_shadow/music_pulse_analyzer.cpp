@@ -1,5 +1,6 @@
 // Public synthetic development only: fixed PCM16LE stdin, no labels or path.
 #include "rhythm_pulse_research_receipt.hpp"
+#include "rhythm_single_grid_role.hpp"
 #ifdef ST3_TRIAL_LATE
 #include "rhythm_late_selection.hpp"
 #include "rhythm_pause_trial.hpp"
@@ -32,6 +33,8 @@ int main(){try{
  // Portable-only direct comparisons; the original engine and P9 guard are unchanged.
  struct Witness {Identity rival;unsigned proposed_regions,rival_regions;};
  std::vector<Witness> witnesses;
+ struct GridRole {Identity source;smart_tempo::rhythm_single_grid_role::Profile scores;bool changed;};
+ std::vector<GridRole> grid_roles;
  ShadowSession session(rate,1,frames);session.push(0,pcm.data(),pcm.size());
  const auto r=session.finish([&](const ShadowResult& captured,const FeatureRun& raw,GlobalMeasurements& measured,const Checkpoint& checkpoint){
   evidence=smart_tempo::rhythm_pulse_research::collect_research(captured,raw,measured,checkpoint,&trace);
@@ -67,6 +70,20 @@ int main(){try{
      const auto b=research::witnessed_regions(q,research::exclusive_matches(q,*proposed,checkpoint),captured,checkpoint,&measured);
      witnesses.push_back({q.id,a,b});
     }
+   }
+   // Source-bound role evidence: re-fit only phase within each observed
+   // quarter at existing measured rates, not a new scalar or beat stream.
+   namespace roles=smart_tempo::rhythm_single_grid_role;
+   const auto& view=captured.views.at(4);
+   const auto span=view.global.observations.at(0).decoded;
+   const auto weights=research::weighted_events(view.global.onsets.at(0),raw,captured.rate,checkpoint);
+   const auto base=roles::profile(weights,span.begin,span.end,proposed->bpm,captured.rate,poll,research::energy_cell_score);
+   for(const auto& q:board){
+    poll.tick();const bool same=q.id==proposed->id;
+    const auto ratio=q.bpm/proposed->bpm;
+    if(!same&&std::abs(std::log(ratio/2))>.008&&std::abs(std::log(ratio*2))>.008)continue;
+    const auto scores=same?base:roles::profile(weights,span.begin,span.end,q.bpm,captured.rate,poll,research::energy_cell_score);
+    grid_roles.push_back({q.id,scores,!same&&roles::changes(base,scores)});
    }
    poll.check();
   }
@@ -131,6 +148,16 @@ int main(){try{
    std::cout<<'\n';
   }
   for(const auto& w:witnesses)std::cout<<"WITNESS_REGIONS "<<w.rival.analysis<<' '<<w.rival.serial<<' '<<w.proposed_regions<<' '<<w.rival_regions<<'\n';
+ }
+ if(!trial||!trial->strict)std::cout<<"GRID_ROLES NONE\n";
+ else{
+  const auto source=trial->strict->source;
+  std::cout<<"GRID_ROLES "<<source.analysis<<' '<<source.serial<<' '<<grid_roles.size()<<'\n';
+  for(const auto& role:grid_roles){
+   std::cout<<"GRID_ROLE_SCORE "<<role.source.analysis<<' '<<role.source.serial;
+   for(double score:role.scores)std::cout<<' '<<score;
+   std::cout<<' '<<role.changed<<'\n';
+  }
  }
 #ifdef ST3_TRIAL_LATE
  smart_tempo::rhythm_pause_trial::write(std::cout,pause,r.views.at(4).global.onsets.at(0));

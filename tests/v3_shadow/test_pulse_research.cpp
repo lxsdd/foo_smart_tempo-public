@@ -1,4 +1,5 @@
 #include "rhythm_pulse_research.hpp"
+#include "rhythm_single_grid_role.hpp"
 #include <iostream>
 using namespace smart_tempo::rhythm_pulse_research;
 int main(){unsigned n=0;
@@ -110,5 +111,28 @@ int main(){unsigned n=0;
  check(rejected,"foreign shared energy rejected");
  auto sparse_conflict=choices[1];sparse_conflict.bins[0].weighted_matched=2;
  check(conflict_scores(choices[0],sparse_conflict,rate).empty(),"sparse rival cannot prove dominance");
+ namespace roles=smart_tempo::rhythm_single_grid_role;
+ auto role_profiles=[&](const std::vector<WeightedEvent>& e){const Checkpoint checkpoint{};WorkPoll poll(checkpoint);return std::make_pair(
+     roles::profile(e,span.begin,span.end,fast.bpm,rate,poll,energy_cell_score),
+     roles::profile(e,span.begin,span.end,slow.bpm,rate,poll,energy_cell_score));};
+ auto uniform_role=role_profiles(uniform);
+ check(!roles::changes(uniform_role.first,uniform_role.second),"uniform faster role unchanged");
+ auto constant_role=role_profiles(events);
+ check(!roles::changes(constant_role.first,constant_role.second),"constant accented slower role unchanged");
+ auto role_switch=role_profiles(switched);
+ check(roles::changes(role_switch.first,role_switch.second),"actual section-local phase fit exposes octave role switch");
+ check(roles::changes(role_switch.second,role_switch.first),"role switch symmetric");
+ auto phase_reset=events;
+ for(std::size_t i=48;i<phase_reset.size();++i)phase_reset[i].rms=i%2?.8:.1;
+ auto phase_only=role_profiles(phase_reset);
+ check(!roles::changes(phase_only.first,phase_only.second),"phase reset alone is not octave change");
+ auto reverse_switch=uniform;
+ for(std::size_t i=48;i<reverse_switch.size();++i)reverse_switch[i].rms=i%2?.8:.1;
+ auto opposite=role_profiles(reverse_switch);
+ check(roles::changes(opposite.first,opposite.second),"new local strong phase can contradict the global fit");
+ check(!roles::changes({.8,.8,.4,.8},{.4,.4,.8,.4}),"isolated quarter is not a transition");
+ check(!roles::changes({.8,.8,.4,0},{.4,.4,.8,.8}),"missing quarter is not a transition");
+ rejected=false;try{(void)role_profiles(broken);}catch(const std::invalid_argument&){rejected=true;}
+ check(rejected,"nonfinite observed role evidence rejected");
  std::cout<<"TOTAL "<<n<<" PASS\n";
 }

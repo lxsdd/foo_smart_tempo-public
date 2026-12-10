@@ -182,12 +182,22 @@ def single_grid(trial):
             return None
     return source
 
+def guarded_single_grid(trial):
+    source=single_grid(trial)
+    if source is None:
+        return None
+    roles=trial.get("grid_roles")
+    if roles is None or roles["source"]!=source:
+        raise ValueError("missing source-bound single-grid role proof")
+    return None if roles["switches"] else source
+
 def evaluate(case,receipt,trial,transition):
     before=transition["after"]
     result={"case_id":case[0],"family":case[1],"pcm_sha256":transition["pcm_sha256"],
             "before":before["result"],"trial":trial,"pair_reference":len(matrix.reference(case))==2}
-    for arm in ("energy","strict","guarded","single_grid"):
-        key=single_grid(trial) if arm=="single_grid" else None if trial is None else trial[arm]
+    for arm in ("energy","strict","guarded","single_grid","single_grid_role"):
+        key=(guarded_single_grid(trial) if arm=="single_grid_role" else
+             single_grid(trial) if arm=="single_grid" else None if trial is None else trial[arm])
         if key is not None and before["bpm"] is not None:
             raise ValueError("layer trial cannot replace earlier scalar")
         bpm=None if key is None else receipt[0][0][2][tuple(key)]
@@ -287,15 +297,16 @@ def summarize(corpus,rows,baseline):
          sort_keys=True,allow_nan=False))
 
     summarize_single_grid(corpus,rows)
+    summarize_single_grid(corpus,rows,"single_grid_role","v3_single_grid_role_selection")
 
-def summarize_single_grid(corpus,rows):
+def summarize_single_grid(corpus,rows,arm="single_grid",schema="v3_single_grid_selection"):
     """Score only after selection; retain the frozen P9 ledger independently."""
     totals=defaultdict(Counter)
     discrete=[]
     for r in rows:
         c=totals[r["family"]]
         c["cases"]+=1
-        decision=r["single_grid"]
+        decision=r[arm]
         selected=decision["source"] is not None
         c["releases"]+=int(selected)
         c["new_correct"]+=int(selected and not r["pair_reference"] and
@@ -307,13 +318,17 @@ def summarize_single_grid(corpus,rows):
         item={"case_id":r["case_id"],"pcm_sha256":r["pcm_sha256"],"before":r["before"],
               "source":decision["source"],"result":decision["result"],
               "frame_sha256":None if not selected else r["trial"]["frame_witness"]["frame_sha256"]}
+        blocked=arm=="single_grid_role" and r["single_grid"]["source"] is not None and not selected
+        if arm=="single_grid_role":
+            c["role_vetoes"]+=int(blocked)
+            item["role_switches"]=r["trial"]["grid_roles"]["switches"] if blocked else []
         discrete.append(item)
-        if selected:
-            print(json.dumps({"schema":"v3_single_grid_selection_row_v1","corpus":corpus,
+        if selected or blocked:
+            print(json.dumps({"schema":schema+"_row_v1","corpus":corpus,
                               "family":r["family"],"bpm":decision["bpm"],**item},sort_keys=True,allow_nan=False))
     result_sha256=hashlib.sha256(json.dumps(discrete,separators=(",",":"),sort_keys=True).encode("ascii")).hexdigest()
     unsafe=sum(c["new_wrong"]+c["pair_scalar_release"] for c in totals.values())
-    print(json.dumps({"schema":"v3_single_grid_selection_v1","corpus":corpus,
+    print(json.dumps({"schema":schema+"_v1","corpus":corpus,
                       "cases":len(rows),"by_family":{k:dict(v) for k,v in totals.items()},
                       "result_sha256":result_sha256,"unsafe_releases":unsafe,
                       "status":"REJECTED" if unsafe else "DEVELOPMENT_ONLY_REVIEW_REQUIRED",

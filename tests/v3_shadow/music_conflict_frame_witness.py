@@ -1,6 +1,7 @@
 """Source-bound, descriptive frame comparison of a qualified pulse and every conflict rival."""
 import hashlib
 import json
+import math
 
 def split(lines):
     marks=[i for i,s in enumerate(lines) if s.startswith("LAYER_WITNESS ")]
@@ -8,6 +9,55 @@ def split(lines):
         raise ValueError("conflict witness marker")
     i=marks[0]
     return lines[:i],lines[i:]
+
+def split_roles(lines):
+    markers=[i for i,s in enumerate(lines) if s.startswith("GRID_ROLES ")]
+    if len(markers)!=1:
+        raise ValueError("single-grid role marker")
+    i=markers[0]
+    return lines[:i],lines[i:]
+
+def role_changes(proposed,rival):
+    if len(proposed)!=4 or len(rival)!=4 or any(not math.isfinite(x) or not 0<=x<=1.00000000001 for x in (*proposed,*rival)):
+        raise ValueError("single-grid role score extent")
+    winners=[0 if a<=0 or b<=0 else 1 if b<.92*a else -1 if a<.92*b else 0
+             for a,b in zip(proposed,rival)]
+    return winners[0]!=0 and winners[0]==winners[1] and winners[2]==winners[3] and winners[0]==-winners[2]
+
+def admit_roles(lines,trial,board):
+    if trial is None or trial["strict"] is None:
+        if lines!=["GRID_ROLES NONE"]:
+            raise ValueError("unexpected single-grid role evidence")
+        return None
+    source=tuple(trial["strict"])
+    if source not in board or source[0]!=4:
+        raise ValueError("single-grid role proposed source")
+    bpm=board[source]
+    def relevant(key,rate):
+        if key[0]!=4:
+            return False
+        ratio=rate/bpm
+        return key==source or abs(math.log(ratio/2))<=.008 or abs(math.log(ratio*2))<=.008
+    expected=[key for key,rate in board.items() if relevant(key,rate)]
+    head=lines[0].split() if lines else []
+    if (len(head)!=4 or head[0]!="GRID_ROLES" or (4,*map(int,head[1:3]))!=source or
+        int(head[3])!=len(expected) or len(lines)!=1+len(expected)):
+        raise ValueError("single-grid role inventory")
+    scores={}
+    flags={}
+    for key,line in zip(expected,lines[1:]):
+        fields=line.split()
+        if len(fields)!=8 or fields[0]!="GRID_ROLE_SCORE" or (4,*map(int,fields[1:3]))!=key or fields[-1] not in ("0","1"):
+            raise ValueError("single-grid role source identity")
+        values=list(map(float,fields[3:7]))
+        role_changes(values,values)  # finite/bounded/extent validation
+        scores[key]=values
+        flags[key]=fields[-1]=="1"
+    switches=[key for key in expected if key!=source and role_changes(scores[source],scores[key])]
+    if any(flags[key]!=(key in switches) for key in expected):
+        raise ValueError("single-grid role change replay")
+    return {"source":list(source),"profiles":[{"source":list(key),"scores":scores[key]} for key in expected],
+            "switches":[list(key) for key in switches]}
 
 def frame_list(fields,frames):
     if not fields:
