@@ -84,7 +84,9 @@ def category(r):
         return s
     raise ValueError("unknown front-end outcome")
 
-def summarize(arm,baseline,rows,seconds):
+def summarize(arm,baseline,rows,seconds,*,reference_arm="A0"):
+    if reference_arm not in ("A0","R01") or (reference_arm=="R01")!=(arm=="R03_ROLE_CONTEXT_VS_R01"):
+        raise ValueError("front-end comparison reference arm")
     keys=("id","family","kind","pcm")
     if [tuple(x[k] for k in keys) for x in baseline]!=[tuple(x[k] for k in keys) for x in rows]:
         raise ValueError("front-end paired PCM or inventory drift")
@@ -114,7 +116,8 @@ def summarize(arm,baseline,rows,seconds):
     report={"schema":"v3_frontend_ablation_v1","arm":arm,"cases":len(rows),
             "pcm_manifest_sha256":hashlib.sha256("\n".join(x["pcm"] for x in rows).encode("ascii")).hexdigest(),
             "result_sha256":digest,"counts":{k:dict(v) for k,v in counts.items()},
-            "paired_vs_A0":{k:dict(v) for k,v in paired.items()},
+            "reference_arm":reference_arm,
+            "paired_vs_"+reference_arm:{k:dict(v) for k,v in paired.items()},
             "matrix_wall_seconds":seconds,"timing_scope":"render_capture_admission_scoring_parallel_not_DSP",
             "native":"NOT_RUN","blind_holdout":"NO","product_change":"NONE","acceptance":"NOT_ATTESTED"}
     # Log paired category changes with actual BPMs, not an unexplained net
@@ -140,7 +143,7 @@ def structure_rows(arm,original,stress,projected):
     Prospective v1 reports scored pairs only for dual_layer; account for
     every emitted pair here, including unexpected pairs outside that class.
     """
-    if arm not in ("A0","R01","R02","A1"):
+    if arm not in ("A0",*(name for name,_ in ARMS)):
         raise ValueError("structure unknown capture arm")
     if len(original)!=1000 or len(stress)!=300 or len(projected)!=1300:
         raise ValueError("structure exact cohort extent")
@@ -211,7 +214,9 @@ def r01_pair_only(baseline,phase):
             rows.append(dict(a))
     return rows
 
-def summarize_structure(arm,baseline,rows):
+def summarize_structure(arm,baseline,rows,*,reference_arm="A0"):
+    if reference_arm not in ("A0","R01") or (reference_arm=="R01")!=(arm=="R03_ROLE_CONTEXT_VS_R01"):
+        raise ValueError("structure comparison reference arm")
     paired_structure_identity(baseline,rows)
     counts=defaultdict(Counter)
     paired=defaultdict(Counter)
@@ -247,7 +252,8 @@ def summarize_structure(arm,baseline,rows):
                                     for x in rows).encode("ascii")).hexdigest()
     report={"schema":"v3_frontend_structure_roles_v1","arm":arm,"cases":len(rows),
             "counts":{k:dict(v) for k,v in counts.items()},
-            "paired_vs_A0":{k:dict(v) for k,v in paired.items()},
+            "reference_arm":reference_arm,
+            "paired_vs_"+reference_arm:{k:dict(v) for k,v in paired.items()},
             "pcm_manifest_sha256":hashlib.sha256("\n".join(x["pcm"] for x in rows).encode("ascii")).hexdigest(),
             "result_sha256":digest,"capture_scope":"separate_source_boards_same_pcm",
             "timing_scope":"projection_only_not_single_pass_DSP",
@@ -279,8 +285,8 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm):
             structured=structure_rows(arm,rows,prospective_rows,projected)
             summarize_structure(arm,baseline_structure,structured)
             if arm=="R03_ROLE_CONTEXT":
-                summarize("R03_ROLE_CONTEXT_VS_R01",r01_projected,projected,seconds)
-                summarize_structure("R03_ROLE_CONTEXT_VS_R01",r01_structure,structured)
+                summarize("R03_ROLE_CONTEXT_VS_R01",r01_projected,projected,seconds,reference_arm="R01")
+                summarize_structure("R03_ROLE_CONTEXT_VS_R01",r01_structure,structured,reference_arm="R01")
                 roles.summarize(r01_roles,roles.project(rows,prospective_rows,projected,structured,guarded=True))
                 active_conflict.evaluate_controls(binary,capture,jobs,projected,arm="R03",baseline=r01_controls)
                 role_controls.summarize(r01_new_controls,role_controls.evaluate(binary,capture,jobs,True))

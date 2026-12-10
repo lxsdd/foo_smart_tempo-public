@@ -107,6 +107,37 @@ class FrontendTrialTests(unittest.TestCase):
         self.assertEqual(c["prospective/non_scalar"]["cases"],90)
         self.assertEqual(c["original/pair_reference"]["missing_pair"],200)
 
+    def test_all_configured_capture_arms_and_explicit_r01_comparison(self):
+        original,stress=captures()
+        sources=[[4,32769,1],[4,32769,2]]
+        original[600][0].update(strict_layer_sources=sources,
+                                strict_layer_outcome="correct_pair")
+        projected=frontend.project(original,stress)
+        structures={}
+        for arm in ("A0",*(name for name,_ in frontend.ARMS)):
+            structures[arm]=frontend.structure_rows(arm,original,stress,projected)
+            self.assertEqual(structures[arm][600]["source_arm"],arm)
+            self.assertIsNone(structures[arm][0]["source_arm"])
+        for bad in ("foreign","R01_PAIR_ONLY","R03_ROLE_CONTEXT_VS_R01"):
+            with self.assertRaisesRegex(ValueError,"unknown capture arm"):
+                frontend.structure_rows(bad,original,stress,projected)
+        name="R03_ROLE_CONTEXT_VS_R01"
+        with contextlib.redirect_stdout(io.StringIO()):
+            scalar=frontend.summarize(name,projected,projected,1.,reference_arm="R01")
+            pair=frontend.summarize_structure(name,structures["R01"],
+                         structures["R03_ROLE_CONTEXT"],reference_arm="R01")
+        for report in (scalar,pair):
+            self.assertEqual(report["reference_arm"],"R01")
+            self.assertIn("paired_vs_R01",report)
+            self.assertNotIn("paired_vs_A0",report)
+        self.assertEqual(pair["counts"]["original/pair_reference"]["source_R03_ROLE_CONTEXT"],1)
+        with self.assertRaisesRegex(ValueError,"comparison reference arm"):
+            frontend.summarize(name,projected,projected,1.)
+        with self.assertRaisesRegex(ValueError,"comparison reference arm"):
+            frontend.summarize_structure(name,structures["R01"],structures["R03_ROLE_CONTEXT"])
+        with self.assertRaisesRegex(ValueError,"comparison reference arm"):
+            frontend.summarize("A1",projected,projected,1.,reference_arm="R01")
+
     def test_r01_structure_only_preserves_both_scalar_paths_and_capture_arm(self):
         original,stress=captures()
         projected=frontend.project(original,stress)
