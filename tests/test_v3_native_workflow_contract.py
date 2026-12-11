@@ -76,59 +76,26 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertIn("--two-batches",render)
         self.assertIn("test_v3_music_native.py",render)
         self.assertIn("Oracle leaked into combined carrier header",render)
-        step=WORKFLOW.split("Run first ten balanced public musical shards through both original engines",1)[1].split(
+        step=WORKFLOW.split("Run first ten balanced public musical shards through original v3 hosts",1)[1].split(
             "Assert source-only and no uploaded-artifact boundary",1)[0]
-        for token in ("foreach ($shard in @(5,0,1,2,3,4,6,7,8,9))","@('Win32','x64')","-Variant legacy","-MusicManifestSha $sha",
-                      "score_smart_tempo_v3_music_shard.py score","score_smart_tempo_v3_music_batch.py",
-                      "--two-batches","--qualification-sha $env:GITHUB_SHA","if ($LASTEXITCODE -ne 0)"):
+        for token in ("foreach ($shard in @(5,0,1,2,3,4,6,7,8,9))","@('Win32','x64')",
+                      "-MusicManifestSha $sha","score_smart_tempo_v3_music_batch.py",
+                      "--v3-only","--qualification-sha $env:GITHUB_SHA","if ($LASTEXITCODE -ne 0)"):
             self.assertIn(token,step)
+        self.assertLess(step.index('build/v3-host/$arch/foo_smart_tempo.dll'),step.index("--v3-only"))
+        self.assertEqual(step.count('build/v3-host/$arch/foo_smart_tempo.dll'),1)
+        self.assertEqual(step.count("score_smart_tempo_v3_music_batch.py"),1)
         self.assertNotIn("continue-on-error",step)
         self.assertIn("smart_tempo_v3_music_shard_inputs_v3",RUNNER)
 
-    def test_legacy_parity_diagnostic_continuation_cannot_admit_batch(self):
-        step=WORKFLOW.split("Run first ten balanced public musical shards through both original engines",1)[1].split(
-            "Assert source-only and no uploaded-artifact boundary",1)[0]
-        self.assertIn("$legacyParityRejected = @()",step)
-        for token in ("$scoreExit = $LASTEXITCODE","if ($scoreExit -eq 3)",
-                      "$legacyParityRejected += $shard","              continue\n",
-                      "if ($scoreExit -ne 0) { throw",
-                      "Set-Content -LiteralPath (Join-Path $corpus 'score.json')",
-                      "if ($legacyParityRejected.Count -gt 0) {",
-                      "throw ('Frozen Legacy architecture parity rejected music shards:",
-                      "score_smart_tempo_v3_music_batch.py"):
-            self.assertIn(token,step)
-        ordered=("$scoreExit = $LASTEXITCODE","if ($scoreExit -eq 3)",
-                 "$legacyParityRejected += $shard","              continue\n",
-                 "if ($scoreExit -ne 0) { throw","Set-Content -LiteralPath",
-                 "if ($legacyParityRejected.Count -gt 0) {",
-                 "throw ('Frozen Legacy architecture parity rejected music shards:",
-                 "score_smart_tempo_v3_music_batch.py")
-        # The historical aggregate remains after the original hard failure.
-        positions=[step.rindex(token) if token=="score_smart_tempo_v3_music_batch.py" else step.index(token)
-                   for token in ordered]
-        self.assertEqual(positions,sorted(positions))
-        self.assertNotIn("continue-on-error",step)
-        self.assertEqual(step.count("$legacyParityRejected = @()"),1)
-        self.assertEqual(step.count("score_smart_tempo_v3_music_batch.py"),2)
-        branch=step.split("if ($scoreExit -eq 3) {",1)[1].split("              continue\n",1)[0]
-        self.assertIn("score_smart_tempo_v3_music_shard.py diagnose-v3",branch)
-        self.assertIn("if ($LASTEXITCODE -ne 0) { throw 'Rejected-shard V3-only diagnostic failed' }",branch)
-        self.assertNotIn("Set-Content",branch)
-        self.assertNotIn("score_smart_tempo_v3_music_batch.py",branch)
-
-    def test_independent_v3_axis_precedes_historical_music_comparison(self):
-        step=WORKFLOW.split("Run first ten balanced public musical shards through both original engines",1)[1].split(
-            "Assert source-only and no uploaded-artifact boundary",1)[0]
-        a=step.index("--v3-only")
-        self.assertLess(step.index('build/v3-host/$arch/foo_smart_tempo.dll'),a)
-        self.assertLess(a,step.index('build/legacy-comparator/$arch/foo_smart_tempo.dll'))
-        self.assertLess(a,step.index("if ($scoreExit -eq 3)"))
-        self.assertLess(step.index("throw ('Frozen Legacy architecture parity rejected music shards:"),
-                        step.index("--two-batches"))
-        self.assertEqual(step.count('build/v3-host/$arch/foo_smart_tempo.dll'),1)
-        self.assertEqual(step.count('build/legacy-comparator/$arch/foo_smart_tempo.dll'),1)
-        self.assertIn("if ($LASTEXITCODE -ne 0) { throw 'Independent native V3 musical evidence rejected' }",step)
-        self.assertNotIn("continue-on-error",step)
+    def test_historical_comparator_is_never_executed_by_current_native_workflow(self):
+        for forbidden in ("-Variant legacy","--legacy-win32","--legacy-x64",
+                          "build/legacy-comparator","SmartTempoV3LegacyComparator=true",
+                          "prepare_smart_tempo_v3_legacy_comparator.py",
+                          "$legacyParityRejected","SMART_TEMPO_V3_LEGACY_PAIRED_SCORECARD"):
+            self.assertNotIn(forbidden,WORKFLOW)
+        self.assertIn("SMART_TEMPO_V3_ORIGINAL_RELEASE_COMPARISON=NOT_RUN",WORKFLOW)
+        self.assertIn("SMART_TEMPO_V3_PRODUCT_ACCEPTANCE=NOT_ATTESTED",WORKFLOW)
 
     def test_both_real_host_architectures_and_exact_receipt_audits_are_mandatory(self):
         for token in ("Run real Win32 foobar2000 decoder", "Run real x64 foobar2000 decoder",
@@ -140,7 +107,7 @@ class V3NativeWorkflowContract(unittest.TestCase):
         pos = WORKFLOW.index("Audit paired Win32 x64 terminal source and observed-frame parity")
         self.assertLess(WORKFLOW.index("Audit exact x64 native receipts without reference labels"), pos)
         self.assertLess(pos, WORKFLOW.index("Assert source-only and no uploaded-artifact boundary"))
-        step = WORKFLOW[pos:WORKFLOW.index("Build isolated immutable Legacy comparator DLLs")]
+        step = WORKFLOW[pos:WORKFLOW.index("Score complete current-run native v3 matrix")]
         for token in ("--paired-x64", "smart-tempo-v3-Win32.json", "smart-tempo-v3-x64.json",
                       "--ci-run-id $env:GITHUB_RUN_ID", "--ci-run-attempt $env:GITHUB_RUN_ATTEMPT",
                       "--qualification-sha $env:GITHUB_SHA", "--scorecard-projection-output",
@@ -149,29 +116,28 @@ class V3NativeWorkflowContract(unittest.TestCase):
             self.assertIn(token, step)
         self.assertNotIn("references.json", step)
         self.assertNotIn("continue-on-error", step)
-        self.assertIn("SMART_TEMPO_V3_LEGACY_PAIRED_SCORECARD=SYNTHETIC_48_CASES_AUDITED", WORKFLOW)
+        self.assertIn("SMART_TEMPO_V3_INDEPENDENT_SCORECARD=SYNTHETIC_24_OBSERVATIONS_AUDITED", WORKFLOW)
 
     def test_complete_native_matrix_scoring_is_after_all_host_audits(self):
-        pos = WORKFLOW.index("Score complete current-run native Legacy and v3 matrix after all hosts")
-        self.assertLess(WORKFLOW.index("Legacy x64 actual observation audit failed"), pos)
-        self.assertLess(pos, WORKFLOW.index("Assert source-only and no uploaded-artifact boundary"))
-        step = WORKFLOW[pos:WORKFLOW.index("Assert source-only and no uploaded-artifact boundary")]
+        pos = WORKFLOW.index("Score complete current-run native v3 matrix")
+        self.assertLess(WORKFLOW.index("Audit paired Win32 x64 terminal source and observed-frame parity"), pos)
+        self.assertLess(pos, WORKFLOW.index("Run first ten balanced public musical shards through original v3 hosts"))
+        step = WORKFLOW[pos:WORKFLOW.index("Run first ten balanced public musical shards through original v3 hosts")]
         for token in ("--manifest-sha256 $env:V3_MANIFEST_SHA256",
                       "--references-sha256 $env:V3_REFERENCES_SHA256",
-                      "--v3-win32", "--v3-x64", "--legacy-win32", "--legacy-x64",
-                      "--projection", "--ci-run-id $env:GITHUB_RUN_ID",
-                      "--ci-run-attempt $env:GITHUB_RUN_ATTEMPT", "--qualification-sha $env:GITHUB_SHA",
+                      "--v3-only","--v3-win32","--v3-x64",
+                      "--projection","--ci-run-id $env:GITHUB_RUN_ID",
+                      "--ci-run-attempt $env:GITHUB_RUN_ATTEMPT","--qualification-sha $env:GITHUB_SHA",
                       "if ($LASTEXITCODE -ne 0)"):
             self.assertIn(token, step)
         assembler = (ROOT / "tools/score_smart_tempo_v3_native_matrix.py").read_text(encoding="utf-8")
         self.assertIn("project_scorecard_pair(manifest, v3_win32, v3_x64", assembler)
-        self.assertIn("proof = audit_legacy(manifest, raw, run_id, attempt, arch)", assembler)
-        self.assertLess(assembler.index("matrix, ledger, observations = assemble"),
-                        assembler.index("refs = checked_json(a.references"))
-        self.assertIn("audited_legacy_frames=ledger", assembler)
-        self.assertIn("reject_mutations(manifest, *raw, kwargs)", assembler)
-        self.assertIn("performance_comparison", assembler)
-        self.assertIn("NOT_ATTESTED", assembler)
+        active = assembler.split("def run_independent_v3(",1)[1].split("def main()",1)[0]
+        self.assertLess(active.index("matrix = assemble_v3"),active.index("refs = checked_json(a.references"))
+        self.assertLess(active.index("reject_v3_mutations"),active.index("refs = checked_json(a.references"))
+        self.assertIn("report = audit_v3_only",active)
+        self.assertIn("NOT_ATTESTED",active)
+        self.assertIn("reject_raw_v3_mutations(manifest, v3w, v3x, kwargs)",assembler)
 
     def test_native_resource_measurement_is_live_and_development_projection_is_cohort_scoped(self):
         self.assertIn('EntryPoint="K32GetProcessMemoryInfo"', PROBE_RUNNER)
@@ -193,53 +159,14 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertIn("zero_legacy_live_rss", assembler)
         self.assertIn("SMART_TEMPO_V3_DEVELOPMENT_DIAGNOSTIC=", assembler)
 
-    def test_legacy_comparator_is_separate_reversible_and_never_uses_metadata_hints(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("legacy_prepare", ROOT / "tools/prepare_smart_tempo_v3_legacy_comparator.py")
-        prepare = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(prepare)
-        originals = prepare.read_originals(ROOT)
-        staged = prepare.prepare(originals)
-        self.assertEqual(len(staged), 3)
-        for path in originals:
-            self.assertNotEqual(originals[path], staged[path])
-            bad = dict(originals)
-            bad[path] += b"\n"
-            with self.assertRaisesRegex(ValueError, "blob drift"):
-                prepare.prepare(bad)
-        analyzer = staged["src/foo_smart_tempo/modern_bpm_analyzer.cpp"].decode()
-        trace = staged["tests/ci_pipeline_trace.h"].decode()
-        adapter = (ROOT / "tests/v3_qualification/legacy_comparator_input.hpp").read_text(encoding="utf-8")
-        self.assertIn("input_file.open(p_abort)", analyzer)
-        self.assertIn("input_file.finish()", analyzer)
-        self.assertNotIn("input_file.open(file_svc, track", analyzer)
-        self.assertNotIn("GENERIC_WRITE", trace)
-        self.assertNotIn("WriteFile(", trace)
-        self.assertIn("store_trace(fixture,std::move(out.lines))", trace)
-        self.assertIn("observe_terminal_policy(", trace)
-        self.assertIn("actualFullBoardObject ? static_cast<int>(policyPointer.index)", trace)
-        self.assertIn("qualification_policy_pointer=result[\"terminal_policy_pointer\"]", (ROOT / "tools/audit_smart_tempo_v3_legacy_probe_receipts.py").read_text(encoding="utf-8"))
-        self.assertIn("test_smart_tempo_ci_pipeline_trace.py", WORKFLOW)
-        self.assertIn("filesystem::open_mode_read", adapter)
-        self.assertIn("input_entry::g_open_for_decoding", adapter)
-        self.assertNotIn("metadb_io::", adapter)
-        self.assertIn("decoder_->seek(seconds,abort)", adapter)
-        self.assertIn("ctx_->decoded+=n", adapter)
-        self.assertIn("w.returned_frames+=n;++w.blocks", adapter)
-        legacy_audit = (ROOT / "tools/audit_smart_tempo_v3_legacy_probe_receipts.py").read_text(encoding="utf-8")
-        self.assertIn("ledger_total != decoded", legacy_audit)
-        self.assertIn("returned<original[\"decoded_frames\"]", legacy_audit)
-        self.assertIn("reject_actual_mutations(manifest,run,report)", legacy_audit)
-        self.assertIn("same_bpm_wrong_terminal_source", legacy_audit)
-        self.assertIn("legacy SDK PCM sample/seek mismatch", adapter)
-        self.assertIn("git restore --source=HEAD --worktree", WORKFLOW)
-        self.assertIn("'/p:SmartTempoV3LegacyComparator=true'", WORKFLOW)
-        self.assertIn("-Variant legacy", WORKFLOW)
-        self.assertIn("Legacy Win32 actual observation audit failed", WORKFLOW)
-        self.assertIn("Legacy x64 actual observation audit failed", WORKFLOW)
-        self.assertIn("SMART_TEMPO_V3_LEGACY_PAIRED_SCORECARD=SYNTHETIC_48_CASES_AUDITED", WORKFLOW)
-        self.assertLess(WORKFLOW.index("Audit paired Win32 x64 terminal source and observed-frame parity"),
-                        WORKFLOW.index("Build isolated immutable Legacy comparator DLLs"))
+    def test_historical_comparator_source_is_archived_not_a_current_gate(self):
+        # The previous actual four-host evidence and source remain in history.
+        # The current workflow must not stage, build, run or score that engine.
+        for path in ("tools/prepare_smart_tempo_v3_legacy_comparator.py",
+                     "tools/audit_smart_tempo_v3_legacy_probe_receipts.py",
+                     "tests/v3_qualification/legacy_comparator_input.hpp"):
+            self.assertTrue((ROOT/path).is_file())
+            self.assertNotIn(path,WORKFLOW)
 
     def test_legacy_carrier_snapshot_reuses_the_same_admission_pass_on_rewind_only_stream(self):
         adapter = (ROOT / "tests/v3_qualification/legacy_comparator_input.hpp").read_text(encoding="utf-8")

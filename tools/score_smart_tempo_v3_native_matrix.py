@@ -9,7 +9,8 @@ from pathlib import Path
 from audit_smart_tempo_v3_probe_receipts import (project_scorecard_pair, ReceiptError,
                                                 audit as audit_v3, audit_architecture_pair)
 from audit_smart_tempo_v3_legacy_probe_receipts import audit as audit_legacy, single
-from audit_smart_tempo_v3_scorecard import audit as score, validate_inputs, validate_references, ScorecardError
+from audit_smart_tempo_v3_scorecard import (audit as score, audit_v3_only, validate_inputs,
+                                            validate_references, ScorecardError)
 
 def assemble(manifest, v3_win32, v3_x64, legacy_win32, legacy_x64, projection, *,
              run_id, attempt, qualification_sha):
@@ -83,6 +84,11 @@ def reject_mutations(manifest, v3w, v3x, lw, lx, projection, kwargs):
     bad["fixtures"][0]["runtime"]["rss_bytes"] = 0
     reject("zero_legacy_live_rss", (v3w, v3x, bad, lx, projection))
     reject("swapped_legacy_architecture", (v3w, v3x, lx, lw, projection))
+    return rejected + reject_raw_v3_mutations(manifest, v3w, v3x, kwargs)
+
+
+def reject_raw_v3_mutations(manifest, v3w, v3x, kwargs):
+    rejected = []
     # These controls target the raw auditor, NOT the stored projection:
     # rejection must arise from original event/geometry inconsistency.
     def reject_raw(name, bad, expected):
@@ -508,14 +514,106 @@ def checked_json(path, expected):
         raise ReceiptError("frozen manifest hash mismatch")
     return json.loads(data)
 
+def assemble_v3(manifest, v3_win32, v3_x64, projection, *, run_id, attempt, qualification_sha):
+    """Readmit both original V3 hosts before any references are opened."""
+    expected = project_scorecard_pair(manifest, v3_win32, v3_x64, run_id=run_id,
+                                     run_attempt=attempt, qualification_sha=qualification_sha)
+    if projection != expected:
+        raise ReceiptError("stored v3 projection differs from admitted raw host receipts")
+    return {"schema": "smart_tempo_v3_independent_receipts_v1", "runs": expected["runs"]}
+
+
+def reject_v3_mutations(manifest, v3w, v3x, projection, kwargs):
+    rejected = []
+    def reject(name, args):
+        try:
+            assemble_v3(manifest, *args, **kwargs)
+        except (ValueError, KeyError, TypeError):
+            rejected.append(name)
+        else:
+            raise ReceiptError("independent native V3 mutation accepted: " + name)
+    bad = copy.deepcopy(projection)
+    bad["runs"][0]["cases"][0]["resources"]["decode_frames"] += 1
+    reject("forged_v3_projection", (v3w, v3x, bad))
+    bad = copy.deepcopy(v3w)
+    bad["fixtures"][0]["runtime"]["rss_bytes"] = 0
+    reject("zero_v3_live_rss", (bad, v3x, projection))
+    bad = copy.deepcopy(v3x)
+    bad["run_id"] += "-stale"
+    reject("stale_v3_run", (v3w, bad, projection))
+    bad = copy.deepcopy(v3w)
+    bad["fixtures"].pop()
+    reject("missing_v3_case", (bad, v3x, projection))
+    reject("swapped_v3_architecture", (v3x, v3w, projection))
+    return rejected + reject_raw_v3_mutations(manifest, v3w, v3x, kwargs)
+
+
+def run_independent_v3(a, manifest, kwargs):
+    raw = [json.loads(path.read_text(encoding="utf-8")) for path in
+           (a.v3_win32, a.v3_x64, a.projection)]
+    matrix = assemble_v3(manifest, *raw, **kwargs)
+    rejected = reject_v3_mutations(manifest, *raw, kwargs)
+    development = development_diagnostics(manifest, raw[0], raw[1])
+    # Labels enter only after complete raw source/PCM/architecture admission
+    # and the original actual-receipt adversarial controls.
+    refs = checked_json(a.references, a.references_sha256)
+    report = audit_v3_only(manifest, refs, matrix)
+    summary = {"schema": "smart_tempo_v3_independent_native_matrix_v1",
+               "qualification_sha": a.qualification_sha, "run_id": a.ci_run_id,
+               "run_attempt": a.ci_run_attempt, "engine_sha": raw[0]["engine_sha"],
+               "manifest_sha256": a.manifest_sha256, "references_sha256": a.references_sha256,
+               "cases_per_arch": 12, "v3_host_observations": 24,
+               "metrics_version": report["metrics_version"],
+               "scores": report["scores"], "architecture_parity": report["architecture_parity"],
+               "actual_matrix_mutations_rejected": rejected,
+               "v3_tracking_parity": raw[2]["architecture_audit"]["tracking_parity"],
+               "v3_observed_region_score": score_observed_regions(manifest, refs, raw[0], raw[1]),
+               "v3_observed_region_edge_score": score_observed_regions(manifest, refs, raw[0], raw[1], include_edges=True),
+               "historical_legacy_comparison": "ARCHIVE_ONLY", "original_release_comparison": "NOT_RUN",
+               "resource_scope": raw[2]["resource_scope"],
+               "performance_comparison": "NOT_MEASURED", "product_acceptance": "NOT_ATTESTED"}
+    # Preserve the existing descriptive inventory as distinct, unscored evidence.
+    summary["v3_subdivision_observations"] = [
+        {"architecture":run["architecture"],
+         "profile_counts":{shape:sum(p["shape"]==shape for case in run["fixtures"]
+                           for p in case["result"]["subdivision_evidence"]["profiles"])
+                           for shape in ("unresolved","straight_binary","late_binary","early_binary")},
+         "accuracy":"NOT_MEASURED"} for run in raw[:2]]
+    classes=("sustained_distinct_spectral_layers","covered_grid_distinct_spectral_layers",
+             "covered_grid","joint_pulses_unresolved_spectrum","localized_or_unresolved")
+    summary["v3_spectral_relation_observations"]=[
+        {"architecture":run["architecture"],
+         "classification_counts":{name:sum(p["spectral_layer"]["classification"]==name for case in run["fixtures"]
+             for p in case["result"]["noninteger_relation_evidence"]["views"][0]["pairs"]) for name in classes},
+         "accuracy":"NOT_MEASURED"} for run in raw[:2]]
+    with a.output.open("x", encoding="utf-8") as out:
+        json.dump({"summary": summary, "scorecard": report, "development_diagnostics": development},
+                  out, sort_keys=True, indent=2, allow_nan=False)
+        out.write("\n")
+    print(json.dumps(summary, sort_keys=True, separators=(",", ":"), allow_nan=False))
+    for row in development:
+        print("SMART_TEMPO_V3_DEVELOPMENT_DIAGNOSTIC="+json.dumps(row, sort_keys=True, separators=(",", ":"), allow_nan=False))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    for name in ("manifest", "references", "v3-win32", "v3-x64", "legacy-win32", "legacy-x64", "projection", "output"):
+    p.add_argument("--v3-only", action="store_true")
+    for name in ("manifest", "references", "v3-win32", "v3-x64", "projection", "output"):
         p.add_argument("--"+name, type=Path, required=True)
+    for name in ("legacy-win32", "legacy-x64"):
+        p.add_argument("--"+name, type=Path)
     for name in ("manifest-sha256", "references-sha256", "ci-run-id", "ci-run-attempt", "qualification-sha"):
         p.add_argument("--"+name, required=True)
     a = p.parse_args()
     manifest = checked_json(a.manifest, a.manifest_sha256)
+    if a.v3_only:
+        if a.legacy_win32 is not None or a.legacy_x64 is not None:
+            p.error("independent V3 scorecard does not accept historical inputs")
+        run_independent_v3(a, manifest, dict(run_id=a.ci_run_id, attempt=a.ci_run_attempt,
+                                             qualification_sha=a.qualification_sha))
+        return
+    if a.legacy_win32 is None or a.legacy_x64 is None:
+        p.error("historical comparison requires both historical inputs")
     raw = [json.loads(path.read_text(encoding="utf-8")) for path in
            (a.v3_win32, a.v3_x64, a.legacy_win32, a.legacy_x64, a.projection)]
     kwargs = dict(run_id=a.ci_run_id, attempt=a.ci_run_attempt, qualification_sha=a.qualification_sha)

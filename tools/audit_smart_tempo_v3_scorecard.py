@@ -440,6 +440,40 @@ def _score_run(run, inputs, references, *, audited_legacy_frames=None):
             "rows": row_scores}
 
 
+def audit_v3_only(inputs, references, receipts):
+    """Apply the unchanged frozen metrics to exactly the independent V3 pair.
+
+    Native raw-host admission and exact projection equality are required by
+    the current-run assembler, not inferred from these scorecard rows.
+    """
+    input_ids = validate_inputs(inputs)
+    refs = validate_references(references, input_ids)
+    if type(inputs.get("seed")) is not int or references["seed"] != inputs["seed"]:
+        raise ScorecardError("reference/input seed mismatch")
+    if set(receipts) != {"schema", "runs"} or receipts["schema"] != "smart_tempo_v3_independent_receipts_v1":
+        raise ScorecardError("independent receipt schema")
+    runs = receipts["runs"]
+    if (not isinstance(runs, list) or len(runs) != 2 or
+            [(r.get("architecture"), r.get("variant")) for r in runs] != [(a,"v3") for a in ARCHITECTURES]):
+        raise ScorecardError("exact independent x86/x64 V3 matrix required")
+    ids = [r.get("run_id") for r in runs]
+    if any(not isinstance(x,str) or not x for x in ids) or len(set(ids)) != 2:
+        raise ScorecardError("run IDs must be unique and present")
+    scores = [_score_run(r, input_ids, refs) for r in runs]
+    a,b = (r["rows"] for r in scores)
+    for cid in input_ids:
+        left,right = a[cid],b[cid]
+        if (left["held"] != right["held"] or left["decoded_source"] != right["decoded_source"] or
+                (left["bpm"] is None) != (right["bpm"] is None) or
+                (left["bpm"] is not None and abs(left["bpm"]-right["bpm"]) > EXACT_BPM_TOLERANCE)):
+            raise ScorecardError("independent V3 per-case terminal parity")
+    return {"report_schema": "smart_tempo_v3_independent_scorecard_v1",
+            "metrics_version": METRICS_VERSION, "scores": scores,
+            "architecture_parity": {"v3": {"decision_parity": len(input_ids), "cases": len(input_ids)}},
+            "original_release_comparison": "NOT_RUN",
+            "qualification_limit": "Synthetic V3 scorecard only; no superiority or release acceptance."}
+
+
 def audit(inputs, references, receipts, *, audited_legacy_frames=None):
     input_ids = validate_inputs(inputs)
     refs = validate_references(references, input_ids)

@@ -188,6 +188,36 @@ class QualificationFoundationTests(unittest.TestCase):
         with self.assertRaisesRegex(score.ScorecardError, "matrix"):
             score.audit(self.inputs, self.refs, bad)
 
+    def test_independent_v3_scorecard_requires_exact_two_architectures_and_terminal_identity(self):
+        # Contract-only fixture, no real host execution inferred.
+        matrix = {"schema": "smart_tempo_v3_independent_receipts_v1", "runs": [
+            make_receipts(self.inputs,self.refs,architecture=a)["runs"][0] for a in score.ARCHITECTURES]}
+        for run in matrix["runs"]:
+            for case in run["cases"]:
+                for key in ("decoded_source","selected_source"):
+                    if case[key] is not None:
+                        case[key]["source_id"]=f"v3-{case[key]['index']}"
+        report=score.audit_v3_only(self.inputs,self.refs,matrix)
+        self.assertEqual(report["architecture_parity"]["v3"]["decision_parity"],12)
+        self.assertEqual(len(report["scores"]),2)
+        self.assertEqual(report["scores"][0]["exact_bpm"]["eligible"],8)
+        self.assertEqual(report["original_release_comparison"],"NOT_RUN")
+        for edit in (
+            lambda x:x["runs"].pop(),
+            lambda x:x["runs"].reverse(),
+            lambda x:x["runs"].append(copy.deepcopy(x["runs"][0])),
+            lambda x:x["runs"][1].update(variant="legacy"),
+            lambda x:x["runs"][1].update(run_id=x["runs"][0]["run_id"]),
+            lambda x:x["runs"][1].update(engine_sha="0"*40),
+            lambda x:x["runs"][1]["cases"].pop(),
+            lambda x:x["runs"][1]["cases"][0].update(input_pcm_sha256="0"*64),
+            lambda x:x["runs"][1]["cases"][0].update(
+                decoded_source={"source_id":"foreign","index":0},
+                selected_source={"source_id":"foreign","index":0})):
+            bad=copy.deepcopy(matrix);edit(bad)
+            with self.assertRaises(score.ScorecardError):
+                score.audit_v3_only(self.inputs,self.refs,bad)
+
     def test_unavailable_measurements_and_real_hold_have_no_fabricated_values(self):
         matrix = complete_matrix(self.inputs, self.refs)
         for run in matrix["runs"]:
