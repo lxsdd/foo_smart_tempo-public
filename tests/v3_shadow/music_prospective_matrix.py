@@ -140,8 +140,8 @@ def run_case(binary, case, analyze_pcm):
             "strict_layer_sources":row["strict_layer_sources"],
             "selected_profile":profile is not None}
     if "late_trial" in row:
-        trial=row["late_trial"]
-        result["late_trial"]=dict(trial,outcome=dict(trial["outcome"],family=family))
+        late=row["late_trial"]
+        result["late_trial"]=dict(late,outcome=dict(late["outcome"],family=family))
     if "pause_trial" in row:
         result["active_conflict"]=row["active_conflict"]
         if "role_guard" in row:
@@ -149,8 +149,14 @@ def run_case(binary, case, analyze_pcm):
         pause=row["pause_trial"]
         result["pause_trial"]=dict(pause,**{k:None if pause[k] is None else dict(pause[k],family=family)
                                            for k in ("proposal_outcome","outcome")})
+    # Preserve the admitted grid receipt alongside, not in place of, the
+    # separate R01 late decision. Only the new terminal trial consumes this
+    # reference classification; historical scalar/P9 labels stay unchanged.
+    conflict=dict(trial,family=family)
+    if "terminal_grid" in conflict:
+        conflict["terminal_pair_reference"]=family=="dual_layer"
     return result,dict(transition,family=family,before=dict(transition["before"],family=family),
-                       after=dict(transition["after"],family=family)),dict(fate,family=family),dict(trial,family=family)
+                       after=dict(transition["after"],family=family)),dict(fate,family=family),conflict
 
 def evaluate(binary, analyze_pcm, jobs):
     expected=cases()

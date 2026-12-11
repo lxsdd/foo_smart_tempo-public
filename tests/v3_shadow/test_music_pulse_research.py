@@ -650,24 +650,41 @@ class PulseResearchTests(unittest.TestCase):
         key=[4,32769,2]
         base=(None,"base_unchanged",board)
         proof=((base,None,None,None,False),(base,None,None,None,False))
-        def rows(switch=False):
+        def rows(winners=(2,2,2,2)):
             out=[]
             for serial in (2,3):
-                for i in range(4):
-                    start=i*96000
-                    # Same observed energy; one source has the decisive share.
-                    strong=(serial==2) if not switch or i<2 else (serial==3)
-                    energy=55 if strong else 10
-                    out.append(f"GRID_SECTION 4 32769 {serial} {start} {start+96000} 24 12 12 100 {energy} 5 {start+1} {start+12000}")
+                for i,winner in enumerate(winners):
+                    start=i*(pulse.matrix.FRAMES//4)
+                    # Explicit chronological witness; no conditional construction
+                    # of the expected winner and no dependence on case labels.
+                    energy=48 if winner==serial else 2
+                    end=start+pulse.matrix.FRAMES//4
+                    out.append(f"GRID_SECTION 4 32769 {serial} {start} {end} 24 12 12 100 {energy} 5 {start+1} {start+12000}")
             return out
+        def profile(winners):
+            return pulse.parse_profile([line.split() for line in rows(winners)],board,tuple(key))
+        # Verify the exact preconditions before testing marker admission.
+        stable=profile((2,2,2,2))
+        rival=profile((3,3,3,3))
+        change=profile((2,2,3,3))
+        self.assertIsNone(pulse.replay_section_preference(stable))
+        self.assertIsNone(pulse.replay_transition(stable,tuple(key)))
+        self.assertEqual(pulse.replay_section_preference(rival),((4,32769,3),240.))
+        self.assertIsNone(pulse.replay_section_preference(change))
+        self.assertEqual(pulse.replay_transition(change,tuple(key)),
+                         (tuple(key),(4,32769,3),pulse.matrix.FRAMES//2))
         trial={"frame_witness":{"source":key,"pairs":[{"rival":[4,32769,3],"bins":[[4,8,8,4]]*4}]}}
         with patch.object(pulse.conflicts,"guarded_single_grid",return_value=key):
             positive=["GRID_TERMINAL PROMOTE 4 32769 2 120"]+rows()
             self.assertEqual(pulse.admit_terminal_grid(positive,proof,trial),{"source":key,"bpm":120.,"route":"promote"})
-            negative=["GRID_TERMINAL VETO 4 32769 2 120"]+rows(True)
-            self.assertEqual(pulse.admit_terminal_grid(negative,proof,trial)["route"],"veto")
+            for winners in ((3,3,3,3),(2,2,3,3),(3,3,2,2)):
+                with self.subTest(winners=winners):
+                    negative=["GRID_TERMINAL VETO 4 32769 2 120"]+rows(winners)
+                    self.assertEqual(pulse.admit_terminal_grid(negative,proof,trial)["route"],"veto")
+                    with self.assertRaises(ValueError):
+                        pulse.admit_terminal_grid(["GRID_TERMINAL PROMOTE 4 32769 2 120"]+rows(winners),proof,trial)
             for bad in (positive[:-1],["GRID_TERMINAL PROMOTE 4 32769 3 240"]+rows(),
-                        ["GRID_TERMINAL PROMOTE 4 32769 2 120"]+rows(True),["GRID_TERMINAL BASE"],
+                        ["GRID_TERMINAL VETO 4 32769 2 120"]+rows(),["GRID_TERMINAL BASE"],
                         [positive[0],positive[1].replace("24 12 12","24 13 12"),*positive[2:]]):
                 with self.assertRaises(ValueError):
                     pulse.admit_terminal_grid(bad,proof,trial)

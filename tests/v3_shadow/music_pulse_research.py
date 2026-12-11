@@ -405,9 +405,13 @@ def summarize_terminal_grid(arm,corpus,rows):
         d=row["terminal_grid"];before=d["before"];after=d["after"]
         c=counts[row["family"]];c["cases"]+=1
         c["before_"+before]+=1;c["after_"+after]+=1;c[d["route"]]+=1
-        c["new_correct"]+=int(not row["pair_reference"] and before!="correct" and after=="correct")
+        # Prospective dual-layer labels are projected as non-scalar by the
+        # historical scalar scorer. Preserve that ledger, but independently
+        # count a scalar release on every actual pair-reference family here.
+        pair_reference=row.get("terminal_pair_reference",row["pair_reference"])
+        c["new_correct"]+=int(not pair_reference and before!="correct" and after=="correct")
         c["new_wrong"]+=int(d["route"]=="promote" and (after.startswith("wrong_") or after=="non_scalar_accept"))
-        c["pair_scalar_release"]+=int(d["route"]=="promote" and row["pair_reference"])
+        c["pair_scalar_release"]+=int(d["route"]=="promote" and pair_reference)
         if d["route"]!="promote" and before!=after:
             raise ValueError("terminal grid changed baseline without promotion")
         decisions.append({"case_id":cid,"pcm_sha256":pcm,**d})
