@@ -142,7 +142,8 @@ def admit(lines,receipt,trace):
         raise ValueError("layer conflict guard replay")
     return {"energy":energy,"strict":qualified,"guarded":guarded,
             "preserved_pair":strict[3] is not None,"edges":edges,
-            "energy_route":energy_trace["route"],"strict_gate":energy_trace["strict"]}
+            "energy_route":energy_trace["route"],"strict_gate":energy_trace["strict"],
+            "energy_candidates":[r["source"] for r in energy_trace["candidates"] if r["gate"]=="admitted"]}
 
 def single_grid(trial,*,energy=False):
     """Research-only alternative using complete, admitted raw-frame witnesses.
@@ -181,8 +182,11 @@ def single_grid(trial,*,energy=False):
             return None
         # Compare with every admitted conflict endpoint AND octave rival.
         # Neither an unobserved fit nor an ambiguous quarter is dominance.
+        scope={tuple(s) for s in roles["energy_scope"]}
+        if not rivals<=scope or key not in scope or not scope<=set(profiles):
+            return None
         if any(a<=0 or b<=0 or b>=.92*a
-               for rival,v in profiles.items() if rival!=key
+               for rival,v in profiles.items() if rival!=key and rival in scope
                for a,b in zip(profiles[key],v)):
             return None
     for p in pairs:
@@ -218,12 +222,30 @@ def energy_single_grid(trial):
     incumbent=guarded_single_grid(trial)
     return incumbent if incumbent is not None else single_grid(trial,energy=True)
 
+def reselect_single_grid(trial):
+    """Preserve the accepted incumbent; evaluate only the independently
+    qualified alternative using its OWN frame and regional witnesses."""
+    incumbent=guarded_single_grid(trial)
+    if incumbent is not None:
+        return incumbent
+    alt=None if trial is None else trial.get("grid_reselect")
+    if alt is None or not alt["qualified"]:
+        return None
+    from music_conflict_frame_witness import phase_winner
+    candidate=dict(trial,strict=alt["source"],frame_witness=alt["frame_witness"],
+                   grid_roles=alt["grid_roles"])
+    scores=next((p["scores"] for p in alt["grid_roles"]["profiles"] if p["source"]==alt["source"]),[])
+    if len(scores)!=4 or any(s<=0 for s in scores) or phase_winner(alt["grid_roles"])!=alt["source"]:
+        return None
+    return guarded_single_grid(candidate)
+
 def evaluate(case,receipt,trial,transition):
     before=transition["after"]
     result={"case_id":case[0],"family":case[1],"pcm_sha256":transition["pcm_sha256"],
             "before":before["result"],"trial":trial,"pair_reference":len(matrix.reference(case))==2}
-    for arm in ("energy","strict","guarded","single_grid","single_grid_role","single_grid_energy"):
-        key=(energy_single_grid(trial) if arm=="single_grid_energy" else
+    for arm in ("energy","strict","guarded","single_grid","single_grid_role","single_grid_energy","single_grid_reselect"):
+        key=(reselect_single_grid(trial) if arm=="single_grid_reselect" else
+             energy_single_grid(trial) if arm=="single_grid_energy" else
              guarded_single_grid(trial) if arm=="single_grid_role" else
              single_grid(trial) if arm=="single_grid" else None if trial is None else trial[arm])
         if key is not None and before["bpm"] is not None:
@@ -327,6 +349,7 @@ def summarize(corpus,rows,baseline):
     summarize_single_grid(corpus,rows)
     summarize_single_grid(corpus,rows,"single_grid_role","v3_single_grid_role_selection")
     summarize_single_grid(corpus,rows,"single_grid_energy","v3_single_grid_energy_selection")
+    summarize_single_grid(corpus,rows,"single_grid_reselect","v3_single_grid_reselect_selection")
 
 def summarize_single_grid(corpus,rows,arm="single_grid",schema="v3_single_grid_selection"):
     """Score only after selection; retain the frozen P9 ledger independently."""
@@ -355,6 +378,12 @@ def summarize_single_grid(corpus,rows,arm="single_grid",schema="v3_single_grid_s
             recovered=selected and r["single_grid_role"]["source"] is None
             c["energy_recoveries"]+=int(recovered)
             item["energy_recovery"]=recovered
+        if arm=="single_grid_reselect":
+            changed=selected and r["single_grid_role"]["source"] is None
+            c["octave_reselections"]+=int(changed)
+            item["octave_reselection"]=changed
+            if changed:
+                item["frame_sha256"]=r["trial"]["grid_reselect"]["frame_witness"]["frame_sha256"]
         discrete.append(item)
         if selected or blocked:
             print(json.dumps({"schema":schema+"_row_v1","corpus":corpus,

@@ -375,7 +375,7 @@ class PulseResearchTests(unittest.TestCase):
                "frame_witness":{"source":a,"observed":40,"pairs":[
                    pair(b,[[1,2,3,4],[1,4,1,4],[1,3,2,4],[1,3,2,4]]),
                    pair(c,[[1,3,2,4] for _ in range(4)])]},
-               "grid_roles":{"source":a,"switches":[],"profiles":[
+               "grid_roles":{"source":a,"switches":[],"energy_scope":[a,b,c,d],"profiles":[
                    {"source":key,"scores":[score]*4} for key,score in
                    ((a,.8),(b,.4),(c,.5),(d,.6))]}}
         self.assertIsNone(layer.guarded_single_grid(trial))
@@ -402,6 +402,70 @@ class PulseResearchTests(unittest.TestCase):
         incumbent["frame_witness"]["pairs"][0]=pair(b,[[1,3,2,4]]*4)
         incumbent["grid_roles"]["profiles"][3]["scores"]=[.9]*4
         self.assertEqual(layer.energy_single_grid(incumbent),a)
+
+    def test_octave_reselection_owns_new_candidate_and_complete_competition(self):
+        import copy
+        import music_conflict_frame_witness as w
+        import music_layer_conflict_trial as layer
+        a,b,c,d=([4,32769,i] for i in (2,3,4,5))
+        board={tuple(a):60.,tuple(b):120.,tuple(c):80.,tuple(d):90.}
+        trial={"strict":a,"preserved_pair":False,"energy_candidates":[a,b,d],
+               "edges":[{"sources":[c,a],"regions":[0,3],"measured":True,"distinct":False}]}
+        profiles=["GRID_ROLES 32769 2 4","GRID_ROLE_SCORE 32769 2 .4 .4 .4 .4 0",
+                  "GRID_ROLE_SCORE 32769 3 .8 .8 .8 .8 0",
+                  "GRID_ROLE_SCORE 32769 4 .2 .2 .2 .2 0",
+                  "GRID_ROLE_SCORE 32769 5 .3 .3 .3 .3 0"]
+        old=w.admit_roles(profiles,trial,board)
+        self.assertEqual(old["energy_scope"],[a,b,c])
+        self.assertEqual(w.phase_winner(old),b)
+        with self.assertRaises(ValueError):
+            w.admit_roles(profiles[:-1],trial,board)
+        def row(prefix,key,values):
+            return " ".join(map(str,[prefix,*key[1:],len(values),*values]))
+        observed=list(range(40))
+        strong=[i for i in observed if i%10<8]
+        slow=[i for i in observed if i%10<3]
+        third=[i for i in observed if 3<=i%10<6]
+        initial=[row("LAYER_WITNESS",a,observed),row("WITNESS_SOURCE",a,slow),
+                 row("WITNESS_SOURCE",c,third),"WITNESS_REGIONS 32769 4 3 0"]
+        initial_witness=w.admit(initial,trial,board,40)
+        failed=w.admit_reselect(["GRID_RESELECT 32769 3 0"],trial,board,40,old,initial_witness)
+        self.assertFalse(failed["qualified"])
+        trial["grid_roles"]=old
+        trial["frame_witness"]=initial_witness
+        trial["grid_reselect"]=failed
+        # Equal exclusive event counts keep the original candidate held.
+        self.assertIsNone(layer.reselect_single_grid(trial))
+        proof=["GRID_RESELECT 32769 3 1",row("LAYER_WITNESS",b,observed),
+               row("WITNESS_SOURCE",a,slow),row("WITNESS_SOURCE",b,strong),
+               row("WITNESS_SOURCE",c,third),"WITNESS_REGIONS 32769 2 3 0",
+               "WITNESS_REGIONS 32769 4 3 0",profiles[0].replace("2 4","3 4"),*profiles[1:]]
+        trial["grid_reselect"]=w.admit_reselect(proof,trial,board,40,old,initial_witness)
+        self.assertEqual(layer.reselect_single_grid(trial),b)
+        self.assertEqual(w.split_reselect(["GRID_ROLES NONE",*proof]),(["GRID_ROLES NONE"],proof))
+        for bad in (proof[:-1],["GRID_RESELECT NONE"],["GRID_RESELECT 32769 2 1",*proof[1:]],
+                    ["GRID_RESELECT 32769 3 0",*proof[1:]],
+                    proof[:-1]+[proof[-1].replace(".3 .3 .3 .3",".31 .3 .3 .3")],
+                    proof[:2]+[row("WITNESS_SOURCE",a,[i for i in observed if 1<=i%10<4])]+proof[3:]):
+            with self.assertRaises(ValueError):
+                w.admit_reselect(bad,trial,board,40,old,initial_witness)
+        for field in ("preserved_pair","distinct"):
+            changed=copy.deepcopy(trial)
+            if field=="preserved_pair":changed[field]=True
+            else:changed["edges"][0][field]=True
+            with self.assertRaises(ValueError):
+                w.admit_reselect(proof,changed,board,40,old,initial_witness)
+            self.assertIsNone(layer.reselect_single_grid(changed))
+        tied=copy.deepcopy(old)
+        tied["profiles"][-1]["scores"]=[.79]*4
+        self.assertIsNone(w.phase_winner(tied))
+        self.assertIsNone(w.admit_reselect(["GRID_RESELECT NONE"],trial,board,40,tied,initial_witness))
+        foreign=copy.deepcopy(initial_witness)
+        foreign["observed_sha256"]="0"*64
+        with self.assertRaises(ValueError):
+            w.admit_reselect(proof,trial,board,40,old,foreign)
+        with self.assertRaises(ValueError):
+            w.admit_reselect(proof,trial,board,40,old,None)
 
     def test_conflict_frame_witness_complete_source_partition(self):
         import music_conflict_frame_witness as w
@@ -461,7 +525,7 @@ class PulseResearchTests(unittest.TestCase):
                 sections.append(f"SECTION 4 32769 {serial} {start} {start+96000} 4 2 2 2.0 1.0 0.5 {start+1} {start+2}")
         terminal=rows[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS NONE","SECTION_PREFERENCE NONE"]+sections+[
             "TRANSITION NONE","FATE_ROUTE terminal not_applicable NONE",
-            "LAYER_TRIAL NONE","LAYER_WITNESS NONE","GRID_ROLES NONE",rows[-1]]
+            "LAYER_TRIAL NONE","LAYER_WITNESS NONE","GRID_ROLES NONE","GRID_RESELECT NONE",rows[-1]]
         result=run(terminal)
         self.assertEqual(result[3]["profile"],result[1])
         self.assertIsNotNone(result[3]["profile"])
@@ -483,7 +547,7 @@ class PulseResearchTests(unittest.TestCase):
             "WITNESS_SOURCE 32769 3 4 1 2 3 4",
             "WITNESS_REGIONS 32769 3 1 0","GRID_ROLES 32769 2 3",
             "GRID_ROLE_SCORE 32769 2 .8 .8 .8 .8 0","GRID_ROLE_SCORE 32769 3 .5 .5 .5 .5 0",
-            "GRID_ROLE_SCORE 32769 4 .4 .4 .4 .4 0",rows[-1]]
+            "GRID_ROLE_SCORE 32769 4 .4 .4 .4 .4 0","GRID_RESELECT NONE",rows[-1]]
         result=run(conflict)
         self.assertIsNone(result[3]["profile"])
         self.assertIsNone(result[3]["after"]["bpm"])

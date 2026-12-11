@@ -325,6 +325,7 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     if (late_rows is None)!=(pause_rows is None) or (pause_rows is None)!=(active_rows is None):
         raise ValueError("incomplete R01 structural trial pair")
     original,trial_rows=conflicts.split_trial(text)
+    trial_rows,reselect_rows=frame_witness.split_reselect(trial_rows)
     trial_rows,witness_rows=frame_witness.split(trial_rows)
     witness_rows,grid_role_rows=frame_witness.split_roles(witness_rows)
     original,trace_rows=fates.split_trace(original)
@@ -333,9 +334,11 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     trial=conflicts.admit(trial_rows,receipt,trace)
     conflict_witness=frame_witness.admit(witness_rows,trial,receipt[0][0][2],matrix.FRAMES)
     grid_roles=frame_witness.admit_roles(grid_role_rows,trial,receipt[0][0][2])
+    reselect=frame_witness.admit_reselect(reselect_rows,trial,receipt[0][0][2],matrix.FRAMES,grid_roles,conflict_witness)
     if trial is not None:
         trial["frame_witness"]=conflict_witness
         trial["grid_roles"]=grid_roles
+        trial["grid_reselect"]=reselect
     late=None if late_rows is None else late_trial.admit(late_rows,receipt[0][0][2])
     row=evaluate_strict(case,receipt)
     if late is not None:

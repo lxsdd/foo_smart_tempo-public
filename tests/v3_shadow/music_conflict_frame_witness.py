@@ -41,7 +41,11 @@ def admit_roles(lines,trial,board):
             return False
         ratio=rate/bpm
         return abs(math.log(ratio/2))<=.008 or abs(math.log(ratio*2))<=.008
-    expected=[key for key,rate in board.items() if key==source or key in endpoints or octave(key,rate)]
+    scope=[key for key,rate in board.items() if key==source or key in endpoints or octave(key,rate)]
+    admitted={tuple(key) for key in trial.get("energy_candidates",[])}
+    if any(key not in board or key[0]!=4 for key in admitted):
+        raise ValueError("foreign admitted phase competitor")
+    expected=[key for key in board if key in scope or key in admitted]
     head=lines[0].split() if lines else []
     if (len(head)!=4 or head[0]!="GRID_ROLES" or (4,*map(int,head[1:3]))!=source or
         int(head[3])!=len(expected) or len(lines)!=1+len(expected)):
@@ -60,7 +64,70 @@ def admit_roles(lines,trial,board):
     if any(flags[key]!=(key in switches) for key in expected):
         raise ValueError("single-grid role change replay")
     return {"source":list(source),"profiles":[{"source":list(key),"scores":scores[key]} for key in expected],
-            "switches":[list(key) for key in switches]}
+            "switches":[list(key) for key in switches],
+            "energy_scope":[list(key) for key in scope]}
+
+def split_reselect(lines):
+    marks=[i for i,s in enumerate(lines) if s.startswith("GRID_RESELECT ")]
+    if len(marks)!=1:
+        raise ValueError("grid reselection marker")
+    i=marks[0]
+    return lines[:i],lines[i:]
+
+def phase_winner(roles):
+    # Independent replay of the original two-half competition policy on the
+    # newly measured quarter profiles, with the same relative margin.
+    import music_pulse_fates as fates
+    rows=[]
+    for p in roles["profiles"]:
+        v=p["scores"]
+        role_changes(v,v)
+        rows.append({"source":p["source"],"energy":[(v[0]+v[1])*.5,(v[2]+v[3])*.5]})
+    _,winner=fates.competition(rows)
+    return winner
+
+def admit_reselect(lines,trial,board,frames,roles,original_witness):
+    expected=None
+    if (trial is not None and trial["strict"] is not None and not trial["preserved_pair"] and
+        trial["edges"] and all(e["measured"] and not e["distinct"] for e in trial["edges"])):
+        winner=phase_winner(roles)
+        if winner is not None and winner!=trial["strict"] and winner in trial["energy_candidates"]:
+            ratio=board[tuple(winner)]/board[tuple(trial["strict"])]
+            if abs(math.log(ratio/2))<=.008 or abs(math.log(ratio*2))<=.008:
+                expected=winner
+    if expected is None:
+        if lines!=["GRID_RESELECT NONE"]:
+            raise ValueError("unexpected grid reselection")
+        return None
+    head=lines[0].split() if lines else []
+    if (len(head)!=4 or head[0]!="GRID_RESELECT" or [4,*map(int,head[1:3])]!=expected or
+        head[-1] not in ("0","1")):
+        raise ValueError("grid reselection source or qualification")
+    qualified=head[-1]=="1"
+    if not qualified:
+        if len(lines)!=1:
+            raise ValueError("unqualified reselection has witness")
+        return {"source":expected,"qualified":False}
+    witness_rows,role_rows=split_roles(lines[1:])
+    alternative=dict(trial,strict=expected)
+    witness=admit(witness_rows,alternative,board,frames)
+    profile=admit_roles(role_rows,alternative,board)
+    # The alternative must refer to the very same original capture. Match
+    # inventory hashes by source, not by position in a different witness.
+    if original_witness is None or original_witness["source"]!=trial["strict"]:
+        raise ValueError("missing original reselection frame inventory")
+    if witness["observed_sha256"]!=original_witness["observed_sha256"]:
+        raise ValueError("reselection observed frame drift")
+    original_frames={tuple(s):h for s,h in original_witness["source_frame_sha256"]}
+    alternate_frames={tuple(s):h for s,h in witness["source_frame_sha256"]}
+    if any(alternate_frames[s]!=original_frames[s] for s in original_frames.keys()&alternate_frames.keys()):
+        raise ValueError("reselection original source frame drift")
+    # Both profiles were obtained from the same weighted events and cache.
+    old={tuple(p["source"]):p["scores"] for p in roles["profiles"]}
+    for p in profile["profiles"]:
+        if tuple(p["source"]) in old and old[tuple(p["source"])]!=p["scores"]:
+            raise ValueError("reselection phase profile drift")
+    return {"source":expected,"qualified":True,"frame_witness":witness,"grid_roles":profile}
 
 def frame_list(fields,frames):
     if not fields:
@@ -139,4 +206,8 @@ def admit(lines,trial,board,frames):
               "sources":[[list(s),by_source[s]] for s in expected],
               "regions":[[x["rival"],x["regions"]] for x in pairs]}
     digest=hashlib.sha256(json.dumps(identity,separators=(",",":"),sort_keys=True).encode("ascii")).hexdigest()
-    return {"source":list(proposed),"frame_sha256":digest,"observed":len(observed),"pairs":pairs}
+    def frame_digest(values):
+        return hashlib.sha256(json.dumps(values,separators=(",",":")).encode("ascii")).hexdigest()
+    return {"source":list(proposed),"frame_sha256":digest,"observed":len(observed),"pairs":pairs,
+            "observed_sha256":frame_digest(observed),
+            "source_frame_sha256":[[list(s),frame_digest(by_source[s])] for s in expected]}

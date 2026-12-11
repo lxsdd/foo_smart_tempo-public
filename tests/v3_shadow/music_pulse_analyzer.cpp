@@ -34,7 +34,9 @@ int main(){try{
  struct Witness {Identity rival;unsigned proposed_regions,rival_regions;};
  std::vector<Witness> witnesses;
  struct GridRole {Identity source;smart_tempo::rhythm_single_grid_role::Profile scores;bool changed;};
- std::vector<GridRole> grid_roles;
+ std::vector<GridRole> grid_roles, reselect_roles;
+ std::vector<Witness> reselect_witnesses;
+ std::optional<Identity> reselect_proposal, reselect_qualified;
  ShadowSession session(rate,1,frames);session.push(0,pcm.data(),pcm.size());
  const auto r=session.finish([&](const ShadowResult& captured,const FeatureRun& raw,GlobalMeasurements& measured,const Checkpoint& checkpoint){
   evidence=smart_tempo::rhythm_pulse_research::collect_research(captured,raw,measured,checkpoint,&trace);
@@ -53,41 +55,92 @@ int main(){try{
    const auto& board=captured.views.at(4).global.pulses;
    const auto proposed=std::find_if(board.begin(),board.end(),[&](const Pulse& q){poll.tick();return q.id==trial->strict->source;});
    if(proposed==board.end())throw std::logic_error("missing proposed witness source");
-   for(const auto& q:board){
-    poll.tick();
-    if(q.id==proposed->id)continue;
-    if(!std::any_of(trial->edges.begin(),trial->edges.end(),[&](const research::EdgeTrial& x){poll.tick();return x.edge.a==q.id||x.edge.b==q.id;}))continue;
-    const auto direct=std::find_if(trial->edges.begin(),trial->edges.end(),[&](const research::EdgeTrial& x){
-     poll.tick();return (x.edge.a==proposed->id&&x.edge.b==q.id)||(x.edge.b==proposed->id&&x.edge.a==q.id);
-    });
-    if(direct!=trial->edges.end()){
-     if(!direct->regions)throw std::logic_error("missing direct edge regions");
-     const bool forward=direct->edge.a==proposed->id;
-     witnesses.push_back({q.id,forward?direct->regions->first:direct->regions->second,
-                              forward?direct->regions->second:direct->regions->first});
-    }else{
-     const auto a=research::witnessed_regions(*proposed,research::exclusive_matches(*proposed,q,checkpoint),captured,checkpoint,&measured);
-     const auto b=research::witnessed_regions(q,research::exclusive_matches(q,*proposed,checkpoint),captured,checkpoint,&measured);
-     witnesses.push_back({q.id,a,b});
+   // Share actual frame witnesses and phase-local scores for either source.
+   // No candidate ID, tempo, or match is synthesized by this counterfactual.
+   auto endpoint=[&](Identity id){
+    return std::any_of(trial->edges.begin(),trial->edges.end(),[&](const research::EdgeTrial& x){poll.tick();return x.edge.a==id||x.edge.b==id;});
+   };
+   auto admitted=[&](Identity id){
+    return std::find_if(trial->trace.candidates.begin(),trial->trace.candidates.end(),
+                       [&](const research::CandidateFate& f){poll.tick();return f.source==id&&bool(f.energy);});
+   };
+   auto collect_witnesses=[&](const Pulse& candidate,std::vector<Witness>& out){
+    for(const auto& q:board){
+     poll.tick();if(q.id==candidate.id||!endpoint(q.id))continue;
+     const auto direct=std::find_if(trial->edges.begin(),trial->edges.end(),[&](const research::EdgeTrial& x){
+      poll.tick();return (x.edge.a==candidate.id&&x.edge.b==q.id)||(x.edge.b==candidate.id&&x.edge.a==q.id);
+     });
+     if(direct!=trial->edges.end()){
+      if(!direct->regions)throw std::logic_error("missing direct edge regions");
+      const bool forward=direct->edge.a==candidate.id;
+      out.push_back({q.id,forward?direct->regions->first:direct->regions->second,
+                         forward?direct->regions->second:direct->regions->first});
+     }else{
+      const auto a=research::witnessed_regions(candidate,research::exclusive_matches(candidate,q,checkpoint),captured,checkpoint,&measured);
+      const auto b=research::witnessed_regions(q,research::exclusive_matches(q,candidate,checkpoint),captured,checkpoint,&measured);
+      out.push_back({q.id,a,b});
+     }
     }
-   }
-   // Source-bound role evidence: re-fit only phase within each observed
-   // quarter at existing measured rates, not a new scalar or beat stream.
+   };
    namespace roles=smart_tempo::rhythm_single_grid_role;
    const auto& view=captured.views.at(4);
    const auto span=view.global.observations.at(0).decoded;
    const auto weights=research::weighted_events(view.global.onsets.at(0),raw,captured.rate,checkpoint);
-   const auto base=roles::profile(weights,span.begin,span.end,proposed->bpm,captured.rate,poll,research::energy_cell_score);
-   for(const auto& q:board){
-    poll.tick();const bool same=q.id==proposed->id;
-    const auto ratio=q.bpm/proposed->bpm;
-    const bool octave=!same&&(std::abs(std::log(ratio/2))<=.008||std::abs(std::log(ratio*2))<=.008);
-    const bool endpoint=std::any_of(witnesses.begin(),witnesses.end(),[&](const Witness& v){poll.tick();return v.rival==q.id;});
-    if(!same&&!octave&&!endpoint)continue;
-    const auto scores=same?base:roles::profile(weights,span.begin,span.end,q.bpm,captured.rate,poll,research::energy_cell_score);
-    // Keep the earlier octave-only role veto unchanged. Other actual
-    // conflict endpoints supply only the separate energy comparison.
-    grid_roles.push_back({q.id,scores,octave&&roles::changes(base,scores)});
+   std::vector<std::pair<Identity,roles::Profile>> cache;
+   auto profile=[&](const Pulse& q)->roles::Profile{
+    const auto it=std::find_if(cache.begin(),cache.end(),[&](const auto& x){poll.tick();return x.first==q.id;});
+    if(it!=cache.end())return it->second;
+    const auto scores=roles::profile(weights,span.begin,span.end,q.bpm,captured.rate,poll,research::energy_cell_score);
+    cache.emplace_back(q.id,scores);return scores;
+   };
+   auto octave=[](double candidate,double incumbent){
+    const auto ratio=candidate/incumbent;
+    return std::abs(std::log(ratio/2))<=.008||std::abs(std::log(ratio*2))<=.008;
+   };
+   auto collect_roles=[&](const Pulse& candidate,std::vector<GridRole>& out){
+    const auto base=profile(candidate);
+    for(const auto& q:board){
+     poll.tick();const bool same=q.id==candidate.id;
+     const bool related=!same&&octave(q.bpm,candidate.bpm);
+     if(!same&&!related&&!endpoint(q.id)&&admitted(q.id)==trial->trace.candidates.end())continue;
+     const auto scores=profile(q);
+     out.push_back({q.id,scores,related&&roles::changes(base,scores)});
+    }
+   };
+   collect_witnesses(*proposed,witnesses);
+   collect_roles(*proposed,grid_roles);
+   // Independent alternative: the complete measured competitor inventory
+   // must agree on one phase-local winner in both halves. Use the existing
+   // relative margin and require the winner to be an admitted octave rival.
+   if(!evidence.strict.layers&&std::all_of(trial->edges.begin(),trial->edges.end(),[&](const research::EdgeTrial& e){poll.tick();return e.edge.measured&&!e.edge.distinct;})){
+    std::vector<research::PulseSupport> competitors;
+    for(const auto& row:grid_roles){
+     poll.tick();
+     const auto q=std::find_if(board.begin(),board.end(),[&](const Pulse& x){poll.tick();return x.id==row.source;});
+     if(q==board.end())throw std::logic_error("grid profile source");
+     competitors.push_back({q->id,q->bpm,{(row.scores[0]+row.scores[1])*.5,(row.scores[2]+row.scores[3])*.5}});
+    }
+    const auto winner=research::unique_winner(competitors);
+    if(winner&&!(winner->source==proposed->id)&&octave(winner->bpm,proposed->bpm)){
+     const auto fate=admitted(winner->source);
+     if(fate!=trial->trace.candidates.end()){
+      reselect_proposal=winner->source;
+      const auto q=std::find_if(board.begin(),board.end(),[&](const Pulse& x){poll.tick();return x.id==winner->source;});
+      if(q==board.end()||q->bpm!=fate->bpm)throw std::logic_error("reselection source");
+      research::Assessment alternative;
+      alternative.preference=fate->energy;
+      // Original strict qualification is performed for the alternate ID,
+      // not inherited from the rejected incumbent.
+      const auto strict=research::qualify(alternative,captured,checkpoint,&measured);
+      if(strict.preference){
+       if(!(strict.preference->source==q->id)||strict.preference->bpm!=q->bpm)
+        throw std::logic_error("reselection qualification source");
+       reselect_qualified=q->id;
+       collect_witnesses(*q,reselect_witnesses);
+       collect_roles(*q,reselect_roles);
+      }
+     }
+    }
    }
    poll.check();
   }
@@ -137,30 +190,41 @@ int main(){try{
    std::cout<<'\n';
   }
  }
- if(!trial||!trial->strict)std::cout<<"LAYER_WITNESS NONE\n";
- else{
+ auto write_witness=[&](std::optional<Identity> id,const std::vector<Witness>& comparisons){
+  if(!id){std::cout<<"LAYER_WITNESS NONE\n";return;}
   const auto& v=r.views.at(4);
-  const auto source=trial->strict->source;
+  const auto source=*id;
   const auto& events=v.global.onsets.at(0);
   std::cout<<"LAYER_WITNESS "<<source.analysis<<' '<<source.serial<<' '<<events.size();
   for(const auto& e:events)std::cout<<' '<<e.frame;
   std::cout<<'\n';
   for(const auto& q:v.global.pulses){
-   if(!(q.id==source)&&!std::any_of(witnesses.begin(),witnesses.end(),[&](const Witness& w){return q.id==w.rival;}))continue;
+   if(!(q.id==source)&&!std::any_of(comparisons.begin(),comparisons.end(),[&](const Witness& w){return q.id==w.rival;}))continue;
    std::cout<<"WITNESS_SOURCE "<<q.id.analysis<<' '<<q.id.serial<<' '<<q.matched.size();
    for(auto frame:q.matched)std::cout<<' '<<frame;
    std::cout<<'\n';
   }
-  for(const auto& w:witnesses)std::cout<<"WITNESS_REGIONS "<<w.rival.analysis<<' '<<w.rival.serial<<' '<<w.proposed_regions<<' '<<w.rival_regions<<'\n';
- }
- if(!trial||!trial->strict)std::cout<<"GRID_ROLES NONE\n";
- else{
-  const auto source=trial->strict->source;
-  std::cout<<"GRID_ROLES "<<source.analysis<<' '<<source.serial<<' '<<grid_roles.size()<<'\n';
-  for(const auto& role:grid_roles){
+  for(const auto& w:comparisons)std::cout<<"WITNESS_REGIONS "<<w.rival.analysis<<' '<<w.rival.serial<<' '<<w.proposed_regions<<' '<<w.rival_regions<<'\n';
+ };
+ auto write_roles=[&](std::optional<Identity> id,const std::vector<GridRole>& profiles){
+  if(!id){std::cout<<"GRID_ROLES NONE\n";return;}
+  const auto source=*id;
+  std::cout<<"GRID_ROLES "<<source.analysis<<' '<<source.serial<<' '<<profiles.size()<<'\n';
+  for(const auto& role:profiles){
    std::cout<<"GRID_ROLE_SCORE "<<role.source.analysis<<' '<<role.source.serial;
    for(double score:role.scores)std::cout<<' '<<score;
    std::cout<<' '<<role.changed<<'\n';
+  }
+ };
+ const auto original_source=trial&&trial->strict?std::optional<Identity>(trial->strict->source):std::nullopt;
+ write_witness(original_source,witnesses);
+ write_roles(original_source,grid_roles);
+ if(!reselect_proposal)std::cout<<"GRID_RESELECT NONE\n";
+ else{
+  std::cout<<"GRID_RESELECT "<<reselect_proposal->analysis<<' '<<reselect_proposal->serial<<' '<<bool(reselect_qualified)<<'\n';
+  if(reselect_qualified){
+   write_witness(reselect_qualified,reselect_witnesses);
+   write_roles(reselect_qualified,reselect_roles);
   }
  }
 #ifdef ST3_TRIAL_LATE
