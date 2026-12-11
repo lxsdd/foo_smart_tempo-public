@@ -292,6 +292,7 @@ def evaluate_controls(binary,analyze_pcm,jobs,projected,*,arm="R01",baseline=Non
                     proposal_outcome=None if t["proposal_outcome"] is None else category(t["proposal_outcome"]),
                     active_conflict=d)
         comp_row=None
+        density_row=None
         if arm=="R03":
             result_row["role_guard"]=row["role_guard"]
         elif arm=="R01":
@@ -306,10 +307,20 @@ def evaluate_controls(binary,analyze_pcm,jobs,projected,*,arm="R01",baseline=Non
                 raise ValueError("compound composition original P4/P6 mismatch")
             if comp_row["grid"]=="hold" and comp_row["corrected"]!="hold":
                 raise ValueError("compound forbidden pause release")
-        return result_row,comp_row
+            density=capture_trial["density_transition_trial"]
+            after=comp_category(density["decision"])
+            if density["reason"] in ("density_switch_up","density_switch_down"):
+                if after!="hold" or comp_row["corrected"]=="hold" or density["witness"]["source"]!=comp_row["source"]:
+                    raise ValueError("compound density veto binding")
+            elif after!=comp_row["corrected"] or density["decision"]["source"]!=comp_row["source"]:
+                raise ValueError("compound density unrelated change")
+            density_row=dict(id=c[0],family=c[1],pcm=digest,before=comp_row["corrected"],after=after,
+                             reason=density["reason"],witness=density["witness"],
+                             before_source=comp_row["source"],after_source=density["decision"]["source"])
+        return result_row,comp_row,density_row
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         captures=list(pool.map(run,expected))
-    rows=[r for r,_ in captures]
+    rows=[r for r,_,_ in captures]
     digests={r["pcm"] for r in rows}
     if len(digests)!=len(rows) or digests&{p["pcm"] for p in projected}:
         raise ValueError("compound duplicate PCM")
@@ -337,7 +348,7 @@ def evaluate_controls(binary,analyze_pcm,jobs,projected,*,arm="R01",baseline=Non
                 native="NOT_RUN",product_change="NONE")
     print(json.dumps(report,sort_keys=True,allow_nan=False),flush=True)
     if arm=="R01":
-        comp_rows=[c for _,c in captures]
+        comp_rows=[c for _,c,_ in captures]
         if len(comp_rows)!=116 or [(c["id"],c["pcm"]) for c in comp_rows]!=[(r["id"],r["pcm"]) for r in rows]:
             raise ValueError("compound composition exact case/PCM scope")
         comp_counts=defaultdict(Counter)
@@ -354,6 +365,25 @@ def evaluate_controls(binary,analyze_pcm,jobs,projected,*,arm="R01",baseline=Non
         print(json.dumps({"schema":"v3_terminal_composition_controls_v1","cases":len(comp_rows),
                           "counts":{k:dict(v) for k,v in comp_counts.items()},
                           "result_sha256":hashlib.sha256(json.dumps(comp_rows,sort_keys=True,allow_nan=False).encode("ascii")).hexdigest(),
+                          "scope":"SEPARATE_COMPOUND_DEVELOPMENT_CONTROLS","native":"NOT_RUN","product_change":"NONE"},
+                         sort_keys=True,allow_nan=False),flush=True)
+        density_rows=[d for _,_,d in captures]
+        if [(d["id"],d["pcm"]) for d in density_rows]!=[(r["id"],r["pcm"]) for r in rows]:
+            raise ValueError("compound density inventory")
+        density_counts=defaultdict(Counter)
+        for d in density_rows:
+            for key in ("all",d["family"]):
+                n=density_counts[key];n["cases"]+=1
+                n["before_"+d["before"]]+=1;n["after_"+d["after"]]+=1
+                n["reason_"+d["reason"]]+=1
+                n["lost_correct"]+=int(d["before"]=="correct" and d["after"]!="correct")
+                n["removed_unsafe"]+=int(d["before"]=="unsafe_scalar" and d["after"]=="hold")
+                n["removed_wrong"]+=int(d["before"]=="wrong" and d["after"]=="hold")
+            if d["reason"] in ("density_switch_up","density_switch_down"):
+                print(json.dumps({"schema":"v3_density_transition_control_row_v1",**d},sort_keys=True,allow_nan=False))
+        print(json.dumps({"schema":"v3_density_transition_controls_v1","cases":len(density_rows),
+                          "counts":{k:dict(v) for k,v in density_counts.items()},
+                          "result_sha256":hashlib.sha256(json.dumps(density_rows,sort_keys=True,allow_nan=False).encode("ascii")).hexdigest(),
                           "scope":"SEPARATE_COMPOUND_DEVELOPMENT_CONTROLS","native":"NOT_RUN","product_change":"NONE"},
                          sort_keys=True,allow_nan=False),flush=True)
     return rows if return_rows else report

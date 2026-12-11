@@ -451,6 +451,11 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     # Label-free composition happens before any matrix outcome evaluation.
     composed=None if role_context_expected else composition.compose(
         receipt,profile,actual,transition_witness,observed,terminal,pause=pause,active=active)
+    density=None
+    if composed is not None:
+        prior=composed["pause_correction"] or composed["p4p6_grid"]
+        density=composition.density_transition(receipt[0][0][2],transition_witness,prior,
+                                               rate=matrix.RATE,frames=matrix.FRAMES)
     row=evaluate_strict(case,receipt)
     if late is not None:
         row["late_trial"]=late_trial.score_case(case,late,receipt[0][0][2])
@@ -476,6 +481,9 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
             composed["p4p6"]["outcome"]!=transition["after"]["result"]):
             raise ValueError("composition disagrees with original P4/P6 ledger")
         result["terminal_composition"]=composed
+        decision=density["decision"]
+        decision["outcome"]=matrix.outcome(case,(decision["bpm"],decision["route"],base[2]))["result"]
+        result["density_transition_trial"]=density
     return row,profile,section,transition,fates.evaluate(case,receipt,trace,row["pcm_sha256"],transition["after"]["result"]),result
 
 def run_case(binary,case):
@@ -566,6 +574,8 @@ def report_baseline(captures,prospective_captures,expected):
     summarize_terminal_grid("A0","prospective",[item for _,_,_,item in prospective_captures])
     composition.summarize("A0","original",[item for _,_,_,_,_,item in captures])
     composition.summarize("A0","prospective",[item for _,_,_,item in prospective_captures])
+    composition.summarize_density("A0","original",[item for _,_,_,_,_,item in captures])
+    composition.summarize_density("A0","prospective",[item for _,_,_,item in prospective_captures])
     for item in prospective_rows:
         print(json.dumps({"schema":"v3_music_prospective_stress_row_v1",**item},sort_keys=True,allow_nan=False))
     print(json.dumps(prospective_report,sort_keys=True,allow_nan=False))

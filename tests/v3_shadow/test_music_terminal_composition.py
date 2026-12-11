@@ -3,7 +3,7 @@ import copy
 import contextlib
 import io
 import unittest
-from music_terminal_composition import compose, summarize
+from music_terminal_composition import compose, summarize, density_transition, summarize_density
 
 A = (4, 32769, 1)
 B = (4, 32769, 2)
@@ -180,6 +180,90 @@ class CompositionTests(unittest.TestCase):
         x=fixtures(base=B);p=pause();a=active();before=copy.deepcopy((x,p,a))
         compose(*x,pause=p,active=a)
         self.assertEqual((x,p,a),before)
+
+class DensityTransitionTests(unittest.TestCase):
+    def witness(self, observed, weighted=(7, 7, 7, 7), key=A, rival=B):
+        # 72 BPM means 7.2 expected events per six-second bin.
+        def bins(counts, matches):
+            return [[i*96000,(i+1)*96000,o,m,m,float(o),float(m),1.,i*96000,i*96000+m-1]
+                    for i,(o,m) in enumerate(zip(counts,matches))]
+        return {"incumbent":list(key),"candidates":[
+            {"source":list(key),"bpm":BOARD[key],"bins":bins(observed,weighted)},
+            {"source":list(rival),"bpm":BOARD[rival],"bins":bins(observed,weighted)}]}
+
+    def run_trial(self, p, source=A, bpm=72.):
+        return density_transition(BOARD,p,{"source":list(source) if source is not None else None,
+                                            "bpm":bpm,"route":"base"},rate=16000,frames=384000)
+
+    def test_sustained_switch_both_directions(self):
+        for obs,reason in (((7,7,14,14),"density_switch_up"),((14,14,7,7),"density_switch_down")):
+            with self.subTest(obs=obs):
+                t=self.run_trial(self.witness(obs))
+                self.assertEqual(t["reason"],reason)
+                self.assertEqual(t["decision"],{"source":None,"bpm":None,"route":"density_transition_veto"})
+                self.assertEqual(t["witness"]["source"],list(A))
+
+    def test_stable_and_single_bin_changes_preserved(self):
+        for obs in ((7,7,7,7),(14,14,14,14),(7,7,7,14),(7,14,7,14),(7,7,10,10)):
+            with self.subTest(obs=obs):
+                t=self.run_trial(self.witness(obs))
+                self.assertEqual(t["decision"]["source"],list(A))
+                self.assertEqual(t["reason"],"no_sustained_density_switch")
+
+    def test_dropout_or_missing_stable_selected_matches_not_a_switch(self):
+        for matched in ((3,3,7,7),(7,7,3,3),(7,7,14,14)):
+            t=self.run_trial(self.witness((7,7,14,14),matched))
+            self.assertEqual(t["reason"],"no_sustained_density_switch")
+
+    def test_uncovered_equal_bpm_alias_is_not_substituted(self):
+        t=self.run_trial(self.witness((7,7,14,14)),source=D)
+        self.assertEqual(t["reason"],"selected_source_uncovered")
+        self.assertEqual(t["decision"]["source"],list(D))
+
+    def test_missing_profile_or_rival_is_not_evidence(self):
+        self.assertEqual(self.run_trial(None)["reason"],"no_selected_profile")
+        p=self.witness((7,7,14,14));p["candidates"].pop()
+        self.assertEqual(self.run_trial(p)["reason"],"no_octave_rival")
+
+    def test_hold_preserved_and_no_input_mutation(self):
+        p=self.witness((7,7,14,14));before=copy.deepcopy(p)
+        t=self.run_trial(p,source=None,bpm=None)
+        self.assertEqual(t["reason"],"already_held")
+        self.run_trial(p)
+        self.assertEqual(p,before)
+
+    def test_invalid_source_bpm_geometry_or_profile_rejected(self):
+        with self.assertRaises(ValueError): self.run_trial(self.witness((7,7,14,14)),bpm=144.)
+        for mutation in (lambda p:p["candidates"][0]["bins"][1].__setitem__(0,42),
+                         lambda p:p["candidates"][0]["bins"][0].__setitem__(4,8),
+                         lambda p:p["candidates"].append(copy.deepcopy(p["candidates"][0])),
+                         lambda p:p["candidates"][1].__setitem__("bpm",72.)):
+            p=self.witness((7,7,14,14));mutation(p)
+            with self.assertRaises(ValueError): self.run_trial(p)
+        with self.assertRaises(ValueError):
+            density_transition(BOARD,None,{"source":None,"bpm":None,"route":"base"},rate=16000,frames=192000)
+
+    def test_density_summary_keeps_prior_and_counts_veto_losses(self):
+        rows=[]
+        for i in range(300):
+            before={"source":list(A),"bpm":72.,"route":"base","outcome":"correct"}
+            t=self.run_trial(self.witness((7,7,14,14) if i==0 else (7,7,7,7)))
+            t["decision"]["outcome"]="held_candidate_present" if i==0 else "correct"
+            rows.append({"case_id":str(i),"family":"fixture","pcm_sha256":f"{i:064x}",
+                         "pair_reference":False,"terminal_composition":{"p4p6_grid":before},
+                         "density_transition_trial":t})
+        with contextlib.redirect_stdout(io.StringIO()):
+            report=summarize_density("A0","prospective",rows)
+        self.assertEqual(report["by_family"]["all"]["vetoes"],1)
+        self.assertEqual(report["by_family"]["all"]["lost_correct"],1)
+        self.assertEqual(report["by_family"]["all"]["after_correct"],299)
+        for mutation in (lambda r:r[0]["density_transition_trial"]["witness"].update(source=list(D)),
+                         lambda r:r[1]["density_transition_trial"]["decision"].update(bpm=144.),
+                         lambda r:r[1].update(pcm_sha256=r[0]["pcm_sha256"])):
+            bad=copy.deepcopy(rows);mutation(bad)
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(ValueError):
+                summarize_density("A0","prospective",bad)
+
 
 if __name__=="__main__":
     unittest.main()

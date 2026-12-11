@@ -322,9 +322,11 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm):
                 from music_pulse_research import summarize_terminal_grid
                 summarize_terminal_grid("R01","original",[x[5] for x in rows])
                 summarize_terminal_grid("R01","prospective",[x[3] for x in prospective_rows])
-                from music_terminal_composition import summarize as summarize_composition
+                from music_terminal_composition import summarize as summarize_composition, summarize_density
                 summarize_composition("R01","original",[x[5] for x in rows])
                 summarize_composition("R01","prospective",[x[3] for x in prospective_rows])
+                summarize_density("R01","original",[x[5] for x in rows])
+                summarize_density("R01","prospective",[x[3] for x in prospective_rows])
                 r01_projected=projected
                 r01_structure=structured
                 late_trial.summarize(rows,prospective_rows,projected)

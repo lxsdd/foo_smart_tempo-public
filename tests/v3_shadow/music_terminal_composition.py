@@ -220,3 +220,139 @@ def summarize(arm, corpus, rows):
             "scope":"PORTABLE_COUNTERFACTUAL_TERMINAL","product_change":"NONE","native":"NOT_RUN"}
     print(json.dumps(report,sort_keys=True,allow_nan=False),flush=True)
     return report
+
+
+def density_transition(board, profile, decision, *, rate, frames):
+    """Additive hold-only trial using already-admitted selected-view bins.
+
+    A sustained pulse count may remain constant while the number of observed
+    events doubles or halves. This is ambiguous (including subdivision changes),
+    not evidence of a new BPM. No labels, case identity or scores enter here.
+    Four equal bins; two consecutive bins per regime. Bounds are a separate
+    development hypothesis, not a production threshold or acceptance rule.
+    """
+    if type(rate) is not int or type(frames) is not int or rate <= 0 or frames != 24 * rate:
+        raise ValueError("density capture scope")
+    if set(decision) != {"source", "bpm", "route"}:
+        raise ValueError("density decision shape")
+    result = {"decision": dict(decision), "reason": "already_held", "witness": None}
+    if decision["source"] is None:
+        if decision["bpm"] is not None:
+            raise ValueError("density held source binding")
+        return result
+    key = _source(board, decision["source"])
+    if decision["bpm"] != board[key]:
+        raise ValueError("density measured source binding")
+    result["reason"] = "no_selected_profile"
+    if profile is None:
+        return result
+    anchor = _source(board, profile["incumbent"])
+    candidates = {}
+    for c in profile["candidates"]:
+        k = _source(board, c["source"])
+        if k in candidates or k[0] != anchor[0] or c["bpm"] != board[k]:
+            raise ValueError("density original profile identity")
+        candidates[k] = c
+    if anchor not in candidates:
+        raise ValueError("density original profile anchor")
+    if key not in candidates:
+        result["reason"] = "selected_source_uncovered"
+        return result
+    rivals = [list(k) for k in candidates if k != key and
+              min(abs(math.log(board[k] / board[key] / 2)),
+                  abs(math.log(board[k] / board[key] * 2))) <= .008]
+    if not rivals:
+        result["reason"] = "no_octave_rival"
+        return result
+    bins = candidates[key]["bins"]
+    width = frames // 4
+    if len(bins) != 4:
+        raise ValueError("density section extent")
+    counts = []
+    for i, b in enumerate(bins):
+        if (len(b) != 10 or tuple(b[:2]) != (i * width, (i + 1) * width) or
+                any(type(n) is not int for n in b[:5]) or
+                not 0 <= b[4] <= min(b[2], b[3]) or
+                not 0 <= b[2] <= width or not 0 <= b[3] <= width):
+            raise ValueError("density original section geometry")
+        counts.append([b[2], b[4]])
+    expected = width * board[key] / (60. * rate)
+    def low(n):
+        return .8 * expected <= n <= 1.2 * expected
+    def high(n):
+        return 1.8 * expected <= n <= 2.2 * expected
+    result["reason"] = "no_sustained_density_switch"
+    result["witness"] = {"source": list(key), "octave_rivals": rivals,
+                         "observed_weighted_counts": counts}
+    if not all(weighted >= 3 and low(weighted) for _, weighted in counts):
+        return result
+    obs = [observed for observed, _ in counts]
+    rising = all(map(low, obs[:2])) and all(map(high, obs[2:]))
+    falling = all(map(high, obs[:2])) and all(map(low, obs[2:]))
+    if rising or falling:
+        result["reason"] = "density_switch_up" if rising else "density_switch_down"
+        result["decision"] = _decision(board, None, "density_transition_veto")
+    return result
+
+
+def summarize_density(arm, corpus, rows):
+    """Score only the additive veto; retain the frozen composition ledger."""
+    from collections import Counter, defaultdict
+    import hashlib
+    import json
+    if arm not in ("A0", "R01") or len(rows) != {"original": 1000, "prospective": 300}.get(corpus):
+        raise ValueError("density cohort scope")
+    counts = defaultdict(Counter)
+    ids, pcms, discrete = set(), set(), []
+    for row in rows:
+        cid, pcm = row["case_id"], row["pcm_sha256"]
+        if cid in ids or pcm in pcms or len(pcm) != 64:
+            raise ValueError("density duplicate case or PCM")
+        ids.add(cid); pcms.add(pcm)
+        composed = row["terminal_composition"]
+        before = composed["p4p6_grid"] if arm == "A0" else composed["pause_correction"]
+        trial = row["density_transition_trial"]
+        after, reason = trial["decision"], trial["reason"]
+        veto = reason in ("density_switch_up", "density_switch_down")
+        if veto:
+            if (before["source"] is None or before["bpm"] is None or
+                    after["source"] is not None or after["bpm"] is not None or
+                    after["route"] != "density_transition_veto" or
+                    trial["witness"]["source"] != before["source"]):
+                raise ValueError("density veto source/hold mismatch")
+        elif before != after:
+            raise ValueError("density unrelated change")
+        pair = row.get("terminal_pair_reference", row["pair_reference"])
+        def category(d):
+            if pair:
+                return "pair_hold" if d["bpm"] is None else "pair_scalar_release"
+            outcome = d["outcome"]
+            return "held" if outcome.startswith("held_") else "wrong" if outcome.startswith("wrong_") else outcome
+        old, new = category(before), category(after)
+        if veto and new not in ("held", "non_scalar_hold", "pair_hold"):
+            raise ValueError("density veto outcome is not a hold")
+        for group in ("all", row["family"]):
+            c = counts[group]
+            c["cases"] += 1
+            c["before_" + old] += 1
+            c["after_" + new] += 1
+            c["reason_" + reason] += 1
+            c["vetoes"] += int(veto)
+            c["lost_correct"] += int(old == "correct" and new != "correct")
+            c["removed_wrong"] += int(old == "wrong" and new != "wrong")
+            c["removed_non_scalar_accept"] += int(old == "non_scalar_accept" and new != "non_scalar_accept")
+        witness = {"case_id": cid, "pcm_sha256": pcm, "reason": reason,
+                   "before_source": before["source"], "after_source": after["source"],
+                   "before": old, "after": new, "witness": trial["witness"]}
+        discrete.append(witness)
+        if veto:
+            print(json.dumps({"schema": "v3_density_transition_row_v1", "arm": arm, "corpus": corpus,
+                              "family": row["family"], **witness}, sort_keys=True, allow_nan=False))
+    report = {"schema": "v3_density_transition_v1", "arm": arm, "corpus": corpus,
+              "cases": len(rows), "by_family": {k: dict(v) for k, v in counts.items()},
+              "decision_sha256": hashlib.sha256(json.dumps(discrete, sort_keys=True,
+                                                           allow_nan=False).encode("ascii")).hexdigest(),
+              "scope": "PORTABLE_COUNTERFACTUAL_HOLD_ONLY", "native": "NOT_RUN",
+              "product_change": "NONE", "blind_holdout": "NO"}
+    print(json.dumps(report, sort_keys=True, allow_nan=False), flush=True)
+    return report
