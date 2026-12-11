@@ -174,7 +174,7 @@ inline void write_grid_rows(std::ostream& o,const ShadowResult& r,const GridEvid
  write_trace(trace,"");
  if(!trial)o<<"LAYER_TRIAL NONE\n";
  else{
-  auto id=[](const auto& p){if(p)o<<p->source.analysis<<' '<<p->source.serial;else o<<"0 0";};
+  auto id=[&o](const auto& p){if(p)o<<p->source.analysis<<' '<<p->source.serial;else o<<"0 0";};
   o<<"LAYER_TRIAL ";id(trial->energy);o<<' ';id(trial->strict);o<<' ';id(trial->guarded);o<<' '<<trace.conflicts.size()<<'\n';
   write_trace(trial->trace,"TRY_");
   for(const auto& x:trial->edges){

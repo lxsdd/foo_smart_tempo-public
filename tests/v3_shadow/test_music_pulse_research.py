@@ -216,6 +216,72 @@ class PulseResearchTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             native.audit_native_research(bad)
 
+    def test_native_positive_grid_projection_binds_original_capture(self):
+        # Deliberately constructed receipt contract only, not a decoded PCM
+        # measurement. A positive nonterminal grid recommendation must be
+        # independently admitted against BOTH original host inventories.
+        import copy
+        import music_native_research_receipt as native
+        import music_layer_conflict_trial as conflicts
+        views=[{"view":v,"board":[]} for v in range(8)]
+        events=[{"view":v,"events":[]} for v in range(8)]
+        observed=[i*96000+j*1000+100 for i in range(4) for j in range(3)]
+        rival=observed[::3]
+        events[4]["events"]=[[f,1.] for f in observed]
+        for serial,bpm,matched in ((2,72,observed),(3,48,rival),(4,144,observed)):
+            views[4]["board"].append({"index":len(views[4]["board"]),
+                "id":[32769,serial],"bpm":bpm,"matched":list(matched)})
+        def frames(values):
+            return " ".join(map(str,[len(values),*values]))
+        rows=[
+            "FATE_ROUTE layer_conflict not_applicable NONE",
+            "LAYER_TRIAL 32769 2 32769 2 32769 2 1",
+            "TRY_FATE_ROUTE recommended qualified 32769 2",
+            "TRY_FATE 4 32769 2 72 admitted .8 .9 .5 .8 .8",
+            "TRY_FATE 4 32769 3 48 admitted .8 .9 .5 .5 .5",
+            "TRY_FATE 4 32769 4 144 occupancy .5 .9 .5 - -",
+            "LAYER_EDGE 32769 2 32769 3 3 2 1 0 1 0 4 .8 .5 .8 .5 .8 .5 .8 .5",
+            "LAYER_WITNESS 32769 2 "+frames(observed),
+            "WITNESS_SOURCE 32769 2 "+frames(observed),
+            "WITNESS_SOURCE 32769 3 "+frames(rival),
+            "WITNESS_REGIONS 32769 3 1 0",
+            "GRID_ROLES 32769 2 3",
+            "GRID_ROLE_SCORE 32769 2 .8 .8 .8 .8 0",
+            "GRID_ROLE_SCORE 32769 3 .5 .5 .5 .5 0",
+            "GRID_ROLE_SCORE 32769 4 .4 .4 .4 .4 0",
+            "GRID_NATIVE 4 32769 2","GRID_RESELECT NONE"]
+        result={"rate":16000,"decoded":384000,"source":None,"bpm":None,"reason":"base_unchanged",
+                "receipt":{"rate":16000,"frames":384000,"channels":1,"views":views,"terminal_view":4,
+                           "terminal_index":None,"terminal_source":None,"terminal_bpm":None},
+                "decision_evidence":{"views":events},"tactus_phase_evidence":None,
+                "pulse_research_evidence":{"schema":"rhythm-pulse-research-rows-v1",
+                    "rows":["PULSE NONE","LAYERS UNRESOLVED","STRICT_PULSE NONE",
+                            "STRICT_LAYERS UNRESOLVED","SECTION_PREFERENCE NONE","TRANSITION NONE"]},
+                "grid_research_evidence":{"schema":"rhythm-grid-research-rows-v1","rows":"\n".join(rows)+"\n"}}
+        proof=native.audit_native_grid_research(result)
+        self.assertEqual(native.audit_native_research(result),proof[:5])
+        self.assertIsNone(proof[0][0][0][0])
+        self.assertEqual(conflicts.guarded_single_grid(proof[6]),[4,32769,2])
+        # Moving the rival to another genuine observed frame preserves the
+        # quarter counts and recommendation but breaks original frame identity.
+        # Moving all three witness inventories together is likewise invalid.
+        foreign=[*observed];foreign[0]+=1
+        other=[*rival];other[0]=observed[1]
+        internally_consistent=[*rows]
+        internally_consistent[7]="LAYER_WITNESS 32769 2 "+frames(foreign)
+        internally_consistent[8]="WITNESS_SOURCE 32769 2 "+frames(foreign)
+        internally_consistent[9]="WITNESS_SOURCE 32769 3 "+frames([foreign[0],*rival[1:]])
+        for mutation in (
+            rows[:9]+["WITNESS_SOURCE 32769 3 "+frames(other)]+rows[10:],
+            internally_consistent,
+            [r.replace("GRID_NATIVE 4 32769 2","GRID_NATIVE 4 32769 3") for r in rows],
+            [r.replace("GRID_NATIVE 4 32769 2","GRID_NATIVE NONE") for r in rows],
+            [r for r in rows if not r.startswith("GRID_NATIVE ")]):
+            bad=copy.deepcopy(result)
+            bad["grid_research_evidence"]["rows"]="\n".join(mutation)+"\n"
+            with self.assertRaises(ValueError):
+                native.audit_native_grid_research(bad)
+
     def test_actual_fate_admission_and_competition_replay(self):
         import music_pulse_fates as f
         rows=receipt().splitlines()

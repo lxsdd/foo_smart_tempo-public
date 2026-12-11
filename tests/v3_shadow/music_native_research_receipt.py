@@ -10,7 +10,12 @@ import math
 import music_matrix as matrix
 import music_pulse_research as pulse
 
-def audit_native_research(result):
+def audit_native_grid_research(result):
+    """Return the complete independently admitted capture, including the grid trial.
+
+    This is still a nonterminal research proof; the caller must compare both
+    architectures and score only after admission of original host receipts.
+    """
     receipt=result["receipt"]
     if (result["rate"]!=matrix.RATE or result["decoded"]!=matrix.FRAMES or
         receipt["rate"]!=matrix.RATE or receipt["frames"]!=matrix.FRAMES or receipt["channels"]!=1):
@@ -112,4 +117,9 @@ def audit_native_research(result):
             if candidate is None or list(map(int,fields[4:]))!=candidate["matched"] or int(fields[3])!=len(candidate["matched"]):
                 raise ValueError("native grid original source frames")
     admitted=pulse.admit_grid_research("\n".join([head]+candidate_lines+[metric]+rows+raw.splitlines()+[f"COMPLETE {matrix.FRAMES}"]))
-    return admitted[:5]
+    return admitted
+
+
+def audit_native_research(result):
+    """Preserve the existing P4/P6 projection while requiring grid admission."""
+    return audit_native_grid_research(result)[:5]
