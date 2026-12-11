@@ -52,20 +52,28 @@ class V3NativeWorkflowContract(unittest.TestCase):
             "  push:\n    branches:\n      - main\n      - 'migration/**'\n"
             "  pull_request:\n    branches: [main]\n  workflow_dispatch:\n")
         self.assertNotIn("work/smart-tempo-v3-qualification", triggers)
-        discovery = SOURCE_WORKFLOW.split(
-            "      - name: Development-only Supplemental reachability observations\n", 1)[1].split(
-            "      # Product-specific runtime qualification", 1)[0]
-        self.assertIn("if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'work/smart-tempo-v3-qualification' && github.event.pull_request.head.repo.full_name == github.repository", discovery)
-        self.assertIn("-SupplementalDiscoveryOnly", discovery)
-        self.assertNotIn("continue-on-error", discovery)
+        # Archived Supplemental discovery is not a live PR46 gate.
+        self.assertNotIn("Development-only Supplemental reachability observations", SOURCE_WORKFLOW)
+        self.assertNotIn("-SupplementalDiscoveryOnly", SOURCE_WORKFLOW)
+        route = ("github.event_name == 'pull_request' && github.event.pull_request.number == 46"
+                 " && github.event.pull_request.head.repo.full_name == github.repository"
+                 " && github.head_ref == 'work/smart-tempo-v3-qualification'")
         for arch in ("Win32", "x64"):
             gate = SOURCE_WORKFLOW.split(
                 f"      - name: HARD GATE - {arch} diagnostic menu and media no-write\n", 1)[1].split(
                 "\n\n", 1)[0]
             self.assertIn(f"-Architecture {arch} -ComponentDll 'build/ci-probe/{arch}/foo_smart_tempo.dll'", gate)
+            self.assertIn("ST_V3_HOST_SAFETY: ${{ " + route + " }}", gate)
+            self.assertIn("-V3HostSafety:($env:ST_V3_HOST_SAFETY -ceq 'true')", gate)
             self.assertNotIn("-SupplementalDiscoveryOnly", gate)
             self.assertNotIn("continue-on-error", gate)
-            self.assertNotIn("if:", gate)
+            self.assertNotRegex(gate, r"(?m)^\s+if:")
+        for name in ("joined Win32/x64 native B-pilot cohort evidence",
+                     "joined Win32/x64 prospective synthetic selector ablations"):
+            gate = SOURCE_WORKFLOW.split(f"      - name: HARD GATE - {name}\n", 1)[1].split("\n\n", 1)[0]
+            self.assertIn("if: ${{ !(" + route + ") }}", gate)
+            self.assertNotIn("continue-on-error", gate)
+            self.assertIn("if ($LASTEXITCODE -ne 0)", gate)
         self.assertNotIn("\n  smart-tempo-v3-qualification:", SOURCE_WORKFLOW)
         self.assertIn("  source:\n", SOURCE_WORKFLOW)
         self.assertNotIn("actions/setup-python@", SOURCE_WORKFLOW)
