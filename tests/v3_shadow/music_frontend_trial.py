@@ -319,6 +319,9 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm):
                 active_conflict.evaluate_controls(binary,capture,jobs,projected,arm="R03",baseline=r01_controls)
                 role_controls.summarize(r01_new_controls,role_controls.evaluate(binary,capture,jobs,True))
             if arm=="R01":
+                from music_pulse_research import summarize_terminal_grid
+                summarize_terminal_grid("R01","original",[x[5] for x in rows])
+                summarize_terminal_grid("R01","prospective",[x[3] for x in prospective_rows])
                 r01_projected=projected
                 r01_structure=structured
                 late_trial.summarize(rows,prospective_rows,projected)

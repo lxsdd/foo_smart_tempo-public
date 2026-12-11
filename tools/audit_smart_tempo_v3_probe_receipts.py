@@ -12,7 +12,7 @@ import math
 import re
 from pathlib import Path
 
-PINNED_ENGINE_SHA = "7118cd79d8745c53b961beb5c4d0d940508a12bd"
+PINNED_ENGINE_SHA = "28c9561683f74f6dfeae3a687db984c9f919477e"
 PINNED_FRONTEND_ARM = "R01"
 ARCHITECTURES = {"x86", "x64"}
 STATUSES = {"stable_research", "variable_research", "ambiguous", "partial", "insufficient"}
@@ -1393,7 +1393,7 @@ def audit(manifest, run, *, music_shard=False):
         seen.add(case["index"])
         inp = by_index[case["index"]]
         out.append(validate_case(case, inp, manifest, f"fixture[{case['index']}]") )
-        fields={"pulse_research_evidence","grid_research_evidence"}
+        fields={"pulse_research_evidence","grid_research_evidence","terminal_grid_trial_evidence"}
         present=fields.intersection(case["result"])
         if not music_shard and present:
             raise ReceiptError("research evidence is not part of the frozen host protocol")

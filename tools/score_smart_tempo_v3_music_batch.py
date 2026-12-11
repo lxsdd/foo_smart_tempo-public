@@ -10,7 +10,8 @@ import re
 import music_matrix_native as bridge
 from audit_smart_tempo_v3_probe_receipts import PINNED_ENGINE_SHA, PINNED_FRONTEND_ARM
 from audit_smart_tempo_v3_scorecard import FROZEN_LEGACY_SHA
-from score_smart_tempo_v3_music_shard import checked_manifest, score_independent_v3
+from score_smart_tempo_v3_music_shard import (checked_manifest, score_independent_v3,
+    terminal_trial_counts, compare_terminal_trial_rows)
 import project_smart_tempo_v3_music_pulse as pulse
 
 MUTATIONS={"missing_v3_case","forged_v3_pcm","wrong_frontend_arm","forged_legacy_frames","stale_legacy_run",
@@ -223,8 +224,9 @@ def aggregate_independent_v3(records,run_id,attempt,qualification_sha):
             report["v3_architecture_parity"]!=bridge.COUNT or
             set(report["actual_mutations_rejected"])!=required or
             len(report["actual_mutations_rejected"])!=len(required) or
-            set(report["pulse_mutations_rejected"])!=pulse.MUTATIONS or
-            len(report["pulse_mutations_rejected"])!=len(pulse.MUTATIONS) or
+            set(report["pulse_mutations_rejected"])!=pulse.TERMINAL_MUTATIONS or
+            len(report["pulse_mutations_rejected"])!=len(pulse.TERMINAL_MUTATIONS) or
+            report.get("terminal_grid_trial_scope")!="NATIVE_COUNTERFACTUAL_TERMINAL" or
             report["historical_legacy_comparison"]!="NOT_EVALUATED" or
             report["original_release_comparison"]!="NOT_RUN"):
             raise ValueError("independent V3 shard proof mismatch")
@@ -236,6 +238,7 @@ def aggregate_independent_v3(records,run_id,attempt,qualification_sha):
             if [x["case_id"] for x in arch_report["cases"]]!=[case[0] for case in plans]:
                 raise ValueError("independent V3 case order")
             grid_counts=defaultdict(Counter)
+            terminal_counts=defaultdict(Counter)
             for x,case in zip(arch_report["cases"],plans):
                 ref=bridge.matrix.reference(case)
                 kind="pair_reference" if len(ref)==2 else "scalar" if ref else "non_scalar"
@@ -267,7 +270,9 @@ def aggregate_independent_v3(records,run_id,attempt,qualification_sha):
                     (not selected and outcome!=values["p4p6"]) or
                     (selected and outcome in ("held","scalar_hold","non_scalar_hold"))):
                     raise ValueError("independent V3 grid outcome/source mismatch")
+                trial_counts=terminal_trial_counts(case,x)
                 for key in (kind,kind+"/"+case[1]):
+                    terminal_counts[key].update(trial_counts)
                     c=grid_counts[key]
                     c["grid_guarded_"+outcome]+=1
                     c["grid_recommendations"]+=int(selected)
@@ -280,7 +285,13 @@ def aggregate_independent_v3(records,run_id,attempt,qualification_sha):
                 actual={k:v for k,v in counts.items() if k.startswith("grid_")}
                 if actual!=dict(grid_counts[kind]):
                     raise ValueError("independent V3 grid aggregate mismatch")
+                if {k:v for k,v in counts.items() if k.startswith("terminal_grid_")}!=dict(terminal_counts[kind]):
+                    raise ValueError("independent V3 terminal grid aggregate mismatch")
                 totals[arch][kind].update(counts)
+        for left,right in zip(*(r["cases"] for r in report["reports"])):
+            compare_terminal_trial_rows(left,right)
+            if left["outcomes"]["terminal_grid_trial"]!=right["outcomes"]["terminal_grid_trial"]:
+                raise ValueError("independent V3 terminal grid outcome parity")
         report["manifest_sha256"]=sha
         receipts.append(report)
     n=shard_count*bridge.COUNT
@@ -305,6 +316,7 @@ def aggregate_independent_v3(records,run_id,attempt,qualification_sha):
                        for arch,rows in totals.items()],
             "historical_legacy_comparison":"NOT_EVALUATED","original_release_comparison":"NOT_RUN",
             "native_evidence":"SYNTHETIC_400_CASES_ONLY","research_is_nonterminal":True,
+            "terminal_grid_trial_scope":"NATIVE_COUNTERFACTUAL_TERMINAL",
             "performance_comparison":"NOT_MEASURED","product_acceptance":"NOT_ATTESTED",
             "shard_receipts":receipts}
 

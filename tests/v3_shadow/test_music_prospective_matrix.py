@@ -25,6 +25,30 @@ class ProspectiveTests(unittest.TestCase):
             hashes.append(hashlib.sha256(x).hexdigest())
         self.assertEqual(len(set(hashes)),len(selected))
 
+    def test_late_trial_preserves_independent_grid_and_pair_classification(self):
+        from unittest.mock import patch
+        case=next(c for c in p.cases() if c[1]=="dual_layer")
+        pcm=bytes(original.FRAMES*2)
+        digest=hashlib.sha256(pcm).hexdigest()
+        outcome=original.outcome(p.score_case(case),(None,"base_unchanged",{}))
+        row={"pcm_sha256":digest,"baseline":outcome,"strict_layer_bpms":None,
+             "strict_layer_sources":None,"late_trial":{"outcome":outcome}}
+        section={"pcm_sha256":digest,"before":outcome,"after":outcome,"source":None}
+        transition={"pcm_sha256":digest,"before":outcome,"after":outcome}
+        fate={"pcm_sha256":digest}
+        conflict={"pcm_sha256":digest,"pair_reference":False,"terminal_grid":{"route":"base"}}
+        def analyzer(binary,actual_pcm,scored_case):
+            self.assertEqual(actual_pcm,pcm)
+            self.assertEqual(scored_case,p.score_case(case))
+            return row,None,section,transition,fate,conflict
+        with patch.object(p,"render",return_value=pcm):
+            result,_,_,grid=p.run_case(None,case,analyzer)
+        self.assertIn("late_trial",result)
+        self.assertEqual(grid["terminal_grid"],conflict["terminal_grid"])
+        self.assertFalse(grid["pair_reference"])
+        self.assertTrue(grid["terminal_pair_reference"])
+        self.assertNotIn("terminal_pair_reference",conflict)
+
     def test_summary_rejects_missing_duplicate_and_overlap(self):
         rows=[]
         for i,c in enumerate(p.cases()):

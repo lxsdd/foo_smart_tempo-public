@@ -5,6 +5,7 @@ from collections import Counter, defaultdict
 import copy
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 import music_matrix_native as shard
@@ -34,6 +35,60 @@ def outcome(case,bpm):
     if bpm is None:
         return "held"
     return "correct" if any(abs(bpm-t)<=shard.matrix.TOLERANCE for t in ref) else "wrong"
+
+def terminal_trial_category(case,kind,bpm):
+    if kind=="pair_reference":
+        return "scalar_hold" if bpm is None else "scalar_release"
+    return outcome(case,bpm)
+
+
+def terminal_trial_counts(case,row):
+    """Validate the additive experiment independently of the older P4/P6 arm."""
+    refs=shard.matrix.reference(case)
+    kind="pair_reference" if len(refs)==2 else "scalar" if refs else "non_scalar"
+    d=row.get("terminal_grid_trial")
+    grid=row.get("grid_research")
+    if (not isinstance(d,dict) or set(d)!={"proposal_source","route","bpm","frame_sha256"} or
+        not isinstance(grid,dict) or row.get("reference_kind")!=kind):
+        raise ValueError("native terminal trial projection shape")
+    route,source,bpm,frame=d["route"],d["proposal_source"],d["bpm"],d["frame_sha256"]
+    base=row["v3_bpm"]
+    for value in (base,bpm):
+        if value is not None and (type(value) not in (int,float) or not math.isfinite(value) or value<=0):
+            raise ValueError("native terminal trial BPM")
+    if route=="base":
+        if source is not None or frame is not None or grid["source"] is not None or bpm!=base:
+            raise ValueError("native terminal trial changed baseline")
+    elif route in ("promote","veto"):
+        if (base is not None or not isinstance(source,list) or len(source)!=3 or source[0]!=4 or
+            any(type(v) is not int or v<0 for v in source) or
+            not isinstance(frame,str) or re.fullmatch(r"[0-9a-f]{64}",frame) is None or
+            source!=grid["source"] or frame!=grid["frame_sha256"] or
+            (bpm is not None)!=(route=="promote")):
+            raise ValueError("native terminal trial proposal/decision binding")
+    else:
+        raise ValueError("native terminal trial route")
+    before=terminal_trial_category(case,kind,base)
+    after=terminal_trial_category(case,kind,bpm)
+    if row["outcomes"].get("terminal")!=before or row["outcomes"].get("terminal_grid_trial")!=after:
+        raise ValueError("native terminal trial outcome mismatch")
+    if route!="promote" and before!=after:
+        raise ValueError("native terminal trial changed held decision")
+    return Counter({"terminal_grid_after_"+after:1,
+                    "terminal_grid_route_"+route:1,
+                    "terminal_grid_new_correct":int(route=="promote" and kind=="scalar" and after=="correct"),
+                    "terminal_grid_new_wrong":int(route=="promote" and after in ("wrong","non_scalar_accept")),
+                    "terminal_grid_pair_scalar_release":int(route=="promote" and kind=="pair_reference")})
+
+
+def compare_terminal_trial_rows(left,right):
+    a,b=left["terminal_grid_trial"],right["terminal_grid_trial"]
+    if any(a[k]!=b[k] for k in ("proposal_source","route","frame_sha256")):
+        raise ValueError("native terminal trial case decision mismatch")
+    x,y=a["bpm"],b["bpm"]
+    if (x is None)!=(y is None) or (x is not None and (not math.isfinite(x-y) or abs(x-y)>.20)):
+        raise ValueError("native terminal trial case BPM mismatch")
+
 
 LEGACY_PARITY_REJECTED_EXIT=3
 
@@ -209,10 +264,10 @@ def diagnose_rejected_v3(m,runs,run_id,attempt,qualification_sha):
             "research_is_nonterminal":True,"performance_comparison":"NOT_MEASURED",
             "product_acceptance":"NOT_ATTESTED"}
 
-def project_v3_reports(m,runs,ids,parity,proofs,deltas,*,grid=False):
+def project_v3_reports(m,runs,ids,parity,proofs,deltas,*,grid=False,terminal_trial=False):
     """Shared original V3 projection, independent of the comparator state."""
     import project_smart_tempo_v3_music_pulse as pulse
-    if len(runs)!=2 or len(proofs)!=2:
+    if len(runs)!=2 or len(proofs)!=2 or (terminal_trial and not grid):
         raise ValueError("V3 projection exact architecture inventory")
     if parity["paired_cases"]!=len(ids) or set(deltas)!=set(ids) or any(set(p)!=set(ids) for p in proofs):
         raise ValueError("diagnostic V3 proof extent")
@@ -263,6 +318,13 @@ def project_v3_reports(m,runs,ids,parity,proofs,deltas,*,grid=False):
                           "pulse_research":projection,"pulse_max_bpm_delta":deltas[cid]})
             if grid:
                 cases[-1]["grid_research"]=grid_row
+            if terminal_trial:
+                d=pulse.terminal_trial(proof[cid])
+                cases[-1]["terminal_grid_trial"]=d
+                values["terminal_grid_trial"]=terminal_trial_category(case,kind,d["bpm"])
+                trial_counts=terminal_trial_counts(case,cases[-1])
+                for key in (kind,kind+"/"+family):
+                    counts[key].update(trial_counts)
         reports.append({"architecture":arch,"by_kind":{k:dict(v) for k,v in counts.items()},"cases":cases})
     # Audit source/frame parity above; also require the downstream discrete
     # outcomes to match case by case, not just compensating family totals.
@@ -271,6 +333,8 @@ def project_v3_reports(m,runs,ids,parity,proofs,deltas,*,grid=False):
     for a,b in zip(reports[0]["cases"],reports[1]["cases"]):
         if any(a[k]!=b[k] for k in fields):
             raise ValueError("V3-only diagnostic case outcome/source mismatch")
+        if terminal_trial:
+            compare_terminal_trial_rows(a,b)
     return reports
 
 def score_independent_v3(m,runs,run_id,attempt,qualification_sha):
@@ -281,9 +345,9 @@ def score_independent_v3(m,runs,run_id,attempt,qualification_sha):
     parity=audit_architecture_pair(m,*runs,run_id=run_id,run_attempt=attempt,music_shard=True)
     rejected=reject_mutations(m,runs,run_id,attempt,v3_only=True)
     import project_smart_tempo_v3_music_pulse as pulse
-    proofs,deltas=pulse.admit_v3_pair(runs,ids)
-    mutations=pulse.actual_mutations(runs[0])
-    reports=project_v3_reports(m,runs,ids,parity,proofs,deltas,grid=True)
+    proofs,deltas=pulse.admit_v3_pair(runs,ids,terminal=True)
+    mutations=pulse.actual_mutations(runs[0],terminal=True)
+    reports=project_v3_reports(m,runs,ids,parity,proofs,deltas,grid=True,terminal_trial=True)
     return {"schema":"smart_tempo_v3_independent_music_shard_v1",
             "shard":m["shard"],"cases_per_arch":len(ids),"v3_host_observations":2*len(ids),
             "matrix_total":1000,"full_matrix":False,"frontend_arm":PINNED_FRONTEND_ARM,
@@ -291,6 +355,7 @@ def score_independent_v3(m,runs,run_id,attempt,qualification_sha):
             "run_id":run_id,"attempt":attempt,"v3_architecture_parity":parity["paired_cases"],
             "reports":reports,"actual_mutations_rejected":rejected,"pulse_mutations_rejected":mutations,
             "historical_legacy_comparison":"NOT_EVALUATED","original_release_comparison":"NOT_RUN",
+            "terminal_grid_trial_scope":"NATIVE_COUNTERFACTUAL_TERMINAL",
             "research_is_nonterminal":True,"performance_comparison":"NOT_MEASURED",
             "product_acceptance":"NOT_ATTESTED"}
 

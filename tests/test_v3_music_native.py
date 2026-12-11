@@ -399,18 +399,22 @@ class MusicNativeTests(unittest.TestCase):
                 patch.object(p,"actual_mutations",return_value=["pulse_negative"]), \
                 patch.object(p,"score",side_effect=projection) as project, \
                 patch.object(p,"score_grid",side_effect=lambda case,proof,pcm: {
-                    "source":None,"outcome":projection(case,proof,pcm)["transition"],"frame_sha256":None}) as grid:
+                    "source":None,"outcome":projection(case,proof,pcm)["transition"],"frame_sha256":None}) as grid, \
+                patch.object(p,"terminal_trial",return_value={"proposal_source":None,"route":"base","bpm":None,"frame_sha256":None}) as terminal:
             result=s.score_independent_v3(current,runs,"123","1","a"*40)
             original.assert_called_once_with(current,*runs,run_id="123",run_attempt="1",music_shard=True)
             negative.assert_called_once_with(current,runs,"123","1",v3_only=True)
-            admission.assert_called_once_with(runs,ids)
+            admission.assert_called_once_with(runs,ids,terminal=True)
             self.assertEqual(project.call_count,80)
             self.assertEqual(grid.call_count,80)
+            self.assertEqual(terminal.call_count,80)
         self.assertEqual(result["schema"],"smart_tempo_v3_independent_music_shard_v1")
         self.assertEqual(result["historical_legacy_comparison"],"NOT_EVALUATED")
         self.assertEqual(result["original_release_comparison"],"NOT_RUN")
         self.assertEqual(result["reports"][0]["by_kind"]["scalar"]["terminal_held"],24)
         self.assertEqual(result["reports"][0]["by_kind"]["scalar"]["grid_guarded_held"],24)
+        self.assertEqual(result["reports"][0]["by_kind"]["scalar"]["terminal_grid_after_held"],24)
+        self.assertEqual(result["reports"][0]["by_kind"]["scalar"]["terminal_grid_route_base"],24)
         self.assertEqual(result["reports"][0]["by_kind"]["pair_reference"]["grid_pair_scalar_release"],0)
         self.assertEqual(result["reports"][0]["by_kind"]["pair_reference"]["terminal_scalar_hold"],8)
         self.assertEqual(result["reports"][0]["by_kind"]["non_scalar"]["terminal_non_scalar_hold"],8)
@@ -452,7 +456,9 @@ class MusicNativeTests(unittest.TestCase):
                 held="scalar_hold" if kind=="pair_reference" else "held" if ref else "non_scalar_hold"
                 cases.append({"case_id":case[0],"family":case[1],"reference_kind":kind,
                               "pcm16_sha256":ids[case[0]]["pcm16_sha256"],
-                              "outcomes":{"p4p6":held,"grid_guarded":held},
+                              "v3_bpm":None,
+                              "outcomes":{"terminal":held,"p4p6":held,"grid_guarded":held,"terminal_grid_trial":held},
+                              "terminal_grid_trial":{"proposal_source":None,"route":"base","bpm":None,"frame_sha256":None},
                               "grid_research":{"source":None,"outcome":"held_candidate_present" if ref else "non_scalar_hold",
                                                "frame_sha256":None}})
                 for k in (kind,kind+"/"+case[1]):
@@ -460,12 +466,17 @@ class MusicNativeTests(unittest.TestCase):
                     c["grid_guarded_"+held]+=1
                     for name in ("grid_recommendations","grid_new_correct","grid_new_wrong","grid_pair_scalar_release"):
                         c[name]+=0
+                    c["terminal_grid_after_"+held]+=1
+                    c["terminal_grid_route_base"]+=1
+                    for name in ("terminal_grid_new_correct","terminal_grid_new_wrong","terminal_grid_pair_scalar_release"):
+                        c[name]+=0
             required=b.MUTATIONS-{"forged_legacy_frames","stale_legacy_run","frozen_legacy_gate_rejects_shard"}
             return {"schema":"smart_tempo_v3_independent_music_shard_v1","shard":index,
                     "engine_sha":b.PINNED_ENGINE_SHA,"frontend_arm":b.PINNED_FRONTEND_ARM,
                     "run_id":run_id,"attempt":attempt,"qualification_sha":qualification_sha,
                     "cases_per_arch":40,"v3_host_observations":80,"v3_architecture_parity":40,
-                    "actual_mutations_rejected":sorted(required),"pulse_mutations_rejected":sorted(b.pulse.MUTATIONS),
+                    "actual_mutations_rejected":sorted(required),"pulse_mutations_rejected":sorted(b.pulse.TERMINAL_MUTATIONS),
+                    "terminal_grid_trial_scope":"NATIVE_COUNTERFACTUAL_TERMINAL",
                     "historical_legacy_comparison":"NOT_EVALUATED","original_release_comparison":"NOT_RUN",
                     "reports":[{"architecture":a,"by_kind":copy.deepcopy(counts),"cases":copy.deepcopy(cases)}
                                for a in ("x86","x64")]}
@@ -501,6 +512,38 @@ class MusicNativeTests(unittest.TestCase):
             with patch.object(b,"score_independent_v3",side_effect=mutation):
                 with self.assertRaisesRegex(ValueError,"independent V3 grid"):
                     b.aggregate_independent_v3(iter(records),"123","1","a"*40)
+
+    def test_native_terminal_trial_projection_and_parity(self):
+        import score_smart_tempo_v3_music_shard as s
+        import project_smart_tempo_v3_music_pulse as p
+        from unittest.mock import patch
+        case=next(c for c in m.shard_cases(0) if len(m.matrix.reference(c))==1)
+        bpm=m.matrix.reference(case)[0]
+        source=[4,32769,2];frame="a"*64
+        row={"reference_kind":"scalar","v3_bpm":None,
+             "outcomes":{"terminal":"held","terminal_grid_trial":"correct"},
+             "grid_research":{"source":source,"frame_sha256":frame},
+             "terminal_grid_trial":{"proposal_source":source,"route":"promote","bpm":bpm,"frame_sha256":frame}}
+        self.assertEqual(s.terminal_trial_counts(case,row)["terminal_grid_new_correct"],1)
+        veto=copy.deepcopy(row)
+        veto["terminal_grid_trial"].update(route="veto",bpm=None)
+        veto["outcomes"]["terminal_grid_trial"]="held"
+        self.assertEqual(s.terminal_trial_counts(case,veto)["terminal_grid_route_veto"],1)
+        for key,value in (("proposal_source",[4,32769,3]),("frame_sha256","b"*64),("bpm",None),("route","base")):
+            bad=copy.deepcopy(row);bad["terminal_grid_trial"][key]=value
+            with self.assertRaises(ValueError):s.terminal_trial_counts(case,bad)
+        bad=copy.deepcopy(row);bad["outcomes"]["terminal_grid_trial"]="wrong"
+        with self.assertRaises(ValueError):s.terminal_trial_counts(case,bad)
+        with self.assertRaises(ValueError):s.compare_terminal_trial_rows(row,veto)
+        decision={"source":source,"route":"promote","bpm":bpm}
+        proof=(None,)*7+(decision,)
+        native={"terminal_grid_trial_evidence":{"rows":"GRID_TERMINAL PROMOTE 4 32769 2 72\nGRID_SECTION 4 32769 2 0 96000 3 3 3 3 3 1 100 2100\n"}}
+        with patch.object(p,"compare_grid_proofs",return_value=0.):
+            self.assertEqual(p.compare_terminal_grid_proofs(native,native,proof,proof),0.)
+            bad=copy.deepcopy(native)
+            bad["terminal_grid_trial_evidence"]["rows"]=bad["terminal_grid_trial_evidence"]["rows"].replace("100 2100","101 2100")
+            with self.assertRaises(ValueError):p.compare_terminal_grid_proofs(native,bad,proof,proof)
+            with self.assertRaises(ValueError):p.compare_terminal_grid_proofs(native,native,proof,proof[:7]+({**decision,"route":"veto","bpm":None},))
 
     def test_scoring_after_original_admission(self):
         import score_smart_tempo_v3_music_shard as s

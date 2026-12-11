@@ -265,11 +265,11 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertNotIn("/DST3_TRIAL_ONSETS",build)
 
     def test_exact_reviewed_engine_commit_and_imported_subtree_are_pinned(self):
-        commit = "7118cd79d8745c53b961beb5c4d0d940508a12bd"
+        commit = "28c9561683f74f6dfeae3a687db984c9f919477e"
         self.assertIn(f"V3_ENGINE_SHA: {commit}", WORKFLOW)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', SCORECARD)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', RECEIPT_AUDIT)
-        self.assertIn("if ($tree -cne '5d9c4dbb296a2ab7d046bf6c13ccbb43e57de300')", WORKFLOW)
+        self.assertIn("if ($tree -cne 'b234971ba7a9fd6a8d68902df43ca14c0b0d5109')", WORKFLOW)
 
     def test_r01_mode_is_compiled_only_into_native_v3_and_attested_by_host(self):
         step=WORKFLOW.split("Build isolated v3 probe DLLs for Win32 and x64",1)[1].split(
@@ -317,7 +317,9 @@ class V3NativeWorkflowContract(unittest.TestCase):
         independent=scorer.split("def score_independent_v3(",1)[1].split("def main(",1)[0]
         self.assertLess(independent.index("audit_architecture_pair"),independent.index("pulse.admit_v3_pair"))
         self.assertLess(independent.index("pulse.admit_v3_pair"),independent.index("project_v3_reports"))
-        self.assertIn("grid=True",independent)
+        self.assertIn("grid=True,terminal_trial=True",independent)
+        self.assertIn("terminal=True",independent)
+        self.assertIn("terminal_grid_trial_evidence",RECEIPT_AUDIT)
         self.assertIn("complete native music research evidence required",RECEIPT_AUDIT)
         self.assertIn("research evidence is not part of the frozen host protocol",RECEIPT_AUDIT)
         self.assertIn("grid_research_evidence",HOST_RECEIPT)

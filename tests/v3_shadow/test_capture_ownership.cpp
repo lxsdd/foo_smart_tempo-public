@@ -60,7 +60,17 @@ int main(){try{
  const auto grid_json=host_result_json(native_grid);
  check(grid_json.find("\"grid_research_evidence\":{\"schema\":\"rhythm-grid-research-rows-v1\",\"rows\":\"FATE_ROUTE ")!=std::string::npos&&
        grid_json.find("GRID_NATIVE ")!=std::string::npos,"native host receipt includes original C++ grid decision");
- check(!native_default.data().grid_research&&!re.grid_research,"default and out-of-scope captures do not run grid research");
+ check(mg.terminal_grid_trial&&mg.terminal_grid_trial->proposed==mg.grid_research->grid_native&&
+       grid_json.find("\"terminal_grid_trial_evidence\":{\"schema\":\"rhythm-grid-terminal-trial-rows-v1\",\"rows\":\"GRID_TERMINAL ")!=std::string::npos,
+       "native decoder publishes separately admitted terminal grid experiment");
+ check(!native_default.data().grid_research&&!re.grid_research&&!native_default.data().terminal_grid_trial&&!re.terminal_grid_trial,
+       "default and out-of-scope captures do not run grid research");
+ auto missing_terminal=mg;missing_terminal.terminal_grid_trial.reset();
+ reject([&]{(void)smart_tempo::rhythm_r6c::detail::host_result_data_json(missing_terminal);},"missing in-scope terminal experiment rejected");
+ auto foreign_terminal=mg;foreign_terminal.terminal_grid_trial->proposed=Identity{999999,999999};
+ reject([&]{(void)smart_tempo::rhythm_r6c::detail::host_result_data_json(foreign_terminal);},"foreign terminal proposal rejected");
+ auto unexpected_terminal=native_default.data();unexpected_terminal.terminal_grid_trial=mg.terminal_grid_trial;
+ reject([&]{(void)smart_tempo::rhythm_r6c::detail::host_result_data_json(unexpected_terminal);},"unexpected default terminal experiment rejected");
  auto missing_grid=mg;missing_grid.grid_research.reset();
  reject([&]{(void)smart_tempo::rhythm_r6c::detail::host_result_data_json(missing_grid);},"missing in-scope native grid evidence rejected");
  const auto* address=&data;const auto* rows=data.rhythm.sections.data();const auto* slower=data.rhythm.slower.data();

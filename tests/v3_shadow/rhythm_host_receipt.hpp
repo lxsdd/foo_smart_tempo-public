@@ -156,6 +156,8 @@ inline std::string host_result_data_json(const CapturedShadowData& captured,cons
  o<<"],\"write_enabled\":false,\"confidence\":null,\"pcm_sha256\":\""<<captured.pcm_sha256<<"\",\"data_blocks\":"<<captured.data_blocks<<",\"eof_observed\":true,\"receipt\":";check();detail::write_receipt_json(o,captured);o<<",\"decision_evidence\":";check();decision_evidence_json(o,captured);o<<",\"metric_evidence\":";check();metric_evidence_json(o,r.metric,f,r.rate);o<<",\"slower_metric_evidence\":";check();slower_metric_json(o,r);o<<",\"noninteger_relation_evidence\":";check();smart_tempo::rhythm_r3::relation_raw_views_json(o,r.views,r.rate,checkpoint);o<<",\"section_context_evidence\":";check();section_context_json(o,r.sections,r.views.at(4),r.rate,checkpoint);o<<",\"subdivision_evidence\":";check();subdivision_json(o,r,checkpoint);o<<",\"spectral_cover_conflict_evidence\":";check();spectral_cover_conflict_json(o,f);o<<",\"tactus_phase_evidence\":";check();tactus_phase_json(o,r,checkpoint);
  if(captured.pulse_research){check();o<<",\"pulse_research_evidence\":{\"schema\":\"rhythm-pulse-research-rows-v1\",\"rows\":";
   smart_tempo::rhythm_pulse_research::write_research_rows(o,r,*captured.pulse_research,true,checkpoint);o<<'}';}
+ if(captured.terminal_grid_trial.has_value()!=captured.grid_research.has_value())
+  throw std::invalid_argument("terminal grid capture inventory");
  if(captured.grid_research){
   check();
   if(!captured.pulse_research||r.rate!=16000||r.channels!=1||r.decoded!=384000)throw std::invalid_argument("grid research capture scope");
@@ -168,6 +170,32 @@ inline std::string host_result_data_json(const CapturedShadowData& captured,cons
   for(unsigned char ch:rows){
    if(ch=='\n')o<<"\\n";
    else if(ch<32||ch>126||ch=='"'||ch=='\\')throw std::invalid_argument("grid research row character");
+   else o<<static_cast<char>(ch);
+  }
+  o<<"\"}";
+  // The opt-in experiment is separate from the original terminal and grid
+  // fields. Preserve exact candidate identity and the complete section board
+  // while the actual decoder-owned capture is still pinned.
+  const auto& terminal=*captured.terminal_grid_trial;
+  if(!(terminal.proposed==captured.grid_research->grid_native))
+   throw std::invalid_argument("terminal grid proposal identity");
+  if(terminal.proposed){
+   const auto& board=r.views.at(4).global.pulses;
+   const auto& p=board.at(source_index(board,*terminal.proposed));
+   if(p.bpm!=terminal.bpm||terminal.profile.size()!=board.size()||
+      terminal.veto!=smart_tempo::rhythm_grid_terminal_trial::section_veto(terminal.profile,*terminal.proposed,r.rate,checkpoint))
+    throw std::invalid_argument("terminal grid decision evidence");
+  }else if(terminal.bpm!=0||terminal.veto||!terminal.profile.empty())
+   throw std::invalid_argument("terminal grid unexpected base evidence");
+  ReceiptBuffer terminal_rows(limit,check);
+  terminal_rows.stream().imbue(std::locale::classic());
+  terminal_rows.stream()<<std::setprecision(17);
+  smart_tempo::rhythm_grid_terminal_trial::write(terminal_rows.stream(),terminal);
+  const auto terminal_text=terminal_rows.finish();
+  o<<",\"terminal_grid_trial_evidence\":{\"schema\":\"rhythm-grid-terminal-trial-rows-v1\",\"rows\":\"";
+  for(unsigned char ch:terminal_text){
+   if(ch=='\n')o<<"\\n";
+   else if(ch<32||ch>126||ch=='"'||ch=='\\')throw std::invalid_argument("terminal grid row character");
    else o<<static_cast<char>(ch);
   }
   o<<"\"}";

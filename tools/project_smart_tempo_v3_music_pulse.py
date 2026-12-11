@@ -11,6 +11,7 @@ import music_pulse_research as pulse
 MUTATIONS={"missing_pulse_research","omitted_transition_row","foreign_section_source",
            "forged_section_count","missing_section_row",
            "missing_grid_research","forged_grid_recommendation","omitted_grid_recommendation"}
+TERMINAL_MUTATIONS=MUTATIONS|{"missing_terminal_grid","forged_terminal_grid","omitted_terminal_marker"}
 ARMS=("strict","section","transition")
 
 def signature(result,proof):
@@ -91,13 +92,36 @@ def compare_grid_proofs(left,right,a,b):
         delta=max([delta,*ds])
     return delta
 
+def compare_terminal_grid_proofs(left,right,a,b):
+    if len(a)!=8 or len(b)!=8:
+        raise ValueError("complete native terminal grid proof required")
+    delta=compare_grid_proofs(left,right,a[:7],b[:7])
+    x,y=a[7],b[7]
+    if (x["source"],x["route"])!=(y["source"],y["route"]):
+        raise ValueError("native terminal grid paired decision mismatch")
+    bpms=x["bpm"],y["bpm"]
+    if (bpms[0] is None)!=(bpms[1] is None):
+        raise ValueError("native terminal grid paired BPM presence")
+    if bpms[0] is not None:
+        d=abs(bpms[0]-bpms[1])
+        if not math.isfinite(d) or d>.20:
+            raise ValueError("native terminal grid paired BPM mismatch")
+        delta=max(delta,d)
+    def discrete_sections(result):
+        lines=result["terminal_grid_trial_evidence"]["rows"].splitlines()[1:]
+        return tuple(tuple(f[1:9]+f[12:14]) for f in map(str.split,lines))
+    if discrete_sections(left)!=discrete_sections(right):
+        raise ValueError("native terminal grid paired section geometry mismatch")
+    return delta
+
+
 def admit_pair(runs,ids):
     """Historical four-host comparison; preserve its original admission scope."""
     if len(runs)!=4:
         raise ValueError("pulse research four-run inventory")
     return admit_v3_pair(runs[:2],ids)
 
-def admit_v3_pair(runs,ids):
+def admit_v3_pair(runs,ids,*,terminal=False):
     """Call only after original current-run independent V3 native audit."""
     if len(runs)!=2:
         raise ValueError("pulse research two-run inventory")
@@ -107,16 +131,18 @@ def admit_v3_pair(runs,ids):
     proofs=[{},{}]
     deltas={}
     for cid in ids:
-        pair=[native.audit_native_grid_research(m[cid]) for m in maps]
+        audit=native.audit_native_terminal_grid if terminal else native.audit_native_grid_research
+        compare=compare_terminal_grid_proofs if terminal else compare_grid_proofs
+        pair=[audit(m[cid]) for m in maps]
         try:
-            deltas[cid]=compare_grid_proofs(maps[0][cid],maps[1][cid],*pair)
+            deltas[cid]=compare(maps[0][cid],maps[1][cid],*pair)
         except ValueError as exc:
             raise ValueError(f"{cid}: {exc}") from exc
         for out,p in zip(proofs,pair):
             out[cid]=p
     return proofs,deltas
 
-def actual_mutations(run):
+def actual_mutations(run,*,terminal=False):
     fixtures=run["fixtures"]
     witness=next((x["result"] for x in fixtures if any(
         r.startswith(("SECTION ","RESEARCH_SECTION ")) for r in x["result"]["pulse_research_evidence"]["rows"])),None)
@@ -148,11 +174,24 @@ def actual_mutations(run):
     mutations.update({"missing_grid_research":lambda r:r.pop("grid_research_evidence"),
                       "forged_grid_recommendation":lambda r:grid_row(r,True),
                       "omitted_grid_recommendation":lambda r:grid_row(r,False)})
+    if terminal:
+        def terminal_row(result,forge):
+            envelope=result["terminal_grid_trial_evidence"]
+            lines=envelope["rows"].splitlines()
+            if forge:
+                lines[0]="GRID_TERMINAL PROMOTE 4 0 0 120" if lines[0]=="GRID_TERMINAL BASE" else "GRID_TERMINAL BASE"
+            else:
+                lines.pop(0)
+            envelope["rows"]="\n".join(lines)+"\n"
+        mutations.update({"missing_terminal_grid":lambda r:r.pop("terminal_grid_trial_evidence"),
+                          "forged_terminal_grid":lambda r:terminal_row(r,True),
+                          "omitted_terminal_marker":lambda r:terminal_row(r,False)})
+    audit=native.audit_native_terminal_grid if terminal else native.audit_native_grid_research
     rejected=[]
     for name,edit in mutations.items():
         bad=copy.deepcopy(witness);edit(bad)
         try:
-            native.audit_native_grid_research(bad)
+            audit(bad)
         except (ValueError,TypeError,KeyError):
             rejected.append(name)
         else:
@@ -172,9 +211,9 @@ def score(case,proof,pcm_sha):
 
 def score_grid(case,proof,pcm_sha):
     """Score only the guarded original C++ recommendation after both host audits."""
-    if len(proof)!=7:
+    if len(proof) not in (7,8):
         raise ValueError("complete native grid proof required")
-    receipt,_,actual,witness,observed,_,trial=proof
+    receipt,_,actual,witness,observed,_,trial=proof[:7]
     row=pulse.evaluate_strict(case,receipt);row["pcm_sha256"]=pcm_sha
     section=pulse.evaluate_section(case,receipt,row,actual)
     transition=pulse.evaluate_transition(case,receipt,section,witness,observed)
@@ -182,6 +221,15 @@ def score_grid(case,proof,pcm_sha):
     source=decision["source"]
     frame=None if source is None else trial["frame_witness"]["frame_sha256"]
     return {"source":source,"outcome":decision["result"],"frame_sha256":frame}
+
+def terminal_trial(proof):
+    if len(proof)!=8:
+        raise ValueError("complete native terminal grid proof required")
+    d=proof[7]
+    source=d["source"]
+    frame=None if source is None else proof[6]["frame_witness"]["frame_sha256"]
+    return {"proposal_source":source,"route":d["route"],"bpm":d["bpm"],"frame_sha256":frame}
+
 
 def accumulate(counts,row,scalar):
     allowed={"correct","held_candidate_present","held_candidate_missing","wrong_candidate_present","wrong_candidate_missing"} if scalar else {"non_scalar_hold","non_scalar_accept"}
