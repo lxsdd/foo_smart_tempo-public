@@ -310,20 +310,8 @@ def evaluate_section(case,receipt,row,actual):
     return {"case_id":row["case_id"],"family":row["family"],"source":None if actual is None else list(actual[0]),
             "before":previous,"after":candidate,"pcm_sha256":row["pcm_sha256"]}
 
-def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
-    if len(pcm)!=matrix.FRAMES*2:
-        raise ValueError("analysis PCM extent")
-    p=subprocess.run([str(binary)],input=pcm,capture_output=True,timeout=90)
-    if p.returncode or p.stderr:
-        raise RuntimeError(f"{case[0]} analyzer failed: {p.stderr[-500:]!r}")
-    text,role_rows=roles.split(p.stdout.decode("ascii"))
-    if (role_rows is not None)!=role_context_expected:
-        raise ValueError("role comparison arm receipt mismatch")
-    text,late_rows=late_trial.split(text)
-    text,active_rows=active_conflict.split(text)
-    text,pause_rows=pause_trial.split(text)
-    if (late_rows is None)!=(pause_rows is None) or (pause_rows is None)!=(active_rows is None):
-        raise ValueError("incomplete R01 structural trial pair")
+def admit_grid_research(text):
+    """Shared reference-free replay of the exact portable/native grid receipt."""
     original,trial_rows=conflicts.split_trial(text)
     trial_rows,reselect_rows=frame_witness.split_reselect(trial_rows)
     if not trial_rows or not trial_rows[-1].startswith("GRID_NATIVE "):
@@ -347,6 +335,24 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     expected_grid="GRID_NATIVE NONE" if replay is None else "GRID_NATIVE "+" ".join(map(str,replay))
     if native_grid!=expected_grid:
         raise ValueError("original C++ grid recommendation disagrees with independent frame replay")
+    return receipt,profile,actual,transition_witness,observed,trace,trial
+
+
+def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
+    if len(pcm)!=matrix.FRAMES*2:
+        raise ValueError("analysis PCM extent")
+    p=subprocess.run([str(binary)],input=pcm,capture_output=True,timeout=90)
+    if p.returncode or p.stderr:
+        raise RuntimeError(f"{case[0]} analyzer failed: {p.stderr[-500:]!r}")
+    text,role_rows=roles.split(p.stdout.decode("ascii"))
+    if (role_rows is not None)!=role_context_expected:
+        raise ValueError("role comparison arm receipt mismatch")
+    text,late_rows=late_trial.split(text)
+    text,active_rows=active_conflict.split(text)
+    text,pause_rows=pause_trial.split(text)
+    if (late_rows is None)!=(pause_rows is None) or (pause_rows is None)!=(active_rows is None):
+        raise ValueError("incomplete R01 structural trial pair")
+    receipt,profile,actual,transition_witness,observed,trace,trial=admit_grid_research(text)
     late=None if late_rows is None else late_trial.admit(late_rows,receipt[0][0][2])
     row=evaluate_strict(case,receipt)
     if late is not None:

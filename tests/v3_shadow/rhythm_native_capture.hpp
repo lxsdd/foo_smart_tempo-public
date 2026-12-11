@@ -1,5 +1,5 @@
 #pragma once
-#include "rhythm_pulse_research.hpp"
+#include "rhythm_grid_research.hpp"
 #include "pcm_digest.hpp"
 #include <type_traits>
 #include <memory>
@@ -17,7 +17,8 @@ struct CaptureContract {Format format;Frame expected_frames;std::string expected
 // cannot itself be returned by a decoder or admitted for native publication.
 enum class ResearchCapture { disabled,enabled };
 struct CapturedShadowData {ShadowResult rhythm;std::string pcm_sha256;Format format;Frame frames;std::size_t data_blocks;bool eof_observed;
- std::optional<smart_tempo::rhythm_pulse_research::ResearchEvidence> pulse_research{};};
+ std::optional<smart_tempo::rhythm_pulse_research::ResearchEvidence> pulse_research{};
+ std::optional<smart_tempo::rhythm_grid_research::GridEvidence> grid_research{};};
 class CapturedShadow;
 template<class Pull> CapturedShadow capture(Pull&& pull,const CaptureContract& c,std::function<void()> checkpoint={},std::size_t feature_budget=360000,ResearchCapture research=ResearchCapture::disabled);
 // Single owning, immutable snapshot. The private factory moves all analysis
@@ -95,12 +96,19 @@ template<class Pull> CapturedShadow capture(Pull&& pull,const CaptureContract& r
  if(next!=c.expected_frames)throw std::invalid_argument("EOF extent mismatch");
  auto digest=hash.finish();if(digest!=c.expected_pcm_sha256)throw std::invalid_argument("PCM fingerprint mismatch");check();
  std::optional<smart_tempo::rhythm_pulse_research::ResearchEvidence> evidence;
+ std::optional<smart_tempo::rhythm_grid_research::GridEvidence> grid;
+ // Limit the new expensive experimental arm to the existing native music
+ // matrix geometry. Other opt-in captures retain their prior evidence.
+ const bool grid_scope=c.format.rate==16000&&c.format.channels==1&&c.expected_frames==384000;
  ShadowSession::ResearchObserver observe;
  if(research==ResearchCapture::enabled)observe=[&](const ShadowResult& r,const FeatureRun& raw,GlobalMeasurements& measured,const Checkpoint& cp){
-  evidence=smart_tempo::rhythm_pulse_research::collect_research(r,raw,measured,cp);
+  smart_tempo::rhythm_pulse_research::AssessmentTrace trace;
+  evidence=smart_tempo::rhythm_pulse_research::collect_research(r,raw,measured,cp,grid_scope?&trace:nullptr);
+  if(grid_scope)grid=smart_tempo::rhythm_grid_research::collect(r,raw,measured,*evidence,std::move(trace),cp);
  };
  auto r=session.finish(observe);check();
  if((research==ResearchCapture::enabled)!=evidence.has_value())throw std::logic_error("research capture missing");
- return CapturedShadow(CapturedShadowData{std::move(r),std::move(digest),c.format,next,blocks,true,std::move(evidence)});
+ if(grid.has_value()!=(research==ResearchCapture::enabled&&grid_scope))throw std::logic_error("grid research capture missing");
+ return CapturedShadow(CapturedShadowData{std::move(r),std::move(digest),c.format,next,blocks,true,std::move(evidence),std::move(grid)});
 }
 }

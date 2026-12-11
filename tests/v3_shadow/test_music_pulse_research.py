@@ -187,7 +187,17 @@ class PulseResearchTests(unittest.TestCase):
                 "pulse_research_evidence":{"schema":"rhythm-pulse-research-rows-v1",
                     "rows":["PULSE NONE","LAYERS NONE","STRICT_PULSE NONE","STRICT_LAYERS NONE","SECTION_PREFERENCE NONE"]+
                     sections+["TRANSITION 4 32769 2 32769 4 192000"]}}
+        result["grid_research_evidence"]={"schema":"rhythm-grid-research-rows-v1",
+            "rows":"FATE_ROUTE terminal not_applicable NONE\nLAYER_TRIAL NONE\nLAYER_WITNESS NONE\nGRID_ROLES NONE\nGRID_NATIVE NONE\nGRID_RESELECT NONE\n"}
         self.assertEqual(native.audit_native_research(result)[4],((4,32769,2),(4,32769,4),192000))
+        for forged in ("GRID_NATIVE 4 32769 2","GRID_NATIVE 4 32769 4","GRID_NATIVE NONE\nGRID_NATIVE NONE"):
+            bad=copy.deepcopy(result)
+            bad["grid_research_evidence"]["rows"]=bad["grid_research_evidence"]["rows"].replace("GRID_NATIVE NONE",forged)
+            with self.assertRaises(ValueError):
+                native.audit_native_research(bad)
+        bad=copy.deepcopy(result);del bad["grid_research_evidence"]
+        with self.assertRaises(KeyError):
+            native.audit_native_research(bad)
         for mutate in (
             lambda x:x["receipt"].update(terminal_index=0),
             lambda x:x["receipt"]["views"][4]["board"][0].update(id=[32769,99]),
