@@ -3,6 +3,7 @@ import contextlib
 import copy
 import hashlib
 import io
+import json
 import unittest
 from unittest.mock import patch
 import music_frontend_trial as frontend
@@ -166,6 +167,140 @@ class FrontendTrialTests(unittest.TestCase):
         r01[0]["pcm"]="0"*64
         with self.assertRaisesRegex(ValueError,"structure paired identity"):
             frontend.r01_pair_only(base,r01)
+
+    def test_r04_hold_consensus_label_blind_ownership_and_conflicts(self):
+        def row(bpm=None,proposal=None,scalar=None):
+            return dict(p4p6=dict(bpm=bpm,result="held_candidate_present"),
+                        scalar=dict(bpm=scalar,result="correct"),proposal=proposal,
+                        pair_sources=None,guard=dict(regional=[],rivals=[]))
+        base=row()
+        a=row(proposal=[4,32769,1],scalar=120.)
+        b=row(proposal=[4,32769,2],scalar=120.1)
+        decide=frontend.roles.hold_consensus_decision
+        before=copy.deepcopy((a,b,base))
+        outcome,reason=decide(a,b,base)
+        self.assertIs(outcome,a["scalar"])
+        self.assertEqual(reason,"hold_recovered")
+        self.assertEqual((a,b,base),before)
+        # Different labels and reference families never select a tempo.
+        a["scalar"]["result"]="wrong_candidate_present"
+        a.update(kind="non_scalar",family="tempo_change")
+        self.assertEqual(decide(a,b,base)[1],"hold_recovered")
+        for field in ("regional","rivals"):
+            bad=copy.deepcopy(b);bad["guard"][field]=[1]
+            self.assertEqual(decide(a,bad,base)[1],"role_conflict")
+        for i in range(3):
+            changed=copy.deepcopy((a,b,base));changed[i]["pair_sources"]=[[4,32769,3],[4,32769,4]]
+            self.assertEqual(decide(*changed)[1],"pair_evidence")
+        for i in range(2):
+            changed=copy.deepcopy((a,b,base));changed[i]["proposal"]=None
+            self.assertEqual(decide(*changed)[1],"missing_paired_proposal")
+        for value in (60.,240.,122.):
+            bad=copy.deepcopy(b);bad["scalar"]["bpm"]=value
+            self.assertEqual(decide(a,bad,base)[1],"tempo_disagreement")
+        bad=copy.deepcopy(b);bad["p4p6"]["bpm"]=60.
+        self.assertEqual(decide(a,bad,base)[1],"tempo_disagreement")
+        bad=copy.deepcopy(b);bad["scalar"]["bpm"]=None
+        self.assertEqual(decide(a,bad,base)[1],"proposal_not_selected")
+        for value in (True,0.,float("nan"),float("inf")):
+            bad=copy.deepcopy(b);bad["scalar"]["bpm"]=value
+            with self.assertRaisesRegex(ValueError,"invalid BPM"):
+                decide(a,bad,base)
+        a["p4p6"]["bpm"]=137.
+        self.assertIs(decide(a,b,base)[0],a["p4p6"])
+        self.assertEqual(decide(a,b,base)[1],"incumbent_unchanged")
+
+    def test_r04_hold_consensus_exact_cohort_report(self):
+        original,stress=captures()
+        projected=frontend.project(original,stress)
+        base=frontend.structure_rows("A0",original,stress,projected)
+        a,b=[[dict(id=x["id"],family=x["family"],kind=x["kind"],pcm=x["pcm"],
+                   p4p6=dict(x["p4p6"]),scalar=dict(x["p4p6"]),
+                   proposal=None,pair_sources=None,guard=dict(regional=[],rivals=[]))
+              for x in base] for _ in range(2)]
+        for rows,serial in ((a,1),(b,2)):
+            rows[0].update(proposal=[4,32769,serial],scalar=dict(rows[0]["scalar"],bpm=120.,result="correct"))
+            rows[600].update(proposal=[4,32769,serial],scalar=dict(rows[600]["scalar"],bpm=120.,result="wrong_candidate_present"))
+        b[600]["pair_sources"]=[[4,32769,3],[4,32769,4]]
+        with contextlib.redirect_stdout(io.StringIO()):
+            report=frontend.roles.summarize_hold_consensus(a,b,base)
+        self.assertEqual(report["cases"],1300)
+        self.assertEqual(report["counts"]["scalar"]["consensus_correct"],1)
+        self.assertEqual(report["counts"]["pair_reference"]["consensus_hold"],230)
+        self.assertEqual(report["counts"]["pair_reference"]["reason_pair_evidence"],1)
+        self.assertEqual(report["product_change"],"NONE")
+        for changes in ({"pcm":"0"*64},{"kind":"non_scalar"}):
+            bad=copy.deepcopy(b);bad[0].update(changes)
+            with self.assertRaisesRegex(ValueError,"paired inventory"):
+                frontend.roles.summarize_hold_consensus(a,bad,base)
+
+    def test_r05_hold_blocker_diagnostic_inventory_and_ownership(self):
+        original,stress=captures()
+        projected=frontend.project(original,stress)
+        base=frontend.structure_rows("A0",original,stress,projected)
+        a,b=[[dict(id=x["id"],family=x["family"],kind=x["kind"],pcm=x["pcm"],
+                   p4p6=dict(x["p4p6"]),scalar=dict(x["p4p6"]),
+                   proposal=None,pair_sources=None,guard=dict(regional=[],rivals=[]))
+              for x in base] for _ in range(2)]
+        def traces(rows):
+            return [dict(id=x["id"],pcm=x["pcm"],reason="no_observed_pause",
+                         proposed=None,selected=None,gap_count=0,role_count=0,
+                         eligible_count=0,local_count=0) for x in rows]
+        t1,t3=traces(a),traces(b)
+        source=[4,32769,1]
+        a[0].update(proposal=source,p4p6=dict(a[0]["p4p6"],bpm=100.,result="wrong"),
+                    scalar=dict(a[0]["scalar"],bpm=120.,result="correct"))
+        t1[0].update(reason="unique_role",proposed=source,selected=source,
+                     gap_count=1,role_count=2,eligible_count=1,local_count=1)
+        t1[1].update(reason="local_missing",proposed=[4,32769,2],
+                     gap_count=1,role_count=1,eligible_count=1)
+        snapshot=copy.deepcopy((a,b,base,t1,t3))
+        out=io.StringIO()
+        with contextlib.redirect_stdout(out):
+            report=frontend.roles.summarize_hold_blockers(a,b,base,t1,t3)
+        self.assertEqual((a,b,base,t1,t3),snapshot)
+        self.assertEqual(report["cases"],1300)
+        self.assertEqual(report["counts"]["scalar"]["scalar_hold"],779)
+        self.assertEqual(report["counts"]["scalar"]["b1b_output_changed"],1)
+        self.assertEqual(report["counts"]["scalar"]["scalar_hold_pause_local_missing__no_observed_pause"],1)
+        self.assertEqual(report["counts"]["pair_reference"]["cases"],230)
+        self.assertEqual(report["counts"]["non_scalar"]["cases"],290)
+        self.assertEqual(report["witnesses"],780)
+        records=[json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual(records[0]["issues"],["b1b_output_changed"])
+        self.assertEqual(records[0]["consensus_bpm"],100.)
+        self.assertEqual(records[0]["r01_pause"]["selected"],source)
+        self.assertEqual(records[1]["r01_pause"]["proposed"],[4,32769,2])
+        self.assertIsNone(records[1]["r01_pause"]["selected"])
+        self.assertEqual(records[-1],report)
+        for bad in (t3[:-1],t3+[t3[0]]):
+            with self.assertRaisesRegex(ValueError,"paired inventory"):
+                frontend.roles.summarize_hold_blockers(a,b,base,t1,bad)
+        for changes,error in (({"pcm":"0"*64},"capture identity"),
+                              ({"reason":"forged"},"source/reason"),
+                              ({"selected":[4,32769,8]},"source/reason"),
+                              ({"local_count":1},"pause inventory")):
+            bad=copy.deepcopy(t3);bad[0].update(changes)
+            with self.assertRaisesRegex(ValueError,error):
+                frontend.roles.summarize_hold_blockers(a,b,base,t1,bad)
+
+    def test_r05_trace_preserves_proposed_vs_selected_and_rejects_projection_tail(self):
+        raw=dict(case_id="case",pcm_sha256="a"*64,pause_trial=dict(
+            reason="local_missing",proposed=[4,32769,2],source=None,
+            gaps=[{}],roles=[dict(gate="eligible",local=False),
+                             dict(gate="active_unqualified",local=False)]))
+        trace=frontend.roles.pause_trace([(raw,)],[])
+        self.assertEqual(trace,[dict(id="case",pcm="a"*64,reason="local_missing",
+                                     proposed=[4,32769,2],selected=None,gap_count=1,
+                                     role_count=2,eligible_count=1,local_count=0)])
+        original,stress=captures()
+        projected=frontend.project(original,stress)
+        base=frontend.structure_rows("A0",original,stress,projected)
+        for args in ((original,stress,projected+[projected[0]],base),
+                     (original,stress,projected,base+[base[0]]),
+                     (original+[original[0]],stress,projected,base)):
+            with self.assertRaisesRegex(ValueError,"role projection extent"):
+                frontend.roles.project(*args)
 
     def test_r03_pair_only_retains_incumbents_and_all_scalar_paths(self):
         original,stress=captures()

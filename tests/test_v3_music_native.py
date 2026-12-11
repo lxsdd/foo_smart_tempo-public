@@ -203,6 +203,20 @@ class MusicNativeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"source/frame"):
             p.compare_proofs(result,result,proof,((wrong,wrong),None,None,None,None))
     
+    def test_grid_native_proof_rejects_truncation_and_discrete_drift(self):
+        import project_smart_tempo_v3_music_pulse as p
+        with self.assertRaisesRegex(ValueError,"complete native grid proof"):
+            p.grid_signature((None,)*5)
+        self.assertIsNone(p.grid_signature((None,)*7))
+        source=[4,32769,2]
+        trial={"energy":source,"strict":source,"guarded":None,"preserved_pair":True,
+               "energy_route":"recommended","strict_gate":"qualified","energy_candidates":[source],
+               "edges":[],"frame_witness":None,"grid_roles":None,"grid_reselect":None}
+        a=(None,)*6+(trial,)
+        b=copy.deepcopy(a);b[6]["strict"]=[4,32769,3]
+        with self.assertRaisesRegex(ValueError,"native grid paired source/frame mismatch"):
+            p.compare_grid_proofs({}, {},a,b)
+
     def test_strict_manifest(self):
         valid=manifest()
         self.assertEqual(len(m.validate_manifest(valid)),40)
@@ -383,16 +397,21 @@ class MusicNativeTests(unittest.TestCase):
                 patch.object(s,"reject_mutations",return_value=["original_negative"]) as negative, \
                 patch.object(p,"admit_v3_pair",return_value=(proofs,deltas)) as admission, \
                 patch.object(p,"actual_mutations",return_value=["pulse_negative"]), \
-                patch.object(p,"score",side_effect=projection) as project:
+                patch.object(p,"score",side_effect=projection) as project, \
+                patch.object(p,"score_grid",side_effect=lambda case,proof,pcm: {
+                    "source":None,"outcome":projection(case,proof,pcm)["transition"],"frame_sha256":None}) as grid:
             result=s.score_independent_v3(current,runs,"123","1","a"*40)
             original.assert_called_once_with(current,*runs,run_id="123",run_attempt="1",music_shard=True)
             negative.assert_called_once_with(current,runs,"123","1",v3_only=True)
             admission.assert_called_once_with(runs,ids)
             self.assertEqual(project.call_count,80)
+            self.assertEqual(grid.call_count,80)
         self.assertEqual(result["schema"],"smart_tempo_v3_independent_music_shard_v1")
         self.assertEqual(result["historical_legacy_comparison"],"NOT_EVALUATED")
         self.assertEqual(result["original_release_comparison"],"NOT_RUN")
         self.assertEqual(result["reports"][0]["by_kind"]["scalar"]["terminal_held"],24)
+        self.assertEqual(result["reports"][0]["by_kind"]["scalar"]["grid_guarded_held"],24)
+        self.assertEqual(result["reports"][0]["by_kind"]["pair_reference"]["grid_pair_scalar_release"],0)
         self.assertEqual(result["reports"][0]["by_kind"]["pair_reference"]["terminal_scalar_hold"],8)
         self.assertEqual(result["reports"][0]["by_kind"]["non_scalar"]["terminal_non_scalar_hold"],8)
         with patch.object(s,"audit_architecture_pair",side_effect=ValueError("native proof missing")), \
@@ -430,10 +449,17 @@ class MusicNativeTests(unittest.TestCase):
             for case in m.shard_cases(index):
                 ref=m.matrix.reference(case)
                 kind="pair_reference" if len(ref)==2 else "scalar" if ref else "non_scalar"
+                held="scalar_hold" if kind=="pair_reference" else "held" if ref else "non_scalar_hold"
                 cases.append({"case_id":case[0],"family":case[1],"reference_kind":kind,
-                              "pcm16_sha256":ids[case[0]]["pcm16_sha256"]})
+                              "pcm16_sha256":ids[case[0]]["pcm16_sha256"],
+                              "outcomes":{"p4p6":held,"grid_guarded":held},
+                              "grid_research":{"source":None,"outcome":"held_candidate_present" if ref else "non_scalar_hold",
+                                               "frame_sha256":None}})
                 for k in (kind,kind+"/"+case[1]):
-                    counts.setdefault(k,Counter())["cases"]+=1
+                    c=counts.setdefault(k,Counter());c["cases"]+=1
+                    c["grid_guarded_"+held]+=1
+                    for name in ("grid_recommendations","grid_new_correct","grid_new_wrong","grid_pair_scalar_release"):
+                        c[name]+=0
             required=b.MUTATIONS-{"forged_legacy_frames","stale_legacy_run","frozen_legacy_gate_rejects_shard"}
             return {"schema":"smart_tempo_v3_independent_music_shard_v1","shard":index,
                     "engine_sha":b.PINNED_ENGINE_SHA,"frontend_arm":b.PINNED_FRONTEND_ARM,
@@ -465,6 +491,15 @@ class MusicNativeTests(unittest.TestCase):
                 return r
             with patch.object(b,"score_independent_v3",side_effect=bad_report):
                 with self.assertRaises(ValueError):
+                    b.aggregate_independent_v3(iter(records),"123","1","a"*40)
+
+        def missing_grid(*args):
+            r=report(*args);del r["reports"][0]["cases"][0]["grid_research"];return r
+        def forged_grid_total(*args):
+            r=report(*args);r["reports"][0]["by_kind"]["scalar"]["grid_new_correct"]+=1;return r
+        for mutation in (missing_grid,forged_grid_total):
+            with patch.object(b,"score_independent_v3",side_effect=mutation):
+                with self.assertRaisesRegex(ValueError,"independent V3 grid"):
                     b.aggregate_independent_v3(iter(records),"123","1","a"*40)
 
     def test_scoring_after_original_admission(self):

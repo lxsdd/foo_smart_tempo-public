@@ -50,6 +50,19 @@ int main(){try{
  auto silence=run(signal(rate,1,false),rate,ResearchCapture::enabled);
  check(silence.data().pulse_research&&silence.data().pulse_research->sections.empty()&&silence.data().pulse_research->research_sections.empty(),
        "complete unconditionally held capture records explicit no research source");
+ // Native music-matrix geometry uses the exact same C++ grid collector.
+ auto matrix_pcm=signal(16000,24,true);
+ auto native_grid=run(matrix_pcm,16000,ResearchCapture::enabled,997);
+ auto native_default=run(matrix_pcm,16000);
+ const auto& mg=native_grid.data();
+ check(mg.grid_research&&mg.pulse_research&&mg.rhythm.decision.source==native_default.data().rhythm.decision.source&&
+       mg.rhythm.decision.bpm==native_default.data().rhythm.decision.bpm,"native grid research preserves original terminal source");
+ const auto grid_json=host_result_json(native_grid);
+ check(grid_json.find("\"grid_research_evidence\":{\"schema\":\"rhythm-grid-research-rows-v1\",\"rows\":\"FATE_ROUTE ")!=std::string::npos&&
+       grid_json.find("GRID_NATIVE ")!=std::string::npos,"native host receipt includes original C++ grid decision");
+ check(!native_default.data().grid_research&&!re.grid_research,"default and out-of-scope captures do not run grid research");
+ auto missing_grid=mg;missing_grid.grid_research.reset();
+ reject([&]{(void)smart_tempo::rhythm_r6c::detail::host_result_data_json(missing_grid);},"missing in-scope native grid evidence rejected");
  const auto* address=&data;const auto* rows=data.rhythm.sections.data();const auto* slower=data.rhythm.slower.data();
  // Deliberate edits to an untrusted, detached research copy. A structurally
  // plausible score change cannot be authenticated by replay after raw feature

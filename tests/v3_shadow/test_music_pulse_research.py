@@ -187,7 +187,17 @@ class PulseResearchTests(unittest.TestCase):
                 "pulse_research_evidence":{"schema":"rhythm-pulse-research-rows-v1",
                     "rows":["PULSE NONE","LAYERS NONE","STRICT_PULSE NONE","STRICT_LAYERS NONE","SECTION_PREFERENCE NONE"]+
                     sections+["TRANSITION 4 32769 2 32769 4 192000"]}}
+        result["grid_research_evidence"]={"schema":"rhythm-grid-research-rows-v1",
+            "rows":"FATE_ROUTE terminal not_applicable NONE\nLAYER_TRIAL NONE\nLAYER_WITNESS NONE\nGRID_ROLES NONE\nGRID_NATIVE NONE\nGRID_RESELECT NONE\n"}
         self.assertEqual(native.audit_native_research(result)[4],((4,32769,2),(4,32769,4),192000))
+        for forged in ("GRID_NATIVE 4 32769 2","GRID_NATIVE 4 32769 4","GRID_NATIVE NONE\nGRID_NATIVE NONE"):
+            bad=copy.deepcopy(result)
+            bad["grid_research_evidence"]["rows"]=bad["grid_research_evidence"]["rows"].replace("GRID_NATIVE NONE",forged)
+            with self.assertRaises(ValueError):
+                native.audit_native_research(bad)
+        bad=copy.deepcopy(result);del bad["grid_research_evidence"]
+        with self.assertRaises(KeyError):
+            native.audit_native_research(bad)
         for mutate in (
             lambda x:x["receipt"].update(terminal_index=0),
             lambda x:x["receipt"]["views"][4]["board"][0].update(id=[32769,99]),
@@ -205,6 +215,72 @@ class PulseResearchTests(unittest.TestCase):
         bad=copy.deepcopy(result);del bad["pulse_research_evidence"]
         with self.assertRaises(KeyError):
             native.audit_native_research(bad)
+
+    def test_native_positive_grid_projection_binds_original_capture(self):
+        # Deliberately constructed receipt contract only, not a decoded PCM
+        # measurement. A positive nonterminal grid recommendation must be
+        # independently admitted against BOTH original host inventories.
+        import copy
+        import music_native_research_receipt as native
+        import music_layer_conflict_trial as conflicts
+        views=[{"view":v,"board":[]} for v in range(8)]
+        events=[{"view":v,"events":[]} for v in range(8)]
+        observed=[i*96000+j*1000+100 for i in range(4) for j in range(3)]
+        rival=observed[::3]
+        events[4]["events"]=[[f,1.] for f in observed]
+        for serial,bpm,matched in ((2,72,observed),(3,48,rival),(4,144,observed)):
+            views[4]["board"].append({"index":len(views[4]["board"]),
+                "id":[32769,serial],"bpm":bpm,"matched":list(matched)})
+        def frames(values):
+            return " ".join(map(str,[len(values),*values]))
+        rows=[
+            "FATE_ROUTE layer_conflict not_applicable NONE",
+            "LAYER_TRIAL 32769 2 32769 2 32769 2 1",
+            "TRY_FATE_ROUTE recommended qualified 32769 2",
+            "TRY_FATE 4 32769 2 72 admitted .8 .9 .5 .8 .8",
+            "TRY_FATE 4 32769 3 48 admitted .8 .9 .5 .5 .5",
+            "TRY_FATE 4 32769 4 144 occupancy .5 .9 .5 - -",
+            "LAYER_EDGE 32769 2 32769 3 3 2 1 0 1 0 4 .8 .5 .8 .5 .8 .5 .8 .5",
+            "LAYER_WITNESS 32769 2 "+frames(observed),
+            "WITNESS_SOURCE 32769 2 "+frames(observed),
+            "WITNESS_SOURCE 32769 3 "+frames(rival),
+            "WITNESS_REGIONS 32769 3 1 0",
+            "GRID_ROLES 32769 2 3",
+            "GRID_ROLE_SCORE 32769 2 .8 .8 .8 .8 0",
+            "GRID_ROLE_SCORE 32769 3 .5 .5 .5 .5 0",
+            "GRID_ROLE_SCORE 32769 4 .4 .4 .4 .4 0",
+            "GRID_NATIVE 4 32769 2","GRID_RESELECT NONE"]
+        result={"rate":16000,"decoded":384000,"source":None,"bpm":None,"reason":"base_unchanged",
+                "receipt":{"rate":16000,"frames":384000,"channels":1,"views":views,"terminal_view":4,
+                           "terminal_index":None,"terminal_source":None,"terminal_bpm":None},
+                "decision_evidence":{"views":events},"tactus_phase_evidence":None,
+                "pulse_research_evidence":{"schema":"rhythm-pulse-research-rows-v1",
+                    "rows":["PULSE NONE","LAYERS UNRESOLVED","STRICT_PULSE NONE",
+                            "STRICT_LAYERS UNRESOLVED","SECTION_PREFERENCE NONE","TRANSITION NONE"]},
+                "grid_research_evidence":{"schema":"rhythm-grid-research-rows-v1","rows":"\n".join(rows)+"\n"}}
+        proof=native.audit_native_grid_research(result)
+        self.assertEqual(native.audit_native_research(result),proof[:5])
+        self.assertIsNone(proof[0][0][0][0])
+        self.assertEqual(conflicts.guarded_single_grid(proof[6]),[4,32769,2])
+        # Moving the rival to another genuine observed frame preserves the
+        # quarter counts and recommendation but breaks original frame identity.
+        # Moving all three witness inventories together is likewise invalid.
+        foreign=[*observed];foreign[0]+=1
+        other=[*rival];other[0]=observed[1]
+        internally_consistent=[*rows]
+        internally_consistent[7]="LAYER_WITNESS 32769 2 "+frames(foreign)
+        internally_consistent[8]="WITNESS_SOURCE 32769 2 "+frames(foreign)
+        internally_consistent[9]="WITNESS_SOURCE 32769 3 "+frames([foreign[0],*rival[1:]])
+        for mutation in (
+            rows[:9]+["WITNESS_SOURCE 32769 3 "+frames(other)]+rows[10:],
+            internally_consistent,
+            [r.replace("GRID_NATIVE 4 32769 2","GRID_NATIVE 4 32769 3") for r in rows],
+            [r.replace("GRID_NATIVE 4 32769 2","GRID_NATIVE NONE") for r in rows],
+            [r for r in rows if not r.startswith("GRID_NATIVE ")]):
+            bad=copy.deepcopy(result)
+            bad["grid_research_evidence"]["rows"]="\n".join(mutation)+"\n"
+            with self.assertRaises(ValueError):
+                native.audit_native_grid_research(bad)
 
     def test_actual_fate_admission_and_competition_replay(self):
         import music_pulse_fates as f
@@ -289,6 +365,184 @@ class PulseResearchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             trial.conflict_topology(a,[],False)
 
+    def test_single_grid_releases_dominant_observed_pulse_not_conflict_aliases(self):
+        import copy
+        import music_layer_conflict_trial as layer
+        a,b,c=([4,32769,i] for i in (2,3,4))
+        def pair(rival):
+            return {"rival":rival,"regions":[3,0],"separate_regions":False,
+                    "bins":[[1,3,2,4] for _ in range(4)],
+                    "shared":4,"proposed_only":12,"rival_only":8}
+        # Disconnected/directly absent proposal remains eligible only when
+        # every endpoint is independently dominated in every quarter.
+        trial={"strict":a,"preserved_pair":False,
+               "edges":[{"sources":[b,c],"measured":True,"distinct":False}],
+               "frame_witness":{"source":a,"observed":40,"pairs":[pair(b),pair(c)]}}
+        self.assertEqual(layer.single_grid(trial),a)
+        reverse=copy.deepcopy(trial)
+        reverse["frame_witness"]["pairs"].reverse()
+        self.assertEqual(layer.single_grid(reverse),a)
+        for modify in (
+            lambda t:t.update(preserved_pair=True),
+            lambda t:t.update(strict=None),
+            lambda t:t.update(edges=[]),
+            lambda t:t["edges"][0].update(distinct=True),
+            lambda t:t["edges"][0].update(measured=False),
+            lambda t:t.update(frame_witness=None),
+            lambda t:t["frame_witness"].update(source=b),
+            lambda t:t["frame_witness"]["pairs"].pop(),
+            lambda t:t["frame_witness"]["pairs"][1].update(rival=b),
+            lambda t:t["frame_witness"]["pairs"][1].update(regions=[3,1]),
+            lambda t:t["frame_witness"]["pairs"][1].update(regions=[0,0]),
+            lambda t:t["frame_witness"]["pairs"][1].update(separate_regions=True),
+            lambda t:t["frame_witness"]["pairs"][0].update(shared=5),
+            lambda t:t["frame_witness"]["pairs"][0].update(bins=[[1,3,2,4]]*3),
+            lambda t:t["frame_witness"]["pairs"][0]["bins"][0].__setitem__(1,-1)):
+            changed=copy.deepcopy(trial)
+            modify(changed)
+            self.assertIsNone(layer.single_grid(changed))
+        # Equal total support is not sufficient: one losing quarter vetoes.
+        changed=copy.deepcopy(trial)
+        changed["frame_witness"]["pairs"][0]["bins"]=[[1,2,3,4],[1,4,1,4],[1,3,2,4],[1,3,2,4]]
+        self.assertIsNone(layer.single_grid(changed))
+        self.assertIsNone(layer.single_grid(None))
+
+    def test_single_grid_role_proof_detects_only_repeated_octave_role_change(self):
+        import music_conflict_frame_witness as w
+        a,b,c=([4,32769,i] for i in (2,3,4))
+        trial={"strict":a,"edges":[]}
+        board={tuple(a):120.,tuple(b):60.,tuple(c):80.}
+        rows=["GRID_ROLES 32769 2 2","GRID_ROLE_SCORE 32769 2 .8 .8 .4 .4 0",
+              "GRID_ROLE_SCORE 32769 3 .4 .4 .8 .8 1"]
+        self.assertEqual(w.admit_roles(rows,trial,board)["switches"],[b])
+        self.assertEqual(w.split_roles(["LAYER_WITNESS placeholder",*rows]),(["LAYER_WITNESS placeholder"],rows))
+        steady=rows[:-1]+["GRID_ROLE_SCORE 32769 3 .2 .2 .2 .2 0"]
+        self.assertEqual(w.admit_roles(steady,trial,board)["switches"],[])
+        self.assertFalse(w.role_changes([.8,.8,.4,.8],[.4,.4,.8,.4]))
+        self.assertFalse(w.role_changes([.8,.8,.4,0],[.4,.4,.8,.8]))
+        self.assertTrue(w.role_changes([.4,.4,.8,.8],[.8,.8,.4,.4]))
+        for bad in (rows[:-1],rows+[rows[-1]],rows[:2]+[rows[-1].replace(" 1"," 0")],
+                    rows[:2]+[rows[-1].replace("32769 3","32769 4")],
+                    rows[:2]+[rows[-1].replace(".4 .4","nan .4")],
+                    [rows[0].replace(" 2 2"," 3 2"),*rows[1:]]):
+            with self.assertRaises(ValueError):
+                w.admit_roles(bad,trial,board)
+        with self.assertRaises(ValueError):
+            w.admit_roles(rows,None,board)
+        self.assertIsNone(w.admit_roles(["GRID_ROLES NONE"],None,board))
+        trial["edges"]=[{"sources":[a,c]}]
+        extended=[rows[0].replace("2 2","2 3"),*rows[1:],"GRID_ROLE_SCORE 32769 4 .4 .4 .8 .8 0"]
+        self.assertEqual(w.admit_roles(extended,trial,board)["switches"],[b])
+        with self.assertRaises(ValueError):
+            w.admit_roles(rows,trial,board)
+        with self.assertRaises(ValueError):
+            w.admit_roles(extended[:-1]+[extended[-1][:-1]+"1"],trial,board)
+
+    def test_single_grid_energy_requires_complete_positive_role_evidence(self):
+        import copy
+        import music_layer_conflict_trial as layer
+        a,b,c,d=([4,32769,i] for i in (2,3,4,5))
+        def pair(rival,bins):
+            return {"rival":rival,"regions":[3,0],"separate_regions":False,
+                    "bins":bins,"shared":sum(x[0] for x in bins),
+                    "proposed_only":sum(x[1] for x in bins),"rival_only":sum(x[2] for x in bins)}
+        trial={"strict":a,"preserved_pair":False,
+               "edges":[{"sources":[b,c],"measured":True,"distinct":False}],
+               "frame_witness":{"source":a,"observed":40,"pairs":[
+                   pair(b,[[1,2,3,4],[1,4,1,4],[1,3,2,4],[1,3,2,4]]),
+                   pair(c,[[1,3,2,4] for _ in range(4)])]},
+               "grid_roles":{"source":a,"switches":[],"energy_scope":[a,b,c,d],"profiles":[
+                   {"source":key,"scores":[score]*4} for key,score in
+                   ((a,.8),(b,.4),(c,.5),(d,.6))]}}
+        self.assertIsNone(layer.guarded_single_grid(trial))
+        self.assertEqual(layer.energy_single_grid(trial),a)
+        for modify in (
+            lambda t:t.update(preserved_pair=True),
+            lambda t:t["edges"][0].update(distinct=True),
+            lambda t:t["edges"][0].update(measured=False),
+            lambda t:t["frame_witness"]["pairs"][0].update(regions=[3,1]),
+            lambda t:t["frame_witness"]["pairs"][0].update(regions=[0,0]),
+            lambda t:t["frame_witness"]["pairs"][0].update(separate_regions=True),
+            lambda t:t["frame_witness"]["pairs"].pop(),
+            lambda t:t["frame_witness"]["pairs"][0].update(bins=[[1,1,4,4],[1,5,0,4],[1,3,2,4],[1,3,2,4]]),
+            lambda t:t["grid_roles"].update(switches=[d]),
+            lambda t:t["grid_roles"].update(source=b),
+            lambda t:t["grid_roles"]["profiles"].pop(1),
+            lambda t:t["grid_roles"]["profiles"][1].update(source=c),
+            lambda t:t["grid_roles"]["profiles"][2]["scores"].__setitem__(1,.8),
+            lambda t:t["grid_roles"]["profiles"][2]["scores"].__setitem__(1,0),
+            lambda t:t["grid_roles"]["profiles"][3]["scores"].__setitem__(1,.9)):
+            changed=copy.deepcopy(trial);modify(changed)
+            self.assertIsNone(layer.energy_single_grid(changed))
+        incumbent=copy.deepcopy(trial)
+        incumbent["frame_witness"]["pairs"][0]=pair(b,[[1,3,2,4]]*4)
+        incumbent["grid_roles"]["profiles"][3]["scores"]=[.9]*4
+        self.assertEqual(layer.energy_single_grid(incumbent),a)
+
+    def test_octave_reselection_owns_new_candidate_and_complete_competition(self):
+        import copy
+        import music_conflict_frame_witness as w
+        import music_layer_conflict_trial as layer
+        a,b,c,d=([4,32769,i] for i in (2,3,4,5))
+        board={tuple(a):60.,tuple(b):120.,tuple(c):80.,tuple(d):90.}
+        trial={"strict":a,"preserved_pair":False,"energy_candidates":[a,b,d],
+               "edges":[{"sources":[c,a],"regions":[0,3],"measured":True,"distinct":False}]}
+        profiles=["GRID_ROLES 32769 2 4","GRID_ROLE_SCORE 32769 2 .4 .4 .4 .4 0",
+                  "GRID_ROLE_SCORE 32769 3 .8 .8 .8 .8 0",
+                  "GRID_ROLE_SCORE 32769 4 .2 .2 .2 .2 0",
+                  "GRID_ROLE_SCORE 32769 5 .3 .3 .3 .3 0"]
+        old=w.admit_roles(profiles,trial,board)
+        self.assertEqual(old["energy_scope"],[a,b,c])
+        self.assertEqual(w.phase_winner(old),b)
+        with self.assertRaises(ValueError):
+            w.admit_roles(profiles[:-1],trial,board)
+        def row(prefix,key,values):
+            return " ".join(map(str,[prefix,*key[1:],len(values),*values]))
+        observed=list(range(40))
+        strong=[i for i in observed if i%10<8]
+        slow=[i for i in observed if i%10<3]
+        third=[i for i in observed if 3<=i%10<6]
+        initial=[row("LAYER_WITNESS",a,observed),row("WITNESS_SOURCE",a,slow),
+                 row("WITNESS_SOURCE",c,third),"WITNESS_REGIONS 32769 4 3 0"]
+        initial_witness=w.admit(initial,trial,board,40)
+        failed=w.admit_reselect(["GRID_RESELECT 32769 3 0"],trial,board,40,old,initial_witness)
+        self.assertFalse(failed["qualified"])
+        trial["grid_roles"]=old
+        trial["frame_witness"]=initial_witness
+        trial["grid_reselect"]=failed
+        # Equal exclusive event counts keep the original candidate held.
+        self.assertIsNone(layer.reselect_single_grid(trial))
+        proof=["GRID_RESELECT 32769 3 1",row("LAYER_WITNESS",b,observed),
+               row("WITNESS_SOURCE",a,slow),row("WITNESS_SOURCE",b,strong),
+               row("WITNESS_SOURCE",c,third),"WITNESS_REGIONS 32769 2 3 0",
+               "WITNESS_REGIONS 32769 4 3 0",profiles[0].replace("2 4","3 4"),*profiles[1:]]
+        trial["grid_reselect"]=w.admit_reselect(proof,trial,board,40,old,initial_witness)
+        self.assertEqual(layer.reselect_single_grid(trial),b)
+        self.assertEqual(w.split_reselect(["GRID_ROLES NONE",*proof]),(["GRID_ROLES NONE"],proof))
+        for bad in (proof[:-1],["GRID_RESELECT NONE"],["GRID_RESELECT 32769 2 1",*proof[1:]],
+                    ["GRID_RESELECT 32769 3 0",*proof[1:]],
+                    proof[:-1]+[proof[-1].replace(".3 .3 .3 .3",".31 .3 .3 .3")],
+                    proof[:2]+[row("WITNESS_SOURCE",a,[i for i in observed if 1<=i%10<4])]+proof[3:]):
+            with self.assertRaises(ValueError):
+                w.admit_reselect(bad,trial,board,40,old,initial_witness)
+        for field in ("preserved_pair","distinct"):
+            changed=copy.deepcopy(trial)
+            if field=="preserved_pair":changed[field]=True
+            else:changed["edges"][0][field]=True
+            with self.assertRaises(ValueError):
+                w.admit_reselect(proof,changed,board,40,old,initial_witness)
+            self.assertIsNone(layer.reselect_single_grid(changed))
+        tied=copy.deepcopy(old)
+        tied["profiles"][-1]["scores"]=[.79]*4
+        self.assertIsNone(w.phase_winner(tied))
+        self.assertIsNone(w.admit_reselect(["GRID_RESELECT NONE"],trial,board,40,tied,initial_witness))
+        foreign=copy.deepcopy(initial_witness)
+        foreign["observed_sha256"]="0"*64
+        with self.assertRaises(ValueError):
+            w.admit_reselect(proof,trial,board,40,old,foreign)
+        with self.assertRaises(ValueError):
+            w.admit_reselect(proof,trial,board,40,old,None)
+
     def test_conflict_frame_witness_complete_source_partition(self):
         import music_conflict_frame_witness as w
         a,b,c=([4,32769,i] for i in (2,3,4))
@@ -306,6 +560,10 @@ class PulseResearchTests(unittest.TestCase):
               row("WITNESS_SOURCE",b,pb),row("WITNESS_SOURCE",c,pc),
               "WITNESS_REGIONS 32769 3 1 0","WITNESS_REGIONS 32769 4 1 2"]
         result=w.admit(rows,trial,board,40)
+        tail=w.admit([row("LAYER_WITNESS",a,observed+[40]),*rows[1:]],trial,board,41)
+        for x in tail["pairs"]:
+            self.assertEqual(sum(sum(b) for b in x["bins"]),len(observed)+1)
+            self.assertEqual(x["bins"][-1][-1],result["pairs"][tail["pairs"].index(x)]["bins"][-1][-1]+1)
         self.assertEqual(result["pairs"][0]["shared"],4)
         self.assertEqual(result["pairs"][0]["rival_only"],0)
         self.assertEqual(result["pairs"][1]["proposed_only"],10)
@@ -347,7 +605,7 @@ class PulseResearchTests(unittest.TestCase):
                 sections.append(f"SECTION 4 32769 {serial} {start} {start+96000} 4 2 2 2.0 1.0 0.5 {start+1} {start+2}")
         terminal=rows[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS NONE","SECTION_PREFERENCE NONE"]+sections+[
             "TRANSITION NONE","FATE_ROUTE terminal not_applicable NONE",
-            "LAYER_TRIAL NONE","LAYER_WITNESS NONE",rows[-1]]
+            "LAYER_TRIAL NONE","LAYER_WITNESS NONE","GRID_ROLES NONE","GRID_NATIVE NONE","GRID_RESELECT NONE",rows[-1]]
         result=run(terminal)
         self.assertEqual(result[3]["profile"],result[1])
         self.assertIsNotNone(result[3]["profile"])
@@ -367,13 +625,20 @@ class PulseResearchTests(unittest.TestCase):
             "LAYER_WITNESS 32769 2 12 1 2 3 4 5 6 7 8 9 10 11 12",
             "WITNESS_SOURCE 32769 2 10 1 2 3 4 5 6 7 8 9 10",
             "WITNESS_SOURCE 32769 3 4 1 2 3 4",
-            "WITNESS_REGIONS 32769 3 1 0",rows[-1]]
+            "WITNESS_REGIONS 32769 3 1 0","GRID_ROLES 32769 2 3",
+            "GRID_ROLE_SCORE 32769 2 .8 .8 .8 .8 0","GRID_ROLE_SCORE 32769 3 .5 .5 .5 .5 0",
+            "GRID_ROLE_SCORE 32769 4 .4 .4 .4 .4 0","GRID_NATIVE NONE","GRID_RESELECT NONE",rows[-1]]
         result=run(conflict)
+        for forged in ("GRID_NATIVE 4 32769 2","GRID_NATIVE 4 32769 3"):
+            with self.assertRaises(ValueError):
+                run([forged if line=="GRID_NATIVE NONE" else line for line in conflict])
+        with self.assertRaises(ValueError):
+            run([line for line in conflict if line!="GRID_NATIVE NONE"])
         self.assertIsNone(result[3]["profile"])
         self.assertIsNone(result[3]["after"]["bpm"])
         self.assertEqual(result[5]["trial"]["frame_witness"]["pairs"][0]["proposed_only"],6)
         self.assertEqual(result[5]["strict"]["bpm"],72.)
-        bad=conflict[:-2]+[conflict[-2].replace("1 0","1 2"),conflict[-1]]
+        bad=[line.replace("1 0","1 2") if line.startswith("WITNESS_REGIONS ") else line for line in conflict]
         with self.assertRaises(ValueError):
             run(bad)
         with self.assertRaises(ValueError):

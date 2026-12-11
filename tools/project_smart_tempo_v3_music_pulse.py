@@ -9,11 +9,12 @@ import music_native_research_receipt as native
 import music_pulse_research as pulse
 
 MUTATIONS={"missing_pulse_research","omitted_transition_row","foreign_section_source",
-           "forged_section_count","missing_section_row"}
+           "forged_section_count","missing_section_row",
+           "missing_grid_research","forged_grid_recommendation","omitted_grid_recommendation"}
 ARMS=("strict","section","transition")
 
 def signature(result,proof):
-    receipt,_,section,_,transition=proof
+    receipt,_,section,_,transition=proof[:5]
     original,strict=receipt
     def key(candidate):
         return None if candidate is None else candidate[0]
@@ -49,6 +50,47 @@ def compare_proofs(left,right,a,b):
         raise ValueError("pulse research paired BPM mismatch")
     return max(deltas,default=0.)
 
+def grid_signature(proof):
+    """Compare discrete grid decisions and original frame identities, not raw FP scores."""
+    if len(proof)!=7:
+        raise ValueError("complete native grid proof required")
+    trial=proof[6]
+    if trial is None:
+        return None
+    def roles(value):
+        return None if value is None else (value["source"],
+            [x["source"] for x in value["profiles"]],value["switches"],value["energy_scope"])
+    alt=trial.get("grid_reselect")
+    alternative=None if alt is None else (alt["source"],alt["qualified"],
+        alt.get("frame_witness"),roles(alt.get("grid_roles")))
+    return (trial["energy"],trial["strict"],trial["guarded"],trial["preserved_pair"],
+            trial["energy_route"],trial["strict_gate"],trial["energy_candidates"],
+            [{k:e[k] for k in ("sources","ratio","measured","distinct","regions")} for e in trial["edges"]],
+            trial["frame_witness"],roles(trial["grid_roles"]),alternative,
+            pulse.conflicts.guarded_single_grid(trial))
+
+def compare_grid_proofs(left,right,a,b):
+    if grid_signature(a)!=grid_signature(b):
+        raise ValueError("native grid paired source/frame mismatch")
+    delta=compare_proofs(left,right,a,b)
+    if a[6] is not None:
+        trial=a[6]
+        sources={tuple(s) for edge in trial["edges"] for s in edge["sources"]}
+        for role in (trial["grid_roles"],(trial.get("grid_reselect") or {}).get("grid_roles")):
+            if role is not None:
+                sources.update(tuple(row["source"]) for row in role["profiles"])
+        for source in (trial["energy"],trial["strict"],trial["guarded"]):
+            if source is not None:
+                sources.add(tuple(source))
+        def measured(result,source):
+            v,x,y=source
+            return next(p["bpm"] for p in result["receipt"]["views"][v]["board"] if p["id"]==[x,y])
+        ds=[abs(measured(left,s)-measured(right,s)) for s in sources]
+        if any(not math.isfinite(x) or x>.20 for x in ds):
+            raise ValueError("native grid paired BPM mismatch")
+        delta=max([delta,*ds])
+    return delta
+
 def admit_pair(runs,ids):
     """Historical four-host comparison; preserve its original admission scope."""
     if len(runs)!=4:
@@ -65,9 +107,9 @@ def admit_v3_pair(runs,ids):
     proofs=[{},{}]
     deltas={}
     for cid in ids:
-        pair=[native.audit_native_research(m[cid]) for m in maps]
+        pair=[native.audit_native_grid_research(m[cid]) for m in maps]
         try:
-            deltas[cid]=compare_proofs(maps[0][cid],maps[1][cid],*pair)
+            deltas[cid]=compare_grid_proofs(maps[0][cid],maps[1][cid],*pair)
         except ValueError as exc:
             raise ValueError(f"{cid}: {exc}") from exc
         for out,p in zip(proofs,pair):
@@ -91,11 +133,26 @@ def actual_mutations(run):
         "foreign_section_source":lambda r:change(r,3,"99999999"),
         "forged_section_count":lambda r:change(r,7,str(int(rows(r)[i].split()[7])+1)),
         "missing_section_row":lambda r:rows(r).pop(i)}
+    def grid_row(result,forge):
+        raw=result["grid_research_evidence"]["rows"]
+        lines=raw.splitlines()
+        hits=[i for i,line in enumerate(lines) if line.startswith("GRID_NATIVE ")]
+        if len(hits)!=1:
+            raise ValueError("original grid marker inventory")
+        i=hits[0]
+        if forge:
+            lines[i]="GRID_NATIVE 4 0 0" if lines[i]=="GRID_NATIVE NONE" else "GRID_NATIVE NONE"
+        else:
+            lines.pop(i)
+        result["grid_research_evidence"]["rows"]="\n".join(lines)+"\n"
+    mutations.update({"missing_grid_research":lambda r:r.pop("grid_research_evidence"),
+                      "forged_grid_recommendation":lambda r:grid_row(r,True),
+                      "omitted_grid_recommendation":lambda r:grid_row(r,False)})
     rejected=[]
     for name,edit in mutations.items():
         bad=copy.deepcopy(witness);edit(bad)
         try:
-            native.audit_native_research(bad)
+            native.audit_native_grid_research(bad)
         except (ValueError,TypeError,KeyError):
             rejected.append(name)
         else:
@@ -103,7 +160,7 @@ def actual_mutations(run):
     return rejected
 
 def score(case,proof,pcm_sha):
-    receipt,_,actual,witness,observed=proof
+    receipt,_,actual,witness,observed=proof[:5]
     row=pulse.evaluate_strict(case,receipt);row["pcm_sha256"]=pcm_sha
     section=pulse.evaluate_section(case,receipt,row,actual)
     transition=pulse.evaluate_transition(case,receipt,section,witness,observed)
@@ -112,6 +169,19 @@ def score(case,proof,pcm_sha):
             "strict_source":row["strict_pulse_source"],"strict_layer_sources":row["strict_layer_sources"],
             "strict_layer_outcome":row["strict_layer_outcome"],"section_source":section["source"],
             "transition_conflict":transition["transition"]}
+
+def score_grid(case,proof,pcm_sha):
+    """Score only the guarded original C++ recommendation after both host audits."""
+    if len(proof)!=7:
+        raise ValueError("complete native grid proof required")
+    receipt,_,actual,witness,observed,_,trial=proof
+    row=pulse.evaluate_strict(case,receipt);row["pcm_sha256"]=pcm_sha
+    section=pulse.evaluate_section(case,receipt,row,actual)
+    transition=pulse.evaluate_transition(case,receipt,section,witness,observed)
+    decision=pulse.conflicts.evaluate(case,receipt,trial,transition)["single_grid_role"]
+    source=decision["source"]
+    frame=None if source is None else trial["frame_witness"]["frame_sha256"]
+    return {"source":source,"outcome":decision["result"],"frame_sha256":frame}
 
 def accumulate(counts,row,scalar):
     allowed={"correct","held_candidate_present","held_candidate_missing","wrong_candidate_present","wrong_candidate_missing"} if scalar else {"non_scalar_hold","non_scalar_accept"}

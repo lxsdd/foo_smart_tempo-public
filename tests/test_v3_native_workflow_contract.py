@@ -265,11 +265,11 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertNotIn("/DST3_TRIAL_ONSETS",build)
 
     def test_exact_reviewed_engine_commit_and_imported_subtree_are_pinned(self):
-        commit = "3bb8cffedd69a62a25977866cdfbb70054224cf2"
+        commit = "7118cd79d8745c53b961beb5c4d0d940508a12bd"
         self.assertIn(f"V3_ENGINE_SHA: {commit}", WORKFLOW)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', SCORECARD)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', RECEIPT_AUDIT)
-        self.assertIn("if ($tree -cne 'de883657ff666e59783ffcdf91ed39b1b9a143c9')", WORKFLOW)
+        self.assertIn("if ($tree -cne '5d9c4dbb296a2ab7d046bf6c13ccbb43e57de300')", WORKFLOW)
 
     def test_r01_mode_is_compiled_only_into_native_v3_and_attested_by_host(self):
         step=WORKFLOW.split("Build isolated v3 probe DLLs for Win32 and x64",1)[1].split(
@@ -299,6 +299,8 @@ class V3NativeWorkflowContract(unittest.TestCase):
         step=WORKFLOW.split("Compile and run original P4 research regressions on MSVC Win32 and x64",1)[1].split("Run real Win32 foobar2000 decoder",1)[0]
         for token in ("tests/v3_shadow/test_pulse_research.cpp","@('x86','x64')",
                       "-arch=", "cl /nologo /std:c++17", "& ./p4.exe",
+                      "tests/v3_shadow/test_single_grid_role.cpp","& ./grid.exe",
+                      "Single-grid assertion extent differs across architectures",
                       "if ($code -ne 0", "SMART_TEMPO_P4_MSVC_ORIGINAL_"):
             self.assertIn(token,step)
         self.assertNotIn("continue-on-error",step)
@@ -312,7 +314,13 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertLess(scorer.index("parity,old=admit"),scorer.index("proofs,pulse_deltas=pulse.admit_pair"))
         self.assertLess(scorer.index("proofs,pulse_deltas=pulse.admit_pair"),scorer.index("# Only now use reference labels"))
         self.assertIn("pulse.actual_mutations",scorer)
+        independent=scorer.split("def score_independent_v3(",1)[1].split("def main(",1)[0]
+        self.assertLess(independent.index("audit_architecture_pair"),independent.index("pulse.admit_v3_pair"))
+        self.assertLess(independent.index("pulse.admit_v3_pair"),independent.index("project_v3_reports"))
+        self.assertIn("grid=True",independent)
+        self.assertIn("complete native music research evidence required",RECEIPT_AUDIT)
         self.assertIn("research evidence is not part of the frozen host protocol",RECEIPT_AUDIT)
+        self.assertIn("grid_research_evidence",HOST_RECEIPT)
 
     def test_host_probe_uses_direct_decoder_and_rejects_metadata_hint_helpers(self):
         self.assertIn("input_entry::g_open_for_decoding", HOST_CAPTURE)

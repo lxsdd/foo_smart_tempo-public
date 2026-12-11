@@ -142,14 +142,112 @@ def admit(lines,receipt,trace):
         raise ValueError("layer conflict guard replay")
     return {"energy":energy,"strict":qualified,"guarded":guarded,
             "preserved_pair":strict[3] is not None,"edges":edges,
-            "energy_route":energy_trace["route"],"strict_gate":energy_trace["strict"]}
+            "energy_route":energy_trace["route"],"strict_gate":energy_trace["strict"],
+            "energy_candidates":[r["source"] for r in energy_trace["candidates"] if r["gate"]=="admitted"]}
+
+def single_grid(trial,*,energy=False):
+    """Research-only alternative using complete, admitted raw-frame witnesses.
+
+    Require exclusive regional corroboration and strict observed-event dominance
+    in every chronological quarter against every conflict endpoint, including
+    rivals not directly connected to the proposed source. Measured independent
+    spectral layers and preserved pairs are never overridden. No family,
+    reference BPM, source rank, or synthesized BPM enters this decision.
+    The separate energy trial replaces only the per-quarter count dominance
+    with positive phase-local energy dominance and minimum actual match
+    support; the original strict admission, regions and pair veto remain.
+    """
+    if trial is None or trial["strict"] is None or trial["preserved_pair"]:
+        return None
+    source=trial["strict"]
+    edges=trial["edges"]
+    if not edges or any(not e["measured"] or e["distinct"] for e in edges):
+        return None
+    witness=trial.get("frame_witness")
+    if witness is None or witness["source"]!=source:
+        return None
+    rivals={tuple(s) for edge in edges for s in edge["sources"]}-{tuple(source)}
+    pairs=witness["pairs"]
+    if not rivals or len(pairs)!=len(rivals) or {tuple(p["rival"]) for p in pairs}!=rivals:
+        return None
+    if energy:
+        roles=trial.get("grid_roles")
+        if roles is None or roles["source"]!=source or roles["switches"]:
+            return None
+        profiles={tuple(p["source"]):p["scores"] for p in roles["profiles"]}
+        key=tuple(source)
+        if (len(profiles)!=len(roles["profiles"]) or key not in profiles or
+            not rivals<=set(profiles) or any(len(v)!=4 or any(not math.isfinite(x) or
+                not 0<=x<=1.00000000001 for x in v) for v in profiles.values())):
+            return None
+        # Compare with every admitted conflict endpoint AND octave rival.
+        # Neither an unobserved fit nor an ambiguous quarter is dominance.
+        scope={tuple(s) for s in roles["energy_scope"]}
+        if not rivals<=scope or key not in scope or not scope<=set(profiles):
+            return None
+        if any(a<=0 or b<=0 or b>=.92*a
+               for rival,v in profiles.items() if rival!=key and rival in scope
+               for a,b in zip(profiles[key],v)):
+            return None
+    for p in pairs:
+        if not p["regions"][0] or p["regions"][1] or p["separate_regions"]:
+            return None
+        bins=p["bins"]
+        if len(bins)!=4 or any(len(row)!=4 or any(type(n) is not int or n<0 for n in row)
+                               for row in bins):
+            return None
+        if (sum(row[0] for row in bins)!=p["shared"] or
+            sum(row[1] for row in bins)!=p["proposed_only"] or
+            sum(row[2] for row in bins)!=p["rival_only"] or
+            sum(sum(row) for row in bins)!=witness["observed"]):
+            return None
+        if energy:
+            if any(row[0]+row[1]<3 for row in bins):
+                return None
+        elif any(row[1]<=row[2] for row in bins):
+            return None
+    return source
+
+def guarded_single_grid(trial):
+    source=single_grid(trial)
+    if source is None:
+        return None
+    roles=trial.get("grid_roles")
+    if roles is None or roles["source"]!=source:
+        raise ValueError("missing source-bound single-grid role proof")
+    return None if roles["switches"] else source
+
+def energy_single_grid(trial):
+    """Additive, nonterminal trial; do not replace an admitted incumbent."""
+    incumbent=guarded_single_grid(trial)
+    return incumbent if incumbent is not None else single_grid(trial,energy=True)
+
+def reselect_single_grid(trial):
+    """Preserve the accepted incumbent; evaluate only the independently
+    qualified alternative using its OWN frame and regional witnesses."""
+    incumbent=guarded_single_grid(trial)
+    if incumbent is not None:
+        return incumbent
+    alt=None if trial is None else trial.get("grid_reselect")
+    if alt is None or not alt["qualified"]:
+        return None
+    from music_conflict_frame_witness import phase_winner
+    candidate=dict(trial,strict=alt["source"],frame_witness=alt["frame_witness"],
+                   grid_roles=alt["grid_roles"])
+    scores=next((p["scores"] for p in alt["grid_roles"]["profiles"] if p["source"]==alt["source"]),[])
+    if len(scores)!=4 or any(s<=0 for s in scores) or phase_winner(alt["grid_roles"])!=alt["source"]:
+        return None
+    return guarded_single_grid(candidate)
 
 def evaluate(case,receipt,trial,transition):
     before=transition["after"]
     result={"case_id":case[0],"family":case[1],"pcm_sha256":transition["pcm_sha256"],
             "before":before["result"],"trial":trial,"pair_reference":len(matrix.reference(case))==2}
-    for arm in ("energy","strict","guarded"):
-        key=None if trial is None else trial[arm]
+    for arm in ("energy","strict","guarded","single_grid","single_grid_role","single_grid_energy","single_grid_reselect"):
+        key=(reselect_single_grid(trial) if arm=="single_grid_reselect" else
+             energy_single_grid(trial) if arm=="single_grid_energy" else
+             guarded_single_grid(trial) if arm=="single_grid_role" else
+             single_grid(trial) if arm=="single_grid" else None if trial is None else trial[arm])
         if key is not None and before["bpm"] is not None:
             raise ValueError("layer trial cannot replace earlier scalar")
         bpm=None if key is None else receipt[0][0][2][tuple(key)]
@@ -247,3 +345,54 @@ def summarize(corpus,rows,baseline):
          "scope":"original raw matched-frame sets and existing exclusive regional witness",
          "region_reextraction":"NOT_INDEPENDENT","decision_change":"NONE","native":"NOT_RUN"},
          sort_keys=True,allow_nan=False))
+
+    summarize_single_grid(corpus,rows)
+    summarize_single_grid(corpus,rows,"single_grid_role","v3_single_grid_role_selection")
+    summarize_single_grid(corpus,rows,"single_grid_energy","v3_single_grid_energy_selection")
+    summarize_single_grid(corpus,rows,"single_grid_reselect","v3_single_grid_reselect_selection")
+
+def summarize_single_grid(corpus,rows,arm="single_grid",schema="v3_single_grid_selection"):
+    """Score only after selection; retain the frozen P9 ledger independently."""
+    totals=defaultdict(Counter)
+    discrete=[]
+    for r in rows:
+        c=totals[r["family"]]
+        c["cases"]+=1
+        decision=r[arm]
+        selected=decision["source"] is not None
+        c["releases"]+=int(selected)
+        c["new_correct"]+=int(selected and not r["pair_reference"] and
+                              r["before"]!="correct" and decision["result"]=="correct")
+        c["new_wrong"]+=int(selected and (decision["result"].startswith("wrong_") or
+                                          decision["result"]=="non_scalar_accept"))
+        c["pair_scalar_release"]+=int(selected and r["pair_reference"])
+        c["after_"+decision["result"]]+=1
+        item={"case_id":r["case_id"],"pcm_sha256":r["pcm_sha256"],"before":r["before"],
+              "source":decision["source"],"result":decision["result"],
+              "frame_sha256":None if not selected else r["trial"]["frame_witness"]["frame_sha256"]}
+        blocked=arm=="single_grid_role" and r["single_grid"]["source"] is not None and not selected
+        if arm=="single_grid_role":
+            c["role_vetoes"]+=int(blocked)
+            item["role_switches"]=r["trial"]["grid_roles"]["switches"] if blocked else []
+        if arm=="single_grid_energy":
+            recovered=selected and r["single_grid_role"]["source"] is None
+            c["energy_recoveries"]+=int(recovered)
+            item["energy_recovery"]=recovered
+        if arm=="single_grid_reselect":
+            changed=selected and r["single_grid_role"]["source"] is None
+            c["octave_reselections"]+=int(changed)
+            item["octave_reselection"]=changed
+            if changed:
+                item["frame_sha256"]=r["trial"]["grid_reselect"]["frame_witness"]["frame_sha256"]
+        discrete.append(item)
+        if selected or blocked:
+            print(json.dumps({"schema":schema+"_row_v1","corpus":corpus,
+                              "family":r["family"],"bpm":decision["bpm"],**item},sort_keys=True,allow_nan=False))
+    result_sha256=hashlib.sha256(json.dumps(discrete,separators=(",",":"),sort_keys=True).encode("ascii")).hexdigest()
+    unsafe=sum(c["new_wrong"]+c["pair_scalar_release"] for c in totals.values())
+    print(json.dumps({"schema":schema+"_v1","corpus":corpus,
+                      "cases":len(rows),"by_family":{k:dict(v) for k,v in totals.items()},
+                      "result_sha256":result_sha256,"unsafe_releases":unsafe,
+                      "status":"REJECTED" if unsafe else "DEVELOPMENT_ONLY_REVIEW_REQUIRED",
+                      "product_change":"NONE","native":"NOT_RUN","blind_holdout":"NO"},
+                     sort_keys=True,allow_nan=False))

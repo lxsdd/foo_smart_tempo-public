@@ -12,7 +12,7 @@ import math
 import re
 from pathlib import Path
 
-PINNED_ENGINE_SHA = "3bb8cffedd69a62a25977866cdfbb70054224cf2"
+PINNED_ENGINE_SHA = "7118cd79d8745c53b961beb5c4d0d940508a12bd"
 PINNED_FRONTEND_ARM = "R01"
 ARCHITECTURES = {"x86", "x64"}
 STATUSES = {"stable_research", "variable_research", "ambiguous", "partial", "insufficient"}
@@ -1393,8 +1393,12 @@ def audit(manifest, run, *, music_shard=False):
         seen.add(case["index"])
         inp = by_index[case["index"]]
         out.append(validate_case(case, inp, manifest, f"fixture[{case['index']}]") )
-        if not music_shard and "pulse_research_evidence" in case["result"]:
+        fields={"pulse_research_evidence","grid_research_evidence"}
+        present=fields.intersection(case["result"])
+        if not music_shard and present:
             raise ReceiptError("research evidence is not part of the frozen host protocol")
+        if music_shard and present!=fields:
+            raise ReceiptError("complete native music research evidence required")
     if seen != set(by_index):
         raise ReceiptError("native probe run does not cover every frozen fixture")
     return {"schema": "smart_tempo_v3_probe_audit_v1", "run_id": run_id,

@@ -310,7 +310,12 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm):
                 pair_only=r03_pair_only(baseline_structure,r01_structure,structured)
                 summarize_structure("R03_PAIR_ONLY",baseline_structure,pair_only)
                 del pair_only
-                roles.summarize(r01_roles,roles.project(rows,prospective_rows,projected,structured,guarded=True))
+                r03_roles=roles.project(rows,prospective_rows,projected,structured,guarded=True)
+                roles.summarize(r01_roles,r03_roles)
+                roles.summarize_hold_consensus(r01_roles,r03_roles,baseline_structure)
+                roles.summarize_hold_blockers(r01_roles,r03_roles,baseline_structure,
+                                              r01_trace,roles.pause_trace(rows,prospective_rows))
+                del r03_roles,r01_trace
                 active_conflict.evaluate_controls(binary,capture,jobs,projected,arm="R03",baseline=r01_controls)
                 role_controls.summarize(r01_new_controls,role_controls.evaluate(binary,capture,jobs,True))
             if arm=="R01":
@@ -321,6 +326,7 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm):
                 active_conflict.summarize(rows,prospective_rows)
                 r01_controls=active_conflict.evaluate_controls(binary,analyze_pcm,jobs,projected,return_rows=True)
                 r01_roles=roles.project(rows,prospective_rows,projected,structured)
+                r01_trace=roles.pause_trace(rows,prospective_rows)
                 r01_new_controls=role_controls.evaluate(binary,analyze_pcm,jobs,False)
                 pair_only=r01_pair_only(baseline_structure,structured)
                 summarize_structure("R01_PAIR_ONLY",baseline_structure,pair_only)

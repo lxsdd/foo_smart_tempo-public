@@ -156,6 +156,23 @@ inline std::string host_result_data_json(const CapturedShadowData& captured,cons
  o<<"],\"write_enabled\":false,\"confidence\":null,\"pcm_sha256\":\""<<captured.pcm_sha256<<"\",\"data_blocks\":"<<captured.data_blocks<<",\"eof_observed\":true,\"receipt\":";check();detail::write_receipt_json(o,captured);o<<",\"decision_evidence\":";check();decision_evidence_json(o,captured);o<<",\"metric_evidence\":";check();metric_evidence_json(o,r.metric,f,r.rate);o<<",\"slower_metric_evidence\":";check();slower_metric_json(o,r);o<<",\"noninteger_relation_evidence\":";check();smart_tempo::rhythm_r3::relation_raw_views_json(o,r.views,r.rate,checkpoint);o<<",\"section_context_evidence\":";check();section_context_json(o,r.sections,r.views.at(4),r.rate,checkpoint);o<<",\"subdivision_evidence\":";check();subdivision_json(o,r,checkpoint);o<<",\"spectral_cover_conflict_evidence\":";check();spectral_cover_conflict_json(o,f);o<<",\"tactus_phase_evidence\":";check();tactus_phase_json(o,r,checkpoint);
  if(captured.pulse_research){check();o<<",\"pulse_research_evidence\":{\"schema\":\"rhythm-pulse-research-rows-v1\",\"rows\":";
   smart_tempo::rhythm_pulse_research::write_research_rows(o,r,*captured.pulse_research,true,checkpoint);o<<'}';}
+ if(captured.grid_research){
+  check();
+  if(!captured.pulse_research||r.rate!=16000||r.channels!=1||r.decoded!=384000)throw std::invalid_argument("grid research capture scope");
+  ReceiptBuffer grid_rows(limit,check);
+  smart_tempo::rhythm_grid_research::write_grid_rows(grid_rows.stream(),r,*captured.grid_research);
+  const auto rows=grid_rows.finish();
+  o<<",\"grid_research_evidence\":{\"schema\":\"rhythm-grid-research-rows-v1\",\"rows\":\"";
+  // Canonical fixed-token rows. Reject any unexpected non-ASCII or JSON
+  // metacharacter instead of serializing an untrusted free-form string.
+  for(unsigned char ch:rows){
+   if(ch=='\n')o<<"\\n";
+   else if(ch<32||ch>126||ch=='"'||ch=='\\')throw std::invalid_argument("grid research row character");
+   else o<<static_cast<char>(ch);
+  }
+  o<<"\"}";
+ }else if(captured.pulse_research&&r.rate==16000&&r.channels==1&&r.decoded==384000)
+  throw std::invalid_argument("missing grid research capture");
  o<<"}\n";
  return output.finish();
 }

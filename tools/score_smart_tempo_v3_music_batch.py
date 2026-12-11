@@ -235,13 +235,51 @@ def aggregate_independent_v3(records,run_id,attempt,qualification_sha):
             arch=arch_report["architecture"]
             if [x["case_id"] for x in arch_report["cases"]]!=[case[0] for case in plans]:
                 raise ValueError("independent V3 case order")
+            grid_counts=defaultdict(Counter)
             for x,case in zip(arch_report["cases"],plans):
                 ref=bridge.matrix.reference(case)
                 kind="pair_reference" if len(ref)==2 else "scalar" if ref else "non_scalar"
                 if (x["reference_kind"]!=kind or x["family"]!=case[1] or
                     x["pcm16_sha256"]!=admitted[case[0]]["pcm16_sha256"]):
                     raise ValueError("independent V3 case provenance")
+                grid=x.get("grid_research")
+                values=x.get("outcomes",{})
+                if not isinstance(grid,dict) or set(grid)!={"source","outcome","frame_sha256"}:
+                    raise ValueError("independent V3 grid proof shape")
+                source=grid["source"];selected=source is not None
+                if selected:
+                    if (not isinstance(source,list) or len(source)!=3 or source[0]!=4 or
+                        any(type(v) is not int or v<0 for v in source) or
+                        not isinstance(grid["frame_sha256"],str) or
+                        re.fullmatch(r"[0-9a-f]{64}",grid["frame_sha256"]) is None):
+                        raise ValueError("independent V3 grid source/frame identity")
+                elif grid["frame_sha256"] is not None:
+                    raise ValueError("grid frame proof without recommendation")
+                raw=grid["outcome"]
+                allowed={"correct","held_candidate_present","held_candidate_missing","wrong_candidate_present","wrong_candidate_missing"} if ref else {"non_scalar_hold","non_scalar_accept"}
+                if raw not in allowed:
+                    raise ValueError("independent V3 grid outcome/reference kind")
+                if kind=="pair_reference":
+                    outcome="scalar_hold" if raw.startswith("held_") else "scalar_release"
+                else:
+                    outcome="held" if raw.startswith("held_") else "wrong" if raw.startswith("wrong_") else raw
+                if (values.get("grid_guarded")!=outcome or "p4p6" not in values or
+                    (not selected and outcome!=values["p4p6"]) or
+                    (selected and outcome in ("held","scalar_hold","non_scalar_hold"))):
+                    raise ValueError("independent V3 grid outcome/source mismatch")
+                for key in (kind,kind+"/"+case[1]):
+                    c=grid_counts[key]
+                    c["grid_guarded_"+outcome]+=1
+                    c["grid_recommendations"]+=int(selected)
+                    c["grid_new_correct"]+=int(kind=="scalar" and selected and values["p4p6"]!="correct" and outcome=="correct")
+                    c["grid_new_wrong"]+=int(selected and outcome in ("wrong","non_scalar_accept"))
+                    c["grid_pair_scalar_release"]+=int(kind=="pair_reference" and selected)
+            if set(grid_counts)!=set(arch_report["by_kind"]):
+                raise ValueError("independent V3 grid family coverage")
             for kind,counts in arch_report["by_kind"].items():
+                actual={k:v for k,v in counts.items() if k.startswith("grid_")}
+                if actual!=dict(grid_counts[kind]):
+                    raise ValueError("independent V3 grid aggregate mismatch")
                 totals[arch][kind].update(counts)
         report["manifest_sha256"]=sha
         receipts.append(report)

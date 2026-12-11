@@ -18,7 +18,7 @@ jobs:
     runs-on: windows-2025-vs2026
     timeout-minutes: 120
     env:
-      V3_ENGINE_SHA: 3bb8cffedd69a62a25977866cdfbb70054224cf2
+      V3_ENGINE_SHA: 7118cd79d8745c53b961beb5c4d0d940508a12bd
     steps:
       - name: Checkout exact pushed qualification commit
         uses: actions/checkout@v4
@@ -34,7 +34,7 @@ jobs:
           if ($env:GITHUB_REF -cne 'refs/heads/work/smart-tempo-v3-qualification') { throw 'Wrong qualification branch' }
           if ($expected -notmatch '^[0-9a-f]{40}$' -or $expected -cne $actual) { throw "Exact source checkout mismatch: expected $expected, got $actual" }
           $tree = ((git rev-parse 'HEAD:tests/v3_shadow') | Out-String).Trim().ToLowerInvariant()
-          if ($tree -cne 'de883657ff666e59783ffcdf91ed39b1b9a143c9') { throw "v3 source subtree differs from reviewed pin: $tree" }
+          if ($tree -cne '5d9c4dbb296a2ab7d046bf6c13ccbb43e57de300') { throw "v3 source subtree differs from reviewed pin: $tree" }
           Write-Host "SMART_TEMPO_QUALIFICATION_SHA=$actual"
           Write-Host "SMART_TEMPO_ENGINE_SHA=$env:V3_ENGINE_SHA"
           Write-Host "SMART_TEMPO_ENGINE_SUBTREE=$tree"
@@ -256,6 +256,8 @@ jobs:
           $devcmd = Join-Path $vs 'Common7/Tools/VsDevCmd.bat'
           if (-not (Test-Path -LiteralPath $devcmd)) { throw 'MSVC developer environment unavailable' }
           $source = (Resolve-Path 'tests/v3_shadow/test_pulse_research.cpp').Path
+          $gridSource = (Resolve-Path 'tests/v3_shadow/test_single_grid_role.cpp').Path
+          $gridTotals = @{}
           foreach ($arch in @('x86','x64')) {
             $work = Join-Path $env:RUNNER_TEMP ("v3-p4-"+$arch)
             New-Item -ItemType Directory -Path $work -ErrorAction Stop | Out-Null
@@ -269,6 +271,17 @@ jobs:
               $lines | Write-Host
               if ($code -ne 0 -or @($lines | Where-Object { $_ -match '^TOTAL [1-9][0-9]* PASS$' }).Count -ne 1) { throw "P4 original regression failed for $arch" }
               Write-Host ("SMART_TEMPO_P4_MSVC_ORIGINAL_"+$arch+"=PASS")
+              $gridCmd = '"' + $devcmd + '" -no_logo -arch=' + $arch + ' -host_arch=x64 && cl /nologo /std:c++17 /EHsc /W4 /O2 "' + $gridSource + '" /Fe:grid.exe /link /SUBSYSTEM:CONSOLE'
+              & cmd.exe /d /s /c $gridCmd
+              if ($LASTEXITCODE -ne 0) { throw "Original single-grid MSVC compilation failed for $arch" }
+              $gridLines = @(& ./grid.exe)
+              $gridCode = $LASTEXITCODE
+              $gridLines | Write-Host
+              $gridTotal = @($gridLines | Where-Object { $_ -match '^TOTAL [1-9][0-9]* PASS$' })
+              if ($gridCode -ne 0 -or $gridTotal.Count -ne 1) { throw "Original single-grid regression failed for $arch" }
+              if ($arch -eq 'x86') { $gridTotals['x86'] = $gridTotal[0] }
+              elseif ($gridTotals['x86'] -cne $gridTotal[0]) { throw 'Single-grid assertion extent differs across architectures' }
+              Write-Host ("SMART_TEMPO_GRID_MSVC_ORIGINAL_"+$arch+"=PASS")
             } finally { Pop-Location; Remove-Item -LiteralPath $work -Recurse -Force }
           }
 

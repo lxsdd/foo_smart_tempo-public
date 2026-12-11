@@ -10,7 +10,12 @@ import math
 import music_matrix as matrix
 import music_pulse_research as pulse
 
-def audit_native_research(result):
+def audit_native_grid_research(result):
+    """Return the complete independently admitted capture, including the grid trial.
+
+    This is still a nonterminal research proof; the caller must compare both
+    architectures and score only after admission of original host receipts.
+    """
     receipt=result["receipt"]
     if (result["rate"]!=matrix.RATE or result["decoded"]!=matrix.FRAMES or
         receipt["rate"]!=matrix.RATE or receipt["frames"]!=matrix.FRAMES or receipt["channels"]!=1):
@@ -91,4 +96,30 @@ def audit_native_research(result):
             int(fields[13])!=(times[hi-1] if hi>lo else 0) or
             not 0<=weighted<=min(observed,matched) or not 0<=observed<=n):
             raise ValueError("native research observed/matched frame provenance")
-    return pulse.parse_transition_research("\n".join([head]+candidate_lines+[metric]+rows+[f"COMPLETE {matrix.FRAMES}"]))
+    grid=result["grid_research_evidence"]
+    if set(grid)!={"schema","rows"} or grid["schema"]!="rhythm-grid-research-rows-v1":
+        raise ValueError("native grid research schema")
+    raw=grid["rows"]
+    if (type(raw) is not str or not raw.endswith("\n") or len(raw)>8*1024*1024 or
+        any(not (32<=ord(c)<=126 or c=="\n") for c in raw)):
+        raise ValueError("native grid research row budget/shape")
+    # Bind BOTH conflict witness inventories to the actual original host
+    # raw-view event list and candidate matched frames, not just each other.
+    for line in raw.splitlines():
+        fields=line.split()
+        if fields[:1]==["LAYER_WITNESS"] and fields[1:]!=["NONE"]:
+            if len(fields)<4 or list(map(int,fields[4:]))!=event_frames[4] or int(fields[3])!=len(event_frames[4]):
+                raise ValueError("native grid original event inventory")
+        if fields[:1]==["WITNESS_SOURCE"]:
+            if len(fields)<4:
+                raise ValueError("native grid witness shape")
+            candidate=board.get((4,*map(int,fields[1:3])))
+            if candidate is None or list(map(int,fields[4:]))!=candidate["matched"] or int(fields[3])!=len(candidate["matched"]):
+                raise ValueError("native grid original source frames")
+    admitted=pulse.admit_grid_research("\n".join([head]+candidate_lines+[metric]+rows+raw.splitlines()+[f"COMPLETE {matrix.FRAMES}"]))
+    return admitted
+
+
+def audit_native_research(result):
+    """Preserve the existing P4/P6 projection while requiring grid admission."""
+    return audit_native_grid_research(result)[:5]

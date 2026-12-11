@@ -209,7 +209,7 @@ def diagnose_rejected_v3(m,runs,run_id,attempt,qualification_sha):
             "research_is_nonterminal":True,"performance_comparison":"NOT_MEASURED",
             "product_acceptance":"NOT_ATTESTED"}
 
-def project_v3_reports(m,runs,ids,parity,proofs,deltas):
+def project_v3_reports(m,runs,ids,parity,proofs,deltas,*,grid=False):
     """Shared original V3 projection, independent of the comparator state."""
     import project_smart_tempo_v3_music_pulse as pulse
     if len(runs)!=2 or len(proofs)!=2:
@@ -239,22 +239,35 @@ def project_v3_reports(m,runs,ids,parity,proofs,deltas):
             values={"terminal":category(outcome(case,v["bpm"])),
                     "strict":category(projection["strict"]),
                     "p4p6":category(projection["transition"])}
+            grid_row=pulse.score_grid(case,proof[cid],ids[cid]["pcm16_sha256"]) if grid else None
+            if grid:
+                values["grid_guarded"]=category(grid_row["outcome"])
+                if grid_row["source"] is None and values["grid_guarded"]!=values["p4p6"]:
+                    raise ValueError("grid outcome changed without measured source")
             pair=projection["strict_layer_outcome"]
             for key in (kind,kind+"/"+family):
                 c=counts[key];c["cases"]+=1
                 for arm,result in values.items():
                     c[arm+"_"+result]+=1
                 c["pair_"+(pair or ("missing_pair" if kind=="pair_reference" else "no_pair"))]+=1
+                if grid:
+                    selected=grid_row["source"] is not None
+                    c["grid_recommendations"]+=int(selected)
+                    c["grid_new_correct"]+=int(kind=="scalar" and selected and values["p4p6"]!="correct" and values["grid_guarded"]=="correct")
+                    c["grid_new_wrong"]+=int(selected and values["grid_guarded"] in ("wrong","non_scalar_accept"))
+                    c["grid_pair_scalar_release"]+=int(kind=="pair_reference" and selected)
             cases.append({"case_id":cid,"family":family,"reference_kind":kind,
                           "pcm16_sha256":ids[cid]["pcm16_sha256"],
                           "v3_bpm":v["bpm"],"v3_reason":v["reason"],
                           "v3_source":v["source"],"outcomes":values,
                           "pulse_research":projection,"pulse_max_bpm_delta":deltas[cid]})
+            if grid:
+                cases[-1]["grid_research"]=grid_row
         reports.append({"architecture":arch,"by_kind":{k:dict(v) for k,v in counts.items()},"cases":cases})
     # Audit source/frame parity above; also require the downstream discrete
     # outcomes to match case by case, not just compensating family totals.
     fields=("case_id","family","reference_kind","pcm16_sha256","v3_reason","v3_source",
-            "outcomes","pulse_research","pulse_max_bpm_delta")
+            "outcomes","pulse_research","pulse_max_bpm_delta") + (("grid_research",) if grid else ())
     for a,b in zip(reports[0]["cases"],reports[1]["cases"]):
         if any(a[k]!=b[k] for k in fields):
             raise ValueError("V3-only diagnostic case outcome/source mismatch")
@@ -270,7 +283,7 @@ def score_independent_v3(m,runs,run_id,attempt,qualification_sha):
     import project_smart_tempo_v3_music_pulse as pulse
     proofs,deltas=pulse.admit_v3_pair(runs,ids)
     mutations=pulse.actual_mutations(runs[0])
-    reports=project_v3_reports(m,runs,ids,parity,proofs,deltas)
+    reports=project_v3_reports(m,runs,ids,parity,proofs,deltas,grid=True)
     return {"schema":"smart_tempo_v3_independent_music_shard_v1",
             "shard":m["shard"],"cases_per_arch":len(ids),"v3_host_observations":2*len(ids),
             "matrix_total":1000,"full_matrix":False,"frontend_arm":PINNED_FRONTEND_ARM,

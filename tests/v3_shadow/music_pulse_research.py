@@ -310,6 +310,34 @@ def evaluate_section(case,receipt,row,actual):
     return {"case_id":row["case_id"],"family":row["family"],"source":None if actual is None else list(actual[0]),
             "before":previous,"after":candidate,"pcm_sha256":row["pcm_sha256"]}
 
+def admit_grid_research(text):
+    """Shared reference-free replay of the exact portable/native grid receipt."""
+    original,trial_rows=conflicts.split_trial(text)
+    trial_rows,reselect_rows=frame_witness.split_reselect(trial_rows)
+    if not trial_rows or not trial_rows[-1].startswith("GRID_NATIVE "):
+        raise ValueError("missing original C++ grid recommendation")
+    native_grid=trial_rows[-1]
+    trial_rows=trial_rows[:-1]
+    trial_rows,witness_rows=frame_witness.split(trial_rows)
+    witness_rows,grid_role_rows=frame_witness.split_roles(witness_rows)
+    original,trace_rows=fates.split_trace(original)
+    receipt,profile,actual,transition_witness,observed=parse_transition_research(original)
+    trace=fates.admit(trace_rows,receipt)
+    trial=conflicts.admit(trial_rows,receipt,trace)
+    conflict_witness=frame_witness.admit(witness_rows,trial,receipt[0][0][2],matrix.FRAMES)
+    grid_roles=frame_witness.admit_roles(grid_role_rows,trial,receipt[0][0][2])
+    reselect=frame_witness.admit_reselect(reselect_rows,trial,receipt[0][0][2],matrix.FRAMES,grid_roles,conflict_witness)
+    if trial is not None:
+        trial["frame_witness"]=conflict_witness
+        trial["grid_roles"]=grid_roles
+        trial["grid_reselect"]=reselect
+    replay=conflicts.guarded_single_grid(trial)
+    expected_grid="GRID_NATIVE NONE" if replay is None else "GRID_NATIVE "+" ".join(map(str,replay))
+    if native_grid!=expected_grid:
+        raise ValueError("original C++ grid recommendation disagrees with independent frame replay")
+    return receipt,profile,actual,transition_witness,observed,trace,trial
+
+
 def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     if len(pcm)!=matrix.FRAMES*2:
         raise ValueError("analysis PCM extent")
@@ -324,15 +352,7 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     text,pause_rows=pause_trial.split(text)
     if (late_rows is None)!=(pause_rows is None) or (pause_rows is None)!=(active_rows is None):
         raise ValueError("incomplete R01 structural trial pair")
-    original,trial_rows=conflicts.split_trial(text)
-    trial_rows,witness_rows=frame_witness.split(trial_rows)
-    original,trace_rows=fates.split_trace(original)
-    receipt,profile,actual,transition_witness,observed=parse_transition_research(original)
-    trace=fates.admit(trace_rows,receipt)
-    trial=conflicts.admit(trial_rows,receipt,trace)
-    conflict_witness=frame_witness.admit(witness_rows,trial,receipt[0][0][2],matrix.FRAMES)
-    if trial is not None:
-        trial["frame_witness"]=conflict_witness
+    receipt,profile,actual,transition_witness,observed,trace,trial=admit_grid_research(text)
     late=None if late_rows is None else late_trial.admit(late_rows,receipt[0][0][2])
     row=evaluate_strict(case,receipt)
     if late is not None:
