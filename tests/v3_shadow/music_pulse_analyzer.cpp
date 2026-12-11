@@ -36,7 +36,7 @@ int main(){try{
  struct GridRole {Identity source;smart_tempo::rhythm_single_grid_role::Profile scores;bool changed;};
  std::vector<GridRole> grid_roles, reselect_roles;
  std::vector<Witness> reselect_witnesses;
- std::optional<Identity> reselect_proposal, reselect_qualified;
+ std::optional<Identity> reselect_proposal, reselect_qualified, grid_native;
  ShadowSession session(rate,1,frames);session.push(0,pcm.data(),pcm.size());
  const auto r=session.finish([&](const ShadowResult& captured,const FeatureRun& raw,GlobalMeasurements& measured,const Checkpoint& checkpoint){
   evidence=smart_tempo::rhythm_pulse_research::collect_research(captured,raw,measured,checkpoint,&trace);
@@ -109,6 +109,22 @@ int main(){try{
    };
    collect_witnesses(*proposed,witnesses);
    collect_roles(*proposed,grid_roles);
+   // Execute the previously Python-only guarded grid decision on the
+   // original C++ capture. The independent Python replay must agree before
+   // scoring. This remains a nonterminal research recommendation.
+   if(!evidence.strict.layers&&!trial->edges.empty()&&!witnesses.empty()&&
+      std::all_of(trial->edges.begin(),trial->edges.end(),[&](const research::EdgeTrial& e){poll.tick();return e.edge.measured&&!e.edge.distinct;})&&
+      std::none_of(grid_roles.begin(),grid_roles.end(),[&](const GridRole& row){poll.tick();return row.changed;})){
+    bool accept=true;
+    for(const auto& w:witnesses){
+     poll.tick();
+     const auto q=std::find_if(board.begin(),board.end(),[&](const Pulse& p){poll.tick();return p.id==w.rival;});
+     if(q==board.end())throw std::logic_error("grid native rival source");
+     const bool dominates=roles::observed_dominance(view.global.onsets.at(0),proposed->matched,q->matched,span.begin,span.end,poll);
+     accept=accept&&w.proposed_regions!=0&&w.rival_regions==0&&dominates;
+    }
+    if(accept)grid_native=proposed->id;
+   }
    // Independent alternative: the complete measured competitor inventory
    // must agree on one phase-local winner in both halves. Use the existing
    // relative margin and require the winner to be an admitted octave rival.
@@ -219,6 +235,10 @@ int main(){try{
  const auto original_source=trial&&trial->strict?std::optional<Identity>(trial->strict->source):std::nullopt;
  write_witness(original_source,witnesses);
  write_roles(original_source,grid_roles);
+ std::cout<<"GRID_NATIVE ";
+ if(grid_native)std::cout<<4<<' '<<grid_native->analysis<<' '<<grid_native->serial;
+ else std::cout<<"NONE";
+ std::cout<<'\n';
  if(!reselect_proposal)std::cout<<"GRID_RESELECT NONE\n";
  else{
   std::cout<<"GRID_RESELECT "<<reselect_proposal->analysis<<' '<<reselect_proposal->serial<<' '<<bool(reselect_qualified)<<'\n';

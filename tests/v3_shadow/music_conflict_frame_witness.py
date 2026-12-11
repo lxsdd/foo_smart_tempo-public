@@ -139,7 +139,7 @@ def frame_list(fields,frames):
     return values
 
 def admit(lines,trial,board,frames):
-    if type(frames) is not int or frames<=0 or frames%4:
+    if type(frames) is not int or frames<4:
         raise ValueError("conflict witness extent")
     if trial is None or trial["strict"] is None:
         if lines!=["LAYER_WITNESS NONE"]:
@@ -194,9 +194,8 @@ def admit(lines,trial,board,frames):
                 if masks is None or [own,other]!=(masks if x==proposed else masks[::-1]):
                     raise ValueError("direct edge regional witness mismatch")
         bins=[]
-        width=frames//4
         for i in range(4):
-            observed_bin={v for v in all_events if i*width<=v<(i+1)*width}
+            observed_bin={v for v in all_events if i*frames//4<=v<(i+1)*frames//4}
             bins.append([len(observed_bin&a&b),len(observed_bin&(a-b)),
                          len(observed_bin&(b-a)),len(observed_bin-(a|b))])
         pairs.append({"rival":list(key),"regions":[own,other],"bins":bins,

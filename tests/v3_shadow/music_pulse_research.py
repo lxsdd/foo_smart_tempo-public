@@ -326,6 +326,10 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
         raise ValueError("incomplete R01 structural trial pair")
     original,trial_rows=conflicts.split_trial(text)
     trial_rows,reselect_rows=frame_witness.split_reselect(trial_rows)
+    if not trial_rows or not trial_rows[-1].startswith("GRID_NATIVE "):
+        raise ValueError("missing original C++ grid recommendation")
+    native_grid=trial_rows[-1]
+    trial_rows=trial_rows[:-1]
     trial_rows,witness_rows=frame_witness.split(trial_rows)
     witness_rows,grid_role_rows=frame_witness.split_roles(witness_rows)
     original,trace_rows=fates.split_trace(original)
@@ -339,6 +343,10 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
         trial["frame_witness"]=conflict_witness
         trial["grid_roles"]=grid_roles
         trial["grid_reselect"]=reselect
+    replay=conflicts.guarded_single_grid(trial)
+    expected_grid="GRID_NATIVE NONE" if replay is None else "GRID_NATIVE "+" ".join(map(str,replay))
+    if native_grid!=expected_grid:
+        raise ValueError("original C++ grid recommendation disagrees with independent frame replay")
     late=None if late_rows is None else late_trial.admit(late_rows,receipt[0][0][2])
     row=evaluate_strict(case,receipt)
     if late is not None:

@@ -484,6 +484,10 @@ class PulseResearchTests(unittest.TestCase):
               row("WITNESS_SOURCE",b,pb),row("WITNESS_SOURCE",c,pc),
               "WITNESS_REGIONS 32769 3 1 0","WITNESS_REGIONS 32769 4 1 2"]
         result=w.admit(rows,trial,board,40)
+        tail=w.admit([row("LAYER_WITNESS",a,observed+[40]),*rows[1:]],trial,board,41)
+        for x in tail["pairs"]:
+            self.assertEqual(sum(sum(b) for b in x["bins"]),len(observed)+1)
+            self.assertEqual(x["bins"][-1][-1],result["pairs"][tail["pairs"].index(x)]["bins"][-1][-1]+1)
         self.assertEqual(result["pairs"][0]["shared"],4)
         self.assertEqual(result["pairs"][0]["rival_only"],0)
         self.assertEqual(result["pairs"][1]["proposed_only"],10)
@@ -525,7 +529,7 @@ class PulseResearchTests(unittest.TestCase):
                 sections.append(f"SECTION 4 32769 {serial} {start} {start+96000} 4 2 2 2.0 1.0 0.5 {start+1} {start+2}")
         terminal=rows[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS NONE","SECTION_PREFERENCE NONE"]+sections+[
             "TRANSITION NONE","FATE_ROUTE terminal not_applicable NONE",
-            "LAYER_TRIAL NONE","LAYER_WITNESS NONE","GRID_ROLES NONE","GRID_RESELECT NONE",rows[-1]]
+            "LAYER_TRIAL NONE","LAYER_WITNESS NONE","GRID_ROLES NONE","GRID_NATIVE NONE","GRID_RESELECT NONE",rows[-1]]
         result=run(terminal)
         self.assertEqual(result[3]["profile"],result[1])
         self.assertIsNotNone(result[3]["profile"])
@@ -547,8 +551,13 @@ class PulseResearchTests(unittest.TestCase):
             "WITNESS_SOURCE 32769 3 4 1 2 3 4",
             "WITNESS_REGIONS 32769 3 1 0","GRID_ROLES 32769 2 3",
             "GRID_ROLE_SCORE 32769 2 .8 .8 .8 .8 0","GRID_ROLE_SCORE 32769 3 .5 .5 .5 .5 0",
-            "GRID_ROLE_SCORE 32769 4 .4 .4 .4 .4 0","GRID_RESELECT NONE",rows[-1]]
+            "GRID_ROLE_SCORE 32769 4 .4 .4 .4 .4 0","GRID_NATIVE NONE","GRID_RESELECT NONE",rows[-1]]
         result=run(conflict)
+        for forged in ("GRID_NATIVE 4 32769 2","GRID_NATIVE 4 32769 3"):
+            with self.assertRaises(ValueError):
+                run([forged if line=="GRID_NATIVE NONE" else line for line in conflict])
+        with self.assertRaises(ValueError):
+            run([line for line in conflict if line!="GRID_NATIVE NONE"])
         self.assertIsNone(result[3]["profile"])
         self.assertIsNone(result[3]["after"]["bpm"])
         self.assertEqual(result[5]["trial"]["frame_witness"]["pairs"][0]["proposed_only"],6)
