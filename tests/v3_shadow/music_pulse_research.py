@@ -362,10 +362,10 @@ def admit_terminal_grid(rows,receipt,trial):
         raise ValueError("terminal grid original hold required")
     if not rows:
         raise ValueError("terminal grid missing proposal")
-    fields=rows[0].split()
-    if len(fields)!=6 or fields[:1]!=["GRID_TERMINAL"] or fields[1] not in ("VETO","PROMOTE"):
+    marker=rows[0].split()
+    if len(marker)!=6 or marker[:1]!=["GRID_TERMINAL"] or marker[1] not in ("VETO","PROMOTE"):
         raise ValueError("terminal grid proposal shape")
-    key=tuple(map(int,fields[2:5]));bpm=float(fields[5])
+    key=tuple(map(int,marker[2:5]));bpm=float(marker[5])
     if list(key)!=source or base[2].get(key)!=bpm or not math.isfinite(bpm):
         raise ValueError("terminal grid exact measured source")
     section_lines=[line.split() for line in rows[1:]]
@@ -379,8 +379,8 @@ def admit_terminal_grid(rows,receipt,trial):
     if witness["source"]!=source or not witness["pairs"]:
         raise ValueError("terminal grid original frame witness missing")
     by_source=defaultdict(list)
-    for fields in section_lines:
-        by_source[tuple(map(int,fields[1:4]))].append(tuple(map(int,fields[6:8])))
+    for section in section_lines:
+        by_source[tuple(map(int,section[1:4]))].append(tuple(map(int,section[6:8])))
     for pair in witness["pairs"]:
         rival=tuple(pair["rival"])
         for i,(shared,own,other,neither) in enumerate(pair["bins"]):
@@ -390,7 +390,7 @@ def admit_terminal_grid(rows,receipt,trial):
                 if observed>extent or actual!=matched:
                     raise ValueError("terminal grid original section frame mismatch")
     veto=bool(replay_section_preference(profile) or replay_transition(profile,key))
-    if (fields[1]=="VETO")!=veto:
+    if (marker[1]=="VETO")!=veto:
         raise ValueError("terminal grid section veto replay mismatch")
     return {"source":list(key),"bpm":None if veto else bpm,"route":"veto" if veto else "promote"}
 
