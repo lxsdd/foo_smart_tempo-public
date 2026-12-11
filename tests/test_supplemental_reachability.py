@@ -91,7 +91,8 @@ class ReachabilityFixtureTests(unittest.TestCase):
         self.assertIn("$expectedCases='single_a,single_b,single_c'", host)
         self.assertIn("if (-not $SupplementalSingleCarrier)", host)
         self.assertIn("if ($observedCount -ne 6)", host)
-        self.assertIn("-SupplementalDiscoveryOnly -SupplementalSingleCarrier", workflow)
+        self.assertNotIn("-SupplementalDiscoveryOnly -SupplementalSingleCarrier", workflow)
+        self.assertIn("Historical supplemental reachability campaign: archived", workflow)
 
     def test_discovery_does_not_replace_original_hard_gate(self):
         host = (ROOT / "tests/diagnostic_live_host_smoke.ps1").read_text()
@@ -102,8 +103,9 @@ class ReachabilityFixtureTests(unittest.TestCase):
         self.assertIn("SUPPLEMENTAL_DISCOVERY_OBSERVATIONS_COMPLETE", host)
         self.assertIn("original_hard_gate='UNCHANGED_NOT_RUN_IN_DISCOVERY'", host)
         self.assertIn("work/smart-tempo-v3-qualification", workflow)
-        self.assertLess(workflow.index("Development-only Supplemental reachability observations"),
-                        workflow.index("HARD GATE - Win32 diagnostic menu and media no-write"))
+        self.assertNotIn("Development-only Supplemental reachability observations", workflow)
+        self.assertIn("HARD GATE - Win32 diagnostic menu and media no-write", workflow)
+        self.assertIn("V3 host safety cannot use archived discovery modes", host)
         self.assertIn("HARD GATE - x64 diagnostic menu and media no-write", workflow)
 
     def test_positive_route_is_not_an_accuracy_cohort(self):

@@ -207,6 +207,42 @@ class PilotContract(unittest.TestCase):
         self.assertIn("PowerShell host harness AST parser", workflow)
         self.assertIn("Parser]::ParseFile", workflow)
 
+    def test_current_v3_scope_retains_original_menu_and_media_guards(self):
+        workflow=self.read(".github/workflows/source.yml")
+        script=self.read("tests/diagnostic_live_host_smoke.ps1")
+        route="github.event_name == 'pull_request' && github.event.pull_request.number == 46 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/smart-tempo-v3-qualification'"
+        for arch in ("Win32","x64"):
+            gate=workflow.split("HARD GATE - "+arch+" diagnostic menu and media no-write",1)[1].split("\n\n",1)[0]
+            self.assertIn("ST_V3_HOST_SAFETY: ${{ "+route+" }}",gate)
+            self.assertIn("-V3HostSafety:($env:ST_V3_HOST_SAFETY -ceq 'true')",gate)
+            self.assertNotIn("continue-on-error",gate)
+            self.assertNotIn("if:",gate)
+        for label in ("joined Win32/x64 native B-pilot cohort evidence",
+                      "joined Win32/x64 prospective synthetic selector ablations"):
+            gate=workflow.split(label,1)[1].split("\n\n",1)[0]
+            self.assertIn("if: ${{ !("+route+") }}",gate)
+        guard=script.split("if ($V3HostSafety) {",1)[1].split("if (Get-Process foobar2000",1)[0]
+        for token in ("$event.number -ne 46","$event.pull_request.head.ref -cne 'work/smart-tempo-v3-qualification'",
+                      "$event.pull_request.head.repo.full_name -cne $env:GITHUB_REPOSITORY",
+                      "$actual -cne $event.pull_request.head.sha","throw 'V3 host safety scope route/source mismatch'"):
+            self.assertIn(token,guard)
+        body=script.split("function Run-Case(",1)[1].split("$root=Join-Path $env:RUNNER_TEMP",1)[0]
+        for token in ("[STUI]::Rows($dialog)","[STUI]::ButtonDisabled($dialog)",
+                      "File changed during analysis","[STUI]::ProbeBlockedUpdate($dialog)",
+                      "File changed after blocked Update handler","Fixture changed after exit"):
+            self.assertIn(token,body)
+        self.assertNotIn("if ($V3HostSafety)",body)
+        scope=script.index("SMART_TEMPO_SHARED_COMPONENT_UI_NO_WRITE_")
+        for token in ("Run-Case $installer $root $wav @($wav) 1 'WAV'",
+                      "Run-Case $installer $root $cue @($wav,$cue) 2 'CUE'",
+                      "$pilotCases=@('pulse_60','pulse_128','pulse_120_sparse','silence')",
+                      "Run-Case $installer $root $wavFile @($wavFile,$reference) 1 ('SAFETY_'+$caseId)",
+                      "Run-Case $installer $root $lowCue @($wavFile,$lowCue,$reference) 1 'SAFETY_pulse_60_chill'"):
+            self.assertLess(script.index(token),scope)
+        self.assertLess(scope,script.index("  # Route-only composite stimulus"))
+        self.assertIn("SCOPE=PR46",script)
+        self.assertIn("SMART_TEMPO_ORIGINAL_RELEASE_COMPARISON=NOT_RUN",script)
+
     def test_no_false_causal_or_release_pass(self):
         workflow = self.read(".github/workflows/source.yml")
         self.assertNotIn("upload-artifact@", workflow)

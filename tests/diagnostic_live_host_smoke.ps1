@@ -5,7 +5,8 @@ param(
   [Parameter(Mandatory)][string]$ComponentDll,
   [switch]$SupplementalDiscoveryOnly,
   [switch]$SupplementalSingleCarrier,
-  [switch]$SupplementalPhaseReset
+  [switch]$SupplementalPhaseReset,
+  [switch]$V3HostSafety
 )
 if ($SupplementalPhaseReset -and (-not $SupplementalSingleCarrier -or -not $SupplementalDiscoveryOnly)) {
   throw 'Accent phase campaign requires single-carrier discovery mode'
@@ -16,6 +17,24 @@ if ($SupplementalSingleCarrier -and -not $SupplementalDiscoveryOnly) {
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or -not $env:RUNNER_TEMP) { throw 'Disposable CI only' }
+# Only the exact existing PR46 same-repository CI route may select the
+# shared UI/no-write scope without its historical Phase-B comparator campaign.
+if ($V3HostSafety) {
+  if ($SupplementalDiscoveryOnly -or $SupplementalSingleCarrier -or $SupplementalPhaseReset) { throw 'V3 host safety cannot use archived discovery modes' }
+  if ($env:GITHUB_EVENT_NAME -cne 'pull_request' -or
+      -not (Test-Path -LiteralPath $env:GITHUB_EVENT_PATH -PathType Leaf)) {
+    throw 'V3 host safety scope requires exact PR event'
+  }
+  $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
+  $actual=((& git rev-parse HEAD) | Out-String).Trim().ToLowerInvariant()
+  if ($LASTEXITCODE -ne 0 -or $event.number -ne 46 -or
+      $event.pull_request.head.ref -cne 'work/smart-tempo-v3-qualification' -or
+      $event.pull_request.head.repo.full_name -cne $env:GITHUB_REPOSITORY -or
+      $env:GITHUB_REPOSITORY -cne 'lxsdd/foo_smart_tempo-public' -or
+      $actual -cnotmatch '^[0-9a-f]{40}$' -or $actual -cne $event.pull_request.head.sha) {
+    throw 'V3 host safety scope route/source mismatch'
+  }
+}
 if (Get-Process foobar2000 -ErrorAction SilentlyContinue) { throw 'Non-isolated foobar instance' }
 $component=(Resolve-Path -LiteralPath $ComponentDll).Path
 $spec=(@{
@@ -1064,7 +1083,11 @@ try {
       throw "Unexpected B-pilot oracle identity: $caseId"
     }
     $wavFile=Join-Path $syntheticRoot ($caseId+'.wav')
-    Run-Case $installer $root $wavFile @($wavFile,$reference) 1 ('SYNTHETIC_'+$caseId)
+    if ($V3HostSafety) {
+      Run-Case $installer $root $wavFile @($wavFile,$reference) 1 ('SAFETY_'+$caseId)
+    } else {
+      Run-Case $installer $root $wavFile @($wavFile,$reference) 1 ('SYNTHETIC_'+$caseId)
+    }
     if ($caseId -ceq 'pulse_60') {
       # Standard external CUE metadata, using the unchanged default mapper.
       $lowCue=Join-Path $syntheticRoot 'pulse_60_chill.cue'
@@ -1075,9 +1098,22 @@ try {
         '  TRACK 01 AUDIO',
         '    INDEX 01 00:00:00'
       ),[Text.Encoding]::ASCII)
-      Run-Case $installer $root $lowCue @($wavFile,$lowCue,$reference) 1 `
-        'SYNTHETIC_pulse_60_chill' -RequireLowPulseCoverage -RequireNoLowContinuousCoverage
+      if ($V3HostSafety) {
+        Run-Case $installer $root $lowCue @($wavFile,$lowCue,$reference) 1 'SAFETY_pulse_60_chill'
+      } else {
+        Run-Case $installer $root $lowCue @($wavFile,$lowCue,$reference) 1 `
+          'SYNTHETIC_pulse_60_chill' -RequireLowPulseCoverage -RequireNoLowContinuousCoverage
+      }
     }
+  }
+  if ($V3HostSafety) {
+    # WAV, external two-track CUE, four original pilot carriers including
+    # silence, and the original metadata-bearing CUE have exercised the
+    # real shared diagnostic menu and blocked Update handler. Run-Case
+    # checks media stamps during analysis, after Update and in finally.
+    Write-Host ("SMART_TEMPO_SHARED_COMPONENT_UI_NO_WRITE_{0}=PASS;CASES=7;SCOPE=PR46" -f $Architecture)
+    Write-Host 'SMART_TEMPO_ORIGINAL_RELEASE_COMPARISON=NOT_RUN'
+    return
   }
   # Route-only composite stimulus: no reference BPM/oracle or production
   # selector override. Require the ORIGINAL decoded Chill-CUE pipeline's

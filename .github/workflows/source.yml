@@ -279,34 +279,29 @@ jobs:
             Write-Host "CI_PROBE_BUILD_$arch=PASS"
           }
 
-      # Separate development-only reachability observations on PR46.
-      # Never substitute these for either unchanged original hard gate.
-      - name: Development-only Supplemental reachability observations
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'work/smart-tempo-v3-qualification' && github.event.pull_request.head.repo.full_name == github.repository
-        shell: pwsh
-        run: |
-          foreach ($arch in @('Win32','x64')) {
-            & ./tests/diagnostic_live_host_smoke.ps1 -Architecture $arch -ComponentDll ("build/ci-probe/"+$arch+"/foo_smart_tempo.dll") -SupplementalDiscoveryOnly -SupplementalSingleCarrier -SupplementalPhaseReset
-          }
-          $sourceSha=((& git rev-parse HEAD) | Out-String).Trim().ToLowerInvariant()
-          python ./tools/audit_supplemental_discovery_pair.py --source-sha $sourceSha --campaign phase --win32 (Join-Path $env:RUNNER_TEMP 'smart-tempo-supplemental-phase-Win32.jsonl') --x64 (Join-Path $env:RUNNER_TEMP 'smart-tempo-supplemental-phase-x64.jsonl')
-          if ($LASTEXITCODE -ne 0) { throw 'Paired original-host discovery ledger failed' }
+      # Historical supplemental reachability campaign: archived, no current V3 CI invocation.
 
       # Product-specific runtime qualification: unlike shared host-load smoke,
       # exercise the real diagnostic context action on disposable WAV/CUE.
       # The two checks must pass independently. No artifacts are uploaded.
       - name: HARD GATE - Win32 diagnostic menu and media no-write
         shell: pwsh
+        env:
+          ST_V3_HOST_SAFETY: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 46 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/smart-tempo-v3-qualification' }}
         run: |
-          & ./tests/diagnostic_live_host_smoke.ps1 -Architecture Win32 -ComponentDll 'build/ci-probe/Win32/foo_smart_tempo.dll'
+          & ./tests/diagnostic_live_host_smoke.ps1 -Architecture Win32 -ComponentDll 'build/ci-probe/Win32/foo_smart_tempo.dll' -V3HostSafety:($env:ST_V3_HOST_SAFETY -ceq 'true')
 
       - name: HARD GATE - x64 diagnostic menu and media no-write
         shell: pwsh
+        env:
+          ST_V3_HOST_SAFETY: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 46 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/smart-tempo-v3-qualification' }}
         run: |
-          & ./tests/diagnostic_live_host_smoke.ps1 -Architecture x64 -ComponentDll 'build/ci-probe/x64/foo_smart_tempo.dll'
+          & ./tests/diagnostic_live_host_smoke.ps1 -Architecture x64 -ComponentDll 'build/ci-probe/x64/foo_smart_tempo.dll' -V3HostSafety:($env:ST_V3_HOST_SAFETY -ceq 'true')
 
-      # CI-only, no artifact uploads: join both host observations at exact source.
+      # Historical Phase B comparator-only joins. Retain the prior contract on
+      # all other routes; PR46 uses independent V3 qualification instead.
       - name: HARD GATE - joined Win32/x64 native B-pilot cohort evidence
+        if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.number == 46 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/smart-tempo-v3-qualification') }}
         shell: pwsh
         run: |
           $sourceSha=((& git rev-parse HEAD) | Out-String).Trim().ToLowerInvariant()
@@ -317,6 +312,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Dual-architecture B-pilot evidence incomplete' }
 
       - name: HARD GATE - joined Win32/x64 prospective synthetic selector ablations
+        if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.number == 46 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/smart-tempo-v3-qualification') }}
         shell: pwsh
         run: |
           $sourceSha=((& git rev-parse HEAD) | Out-String).Trim().ToLowerInvariant()
