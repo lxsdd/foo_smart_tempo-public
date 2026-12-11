@@ -120,6 +120,49 @@ def audit_native_grid_research(result):
     return admitted
 
 
+def audit_native_terminal_grid(result):
+    """Admit the actual opt-in terminal experiment after the original host audit.
+
+    Keep the historical seven-element grid projection untouched. The extra
+    decision is source-bound and replayed before any reference is consulted;
+    acoustic weights are not re-extracted from discarded PCM.
+    """
+    proof=audit_native_grid_research(result)
+    envelope=result["terminal_grid_trial_evidence"]
+    if set(envelope)!={"schema","rows"} or envelope["schema"]!="rhythm-grid-terminal-trial-rows-v1":
+        raise ValueError("native terminal grid schema")
+    raw=envelope["rows"]
+    if (type(raw) is not str or not raw.endswith("\n") or len(raw)>8*1024*1024 or
+        any(not (32<=ord(c)<=126 or c=="\n") for c in raw)):
+        raise ValueError("native terminal grid row shape")
+    remaining,rows=pulse.split_terminal_grid(raw)
+    if remaining or not rows or rows[0]!=raw.splitlines()[0]:
+        raise ValueError("native terminal grid chronology")
+    board={(4,*p["id"]):p for p in result["receipt"]["views"][4]["board"]}
+    events=[e[0] for e in result["decision_evidence"]["views"][4]["events"]]
+    if len(rows)>1+4*len(board):
+        raise ValueError("native terminal grid section budget")
+    for line in rows[1:]:
+        f=line.split()
+        if len(f)!=14 or f[0]!="GRID_SECTION":
+            raise ValueError("native terminal grid section shape")
+        key=tuple(map(int,f[1:4]))
+        if key not in board:
+            raise ValueError("native terminal grid original board")
+        start,end,observed,matched,weighted=map(int,f[4:9])
+        if not 0<=start<end<=matrix.FRAMES:
+            raise ValueError("native terminal grid section extent")
+        times=board[key]["matched"]
+        lo,hi=bisect_left(times,start),bisect_left(times,end)
+        n=bisect_left(events,end)-bisect_left(events,start)
+        if (matched!=hi-lo or int(f[12])!=(times[lo] if hi>lo else 0) or
+            int(f[13])!=(times[hi-1] if hi>lo else 0) or
+            not 0<=weighted<=min(observed,matched) or not 0<=observed<=n):
+            raise ValueError("native terminal grid original section frames")
+    decision=pulse.admit_terminal_grid(rows,proof[0],proof[6])
+    return (*proof,decision)
+
+
 def audit_native_research(result):
     """Preserve the existing P4/P6 projection while requiring grid admission."""
     return audit_native_grid_research(result)[:5]

@@ -190,6 +190,12 @@ class PulseResearchTests(unittest.TestCase):
         result["grid_research_evidence"]={"schema":"rhythm-grid-research-rows-v1",
             "rows":"FATE_ROUTE terminal not_applicable NONE\nLAYER_TRIAL NONE\nLAYER_WITNESS NONE\nGRID_ROLES NONE\nGRID_NATIVE NONE\nGRID_RESELECT NONE\n"}
         self.assertEqual(native.audit_native_research(result)[4],((4,32769,2),(4,32769,4),192000))
+        result["terminal_grid_trial_evidence"]={"schema":"rhythm-grid-terminal-trial-rows-v1","rows":"GRID_TERMINAL BASE\n"}
+        self.assertEqual(native.audit_native_terminal_grid(result)[7],{"source":None,"bpm":144.,"route":"base"})
+        bad=copy.deepcopy(result)
+        bad["terminal_grid_trial_evidence"]["rows"]="GRID_TERMINAL PROMOTE 4 32769 4 144\n"
+        with self.assertRaises(ValueError):
+            native.audit_native_terminal_grid(bad)
         for forged in ("GRID_NATIVE 4 32769 2","GRID_NATIVE 4 32769 4","GRID_NATIVE NONE\nGRID_NATIVE NONE"):
             bad=copy.deepcopy(result)
             bad["grid_research_evidence"]["rows"]=bad["grid_research_evidence"]["rows"].replace("GRID_NATIVE NONE",forged)
@@ -262,6 +268,30 @@ class PulseResearchTests(unittest.TestCase):
         self.assertEqual(native.audit_native_research(result),proof[:5])
         self.assertIsNone(proof[0][0][0][0])
         self.assertEqual(conflicts.guarded_single_grid(proof[6]),[4,32769,2])
+        terminal_rows=["GRID_TERMINAL PROMOTE 4 32769 2 72"]
+        for p in views[4]["board"]:
+            for i in range(4):
+                start=i*96000;end=start+96000
+                times=[t for t in p["matched"] if start<=t<end]
+                count=len(times)
+                terminal_rows.append(f"GRID_SECTION 4 32769 {p['id'][1]} {start} {end} 3 {count} {count} 3 {count} 1 {times[0]} {times[-1]}")
+        result["terminal_grid_trial_evidence"]={"schema":"rhythm-grid-terminal-trial-rows-v1","rows":"\n".join(terminal_rows)+"\n"}
+        complete=native.audit_native_terminal_grid(result)
+        self.assertEqual(complete[:7],proof)
+        self.assertEqual(complete[7],{"source":[4,32769,2],"bpm":72.,"route":"promote"})
+        for bad_rows in (
+            ["GRID_TERMINAL BASE"],terminal_rows[:-1],
+            ["GRID_TERMINAL VETO 4 32769 2 72"]+terminal_rows[1:],
+            [terminal_rows[0],terminal_rows[1].replace(" 100 2100"," 101 2100"),*terminal_rows[2:]],
+            [terminal_rows[0],terminal_rows[1].replace(" 3 3 3 "," 3 2 2 "),*terminal_rows[2:]],
+            [terminal_rows[0],terminal_rows[1].replace("32769 2 ","32769 99 "),*terminal_rows[2:]],
+            [*terminal_rows,terminal_rows[0]]):
+            bad=copy.deepcopy(result);bad["terminal_grid_trial_evidence"]["rows"]="\n".join(bad_rows)+"\n"
+            with self.assertRaises(ValueError):
+                native.audit_native_terminal_grid(bad)
+        bad=copy.deepcopy(result);del bad["terminal_grid_trial_evidence"]
+        with self.assertRaises(KeyError):
+            native.audit_native_terminal_grid(bad)
         # Moving the rival to another genuine observed frame preserves the
         # quarter counts and recommendation but breaks original frame identity.
         # Moving all three witness inventories together is likewise invalid.
