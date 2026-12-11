@@ -1,6 +1,7 @@
 // Public synthetic development only: fixed PCM16LE stdin, no labels or path.
 #include "rhythm_pulse_research_receipt.hpp"
 #include "rhythm_grid_research.hpp"
+#include "rhythm_grid_terminal_trial.hpp"
 #ifdef ST3_TRIAL_LATE
 #include "rhythm_late_selection.hpp"
 #include "rhythm_pause_trial.hpp"
@@ -22,6 +23,7 @@ int main(){try{
  smart_tempo::rhythm_pulse_research::ResearchEvidence evidence;
  smart_tempo::rhythm_pulse_research::AssessmentTrace trace;
  smart_tempo::rhythm_grid_research::GridEvidence grid;
+ smart_tempo::rhythm_grid_terminal_trial::Decision terminal_grid;
 #ifdef ST3_TRIAL_LATE
  smart_tempo::rhythm_late_selection::Trial late;
  smart_tempo::rhythm_pause_trial::Trial pause;
@@ -43,6 +45,7 @@ int main(){try{
 #endif
 #endif
   grid=smart_tempo::rhythm_grid_research::collect(captured,raw,measured,evidence,std::move(trace),checkpoint);
+  terminal_grid=smart_tempo::rhythm_grid_terminal_trial::collect(captured,raw,measured,evidence,grid,checkpoint);
  });
  if(!r.complete||r.decoded!=frames||r.views.size()!=8)throw std::logic_error("incomplete engine result");
  std::cout.imbue(std::locale::classic());std::cout<<std::setprecision(17);
@@ -63,6 +66,7 @@ int main(){try{
  }else std::cout<<"PREFERENCE NONE\n";
  smart_tempo::rhythm_pulse_research::write_research_rows(std::cout,r,evidence);
  smart_tempo::rhythm_grid_research::write_grid_rows(std::cout,r,grid);
+ smart_tempo::rhythm_grid_terminal_trial::write(std::cout,terminal_grid);
 #ifdef ST3_TRIAL_LATE
  smart_tempo::rhythm_pause_trial::write(std::cout,pause,r.views.at(4).global.onsets.at(0));
  smart_tempo::rhythm_pause_conflict::write(std::cout,active_conflict,r.views.at(4).global.onsets.at(0));

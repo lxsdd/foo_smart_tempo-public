@@ -338,13 +338,92 @@ def admit_grid_research(text):
     return receipt,profile,actual,transition_witness,observed,trace,trial
 
 
+def split_terminal_grid(text):
+    lines=text.splitlines()
+    marks=[i for i,line in enumerate(lines) if line.startswith("GRID_TERMINAL ")]
+    if len(marks)!=1:
+        raise ValueError("terminal grid marker inventory")
+    i=marks[0];end=i+1
+    while end<len(lines) and lines[end].startswith("GRID_SECTION "):
+        end+=1
+    if any(line.startswith("GRID_SECTION ") for line in lines[:i]+lines[end:]):
+        raise ValueError("terminal grid section chronology")
+    return "\n".join(lines[:i]+lines[end:]),lines[i:end]
+
+def admit_terminal_grid(rows,receipt,trial):
+    """Independent label-free replay on the original candidate board."""
+    base=receipt[0][0]
+    source=conflicts.guarded_single_grid(trial)
+    if source is None:
+        if rows!=["GRID_TERMINAL BASE"]:
+            raise ValueError("terminal grid proposal without guarded source")
+        return {"source":None,"bpm":base[0],"route":"base"}
+    if base[0] is not None or base[1] not in ("base_unchanged","recovery_conflict"):
+        raise ValueError("terminal grid original hold required")
+    if not rows:
+        raise ValueError("terminal grid missing proposal")
+    fields=rows[0].split()
+    if len(fields)!=6 or fields[:1]!=["GRID_TERMINAL"] or fields[1] not in ("VETO","PROMOTE"):
+        raise ValueError("terminal grid proposal shape")
+    key=tuple(map(int,fields[2:5]));bpm=float(fields[5])
+    if list(key)!=source or base[2].get(key)!=bpm or not math.isfinite(bpm):
+        raise ValueError("terminal grid exact measured source")
+    section_lines=[line.split() for line in rows[1:]]
+    if any(fields[:1]!=["GRID_SECTION"] for fields in section_lines):
+        raise ValueError("terminal grid section marker")
+    profile=parse_profile(section_lines,base[2],key)
+    # The previously admitted frame witness retains exact quarter counts.
+    # Bind the additional section pass to its original observed/matched
+    # inventory. Weighted energy itself is replayed, not re-extracted.
+    witness=trial["frame_witness"]
+    if witness["source"]!=source or not witness["pairs"]:
+        raise ValueError("terminal grid original frame witness missing")
+    by_source=defaultdict(list)
+    for fields in section_lines:
+        by_source[tuple(map(int,fields[1:4]))].append(tuple(map(int,fields[6:8])))
+    for pair in witness["pairs"]:
+        rival=tuple(pair["rival"])
+        for i,(shared,own,other,neither) in enumerate(pair["bins"]):
+            extent=shared+own+other+neither
+            for candidate,matched in ((key,shared+own),(rival,shared+other)):
+                observed,actual=by_source[candidate][i]
+                if observed>extent or actual!=matched:
+                    raise ValueError("terminal grid original section frame mismatch")
+    veto=bool(replay_section_preference(profile) or replay_transition(profile,key))
+    if (fields[1]=="VETO")!=veto:
+        raise ValueError("terminal grid section veto replay mismatch")
+    return {"source":list(key),"bpm":None if veto else bpm,"route":"veto" if veto else "promote"}
+
+def summarize_terminal_grid(arm,corpus,rows):
+    """Compare explicit trial decisions against the original terminal, not P4/P6."""
+    counts=defaultdict(Counter);ids=set();digests=set();decisions=[]
+    for row in rows:
+        cid=row["case_id"];pcm=row["pcm_sha256"]
+        if cid in ids or pcm in digests:
+            raise ValueError("terminal grid duplicate case or PCM")
+        ids.add(cid);digests.add(pcm)
+        d=row["terminal_grid"];before=d["before"];after=d["after"]
+        c=counts[row["family"]];c["cases"]+=1
+        c["before_"+before]+=1;c["after_"+after]+=1;c[d["route"]]+=1
+        c["new_correct"]+=int(not row["pair_reference"] and before!="correct" and after=="correct")
+        c["new_wrong"]+=int(d["route"]=="promote" and (after.startswith("wrong_") or after=="non_scalar_accept"))
+        c["pair_scalar_release"]+=int(d["route"]=="promote" and row["pair_reference"])
+        if d["route"]!="promote" and before!=after:
+            raise ValueError("terminal grid changed baseline without promotion")
+        decisions.append({"case_id":cid,"pcm_sha256":pcm,**d})
+    print(json.dumps({"schema":"v3_terminal_grid_trial_v1","arm":arm,"corpus":corpus,
+          "cases":len(rows),"by_family":{k:dict(v) for k,v in counts.items()},
+          "decision_sha256":hashlib.sha256(json.dumps(decisions,sort_keys=True,allow_nan=False).encode("ascii")).hexdigest(),
+          "scope":"PORTABLE_COUNTERFACTUAL_TERMINAL","product_change":"NONE","native":"NOT_RUN"},sort_keys=True,allow_nan=False))
+
 def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     if len(pcm)!=matrix.FRAMES*2:
         raise ValueError("analysis PCM extent")
     p=subprocess.run([str(binary)],input=pcm,capture_output=True,timeout=90)
     if p.returncode or p.stderr:
         raise RuntimeError(f"{case[0]} analyzer failed: {p.stderr[-500:]!r}")
-    text,role_rows=roles.split(p.stdout.decode("ascii"))
+    clean,terminal_rows=split_terminal_grid(p.stdout.decode("ascii"))
+    text,role_rows=roles.split(clean)
     if (role_rows is not None)!=role_context_expected:
         raise ValueError("role comparison arm receipt mismatch")
     text,late_rows=late_trial.split(text)
@@ -353,6 +432,7 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     if (late_rows is None)!=(pause_rows is None) or (pause_rows is None)!=(active_rows is None):
         raise ValueError("incomplete R01 structural trial pair")
     receipt,profile,actual,transition_witness,observed,trace,trial=admit_grid_research(text)
+    terminal=admit_terminal_grid(terminal_rows,receipt,trial)
     late=None if late_rows is None else late_trial.admit(late_rows,receipt[0][0][2])
     row=evaluate_strict(case,receipt)
     if late is not None:
@@ -369,7 +449,11 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     row["pcm_sha256"]=hashlib.sha256(pcm).hexdigest()
     section=evaluate_section(case,receipt,row,actual)
     transition=evaluate_transition(case,receipt,section,transition_witness,observed)
-    return row,profile,section,transition,fates.evaluate(case,receipt,trace,row["pcm_sha256"],transition["after"]["result"]),conflicts.evaluate(case,receipt,trial,transition)
+    result=conflicts.evaluate(case,receipt,trial,transition)
+    base=receipt[0][0]
+    outcome=matrix.outcome(case,(terminal["bpm"],"grid_terminal_trial" if terminal["route"]=="promote" else base[1],base[2]))
+    result["terminal_grid"]={**terminal,"before":row["baseline"]["result"],"after":outcome["result"]}
+    return row,profile,section,transition,fates.evaluate(case,receipt,trace,row["pcm_sha256"],transition["after"]["result"]),result
 
 def run_case(binary,case):
     return analyze_pcm(binary,matrix.render(case),case)
@@ -455,6 +539,8 @@ def report_baseline(captures,prospective_captures,expected):
     fates.summarize("prospective",[item for _,_,item,_ in prospective_captures],prospective_transitions)
     conflicts.summarize("original",[item for _,_,_,_,_,item in captures],original_transitions)
     conflicts.summarize("prospective",[item for _,_,_,item in prospective_captures],prospective_transitions)
+    summarize_terminal_grid("A0","original",[item for _,_,_,_,_,item in captures])
+    summarize_terminal_grid("A0","prospective",[item for _,_,_,item in prospective_captures])
     for item in prospective_rows:
         print(json.dumps({"schema":"v3_music_prospective_stress_row_v1",**item},sort_keys=True,allow_nan=False))
     print(json.dumps(prospective_report,sort_keys=True,allow_nan=False))

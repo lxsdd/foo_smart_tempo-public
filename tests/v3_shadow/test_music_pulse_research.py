@@ -605,7 +605,7 @@ class PulseResearchTests(unittest.TestCase):
                 sections.append(f"SECTION 4 32769 {serial} {start} {start+96000} 4 2 2 2.0 1.0 0.5 {start+1} {start+2}")
         terminal=rows[:-1]+["STRICT_PULSE NONE","STRICT_LAYERS NONE","SECTION_PREFERENCE NONE"]+sections+[
             "TRANSITION NONE","FATE_ROUTE terminal not_applicable NONE",
-            "LAYER_TRIAL NONE","LAYER_WITNESS NONE","GRID_ROLES NONE","GRID_NATIVE NONE","GRID_RESELECT NONE",rows[-1]]
+            "LAYER_TRIAL NONE","LAYER_WITNESS NONE","GRID_ROLES NONE","GRID_NATIVE NONE","GRID_RESELECT NONE","GRID_TERMINAL BASE",rows[-1]]
         result=run(terminal)
         self.assertEqual(result[3]["profile"],result[1])
         self.assertIsNotNone(result[3]["profile"])
@@ -627,7 +627,7 @@ class PulseResearchTests(unittest.TestCase):
             "WITNESS_SOURCE 32769 3 4 1 2 3 4",
             "WITNESS_REGIONS 32769 3 1 0","GRID_ROLES 32769 2 3",
             "GRID_ROLE_SCORE 32769 2 .8 .8 .8 .8 0","GRID_ROLE_SCORE 32769 3 .5 .5 .5 .5 0",
-            "GRID_ROLE_SCORE 32769 4 .4 .4 .4 .4 0","GRID_NATIVE NONE","GRID_RESELECT NONE",rows[-1]]
+            "GRID_ROLE_SCORE 32769 4 .4 .4 .4 .4 0","GRID_NATIVE NONE","GRID_RESELECT NONE","GRID_TERMINAL BASE",rows[-1]]
         result=run(conflict)
         for forged in ("GRID_NATIVE 4 32769 2","GRID_NATIVE 4 32769 3"):
             with self.assertRaises(ValueError):
@@ -643,6 +643,43 @@ class PulseResearchTests(unittest.TestCase):
             run(bad)
         with self.assertRaises(ValueError):
             run([x for x in terminal if not x.startswith("SECTION ")])
+
+    def test_terminal_grid_requires_complete_original_source_and_veto_replay(self):
+        from unittest.mock import patch
+        board={(4,32769,2):120.,(4,32769,3):240.}
+        key=[4,32769,2]
+        base=(None,"base_unchanged",board)
+        proof=((base,None,None,None,False),(base,None,None,None,False))
+        def rows(switch=False):
+            out=[]
+            for serial in (2,3):
+                for i in range(4):
+                    start=i*96000
+                    # Same observed energy; one source has the decisive share.
+                    strong=(serial==2) if not switch or i<2 else (serial==3)
+                    energy=55 if strong else 10
+                    out.append(f"GRID_SECTION 4 32769 {serial} {start} {start+96000} 24 12 12 100 {energy} 5 {start+1} {start+12000}")
+            return out
+        trial={"frame_witness":{"source":key,"pairs":[{"rival":[4,32769,3],"bins":[[4,8,8,4]]*4}]}}
+        with patch.object(pulse.conflicts,"guarded_single_grid",return_value=key):
+            positive=["GRID_TERMINAL PROMOTE 4 32769 2 120"]+rows()
+            self.assertEqual(pulse.admit_terminal_grid(positive,proof,trial),{"source":key,"bpm":120.,"route":"promote"})
+            negative=["GRID_TERMINAL VETO 4 32769 2 120"]+rows(True)
+            self.assertEqual(pulse.admit_terminal_grid(negative,proof,trial)["route"],"veto")
+            for bad in (positive[:-1],["GRID_TERMINAL PROMOTE 4 32769 3 240"]+rows(),
+                        ["GRID_TERMINAL PROMOTE 4 32769 2 120"]+rows(True),["GRID_TERMINAL BASE"],
+                        [positive[0],positive[1].replace("24 12 12","24 13 12"),*positive[2:]]):
+                with self.assertRaises(ValueError):
+                    pulse.admit_terminal_grid(bad,proof,trial)
+        with patch.object(pulse.conflicts,"guarded_single_grid",return_value=None):
+            self.assertEqual(pulse.admit_terminal_grid(["GRID_TERMINAL BASE"],proof,None)["route"],"base")
+            with self.assertRaises(ValueError):
+                pulse.admit_terminal_grid(positive,proof,None)
+        for bad in ("HOLD base_unchanged\nCOMPLETE 384000",
+                    "GRID_TERMINAL BASE\nGRID_TERMINAL BASE",
+                    "GRID_SECTION x\nGRID_TERMINAL BASE"):
+            with self.assertRaises(ValueError):
+                pulse.split_terminal_grid(bad)
 
     def test_existing_metric_preference_unchanged(self):
         r=pulse.parse(receipt(head="HOLD spectral_cover_grid_conflict",previous="PREFERENCE 4 32769 2 72"))

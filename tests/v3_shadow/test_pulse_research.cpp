@@ -1,5 +1,6 @@
 #include "rhythm_pulse_research.hpp"
 #include "rhythm_single_grid_role.hpp"
+#include "rhythm_grid_terminal_trial.hpp"
 #include <iostream>
 using namespace smart_tempo::rhythm_pulse_research;
 int main(){unsigned n=0;
@@ -134,5 +135,13 @@ int main(){unsigned n=0;
  check(!roles::changes({.8,.8,.4,0},{.4,.4,.8,.8}),"missing quarter is not a transition");
  rejected=false;try{(void)role_profiles(broken);}catch(const std::invalid_argument&){rejected=true;}
  check(rejected,"nonfinite observed role evidence rejected");
+ namespace terminal=smart_tempo::rhythm_grid_terminal_trial;
+ check(!terminal::section_veto(choices,slow.id,rate),"terminal grid keeps corroborated slower source");
+ check(terminal::section_veto(choices,fast.id,rate),"terminal grid vetoes stronger octave rival");
+ check(!terminal::section_veto(even,fast.id,rate),"terminal grid keeps corroborated faster source");
+ check(terminal::section_veto(changing,slow.id,rate),"terminal grid vetoes measured role transition");
+ check(terminal::section_veto(changing,fast.id,rate),"terminal grid role veto symmetric");
+ cancelled=false;try{(void)terminal::section_veto(choices,fast.id,rate,[]{throw Cancelled{};});}catch(const Cancelled&){cancelled=true;}
+ check(cancelled,"terminal grid cancellation does not release a source");
  std::cout<<"TOTAL "<<n<<" PASS\n";
 }
