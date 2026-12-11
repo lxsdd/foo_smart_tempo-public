@@ -267,7 +267,7 @@ def evaluate_controls(binary,analyze_pcm,jobs,projected,*,arm="R01",baseline=Non
             raise ValueError("compound original PCM binding")
         altered=mute(pcm,c[3]);digest=hashlib.sha256(altered).hexdigest()
         score=c if kind=="original" else prospective.score_case(c)
-        row,_,_,transition,_,_=analyze_pcm(binary,altered,score)
+        row,_,_,transition,_,capture_trial=analyze_pcm(binary,altered,score)
         if (digest==before or row["pcm_sha256"]!=digest or transition["pcm_sha256"]!=digest or
                 row["case_id"]!=c[0] or transition["case_id"]!=c[0]):
             raise ValueError("compound transformed PCM binding")
@@ -291,11 +291,25 @@ def evaluate_controls(binary,analyze_pcm,jobs,projected,*,arm="R01",baseline=Non
                     reason=t["reason"],source=t["source"],proposal=t["proposed"],
                     proposal_outcome=None if t["proposal_outcome"] is None else category(t["proposal_outcome"]),
                     active_conflict=d)
+        comp_row=None
         if arm=="R03":
             result_row["role_guard"]=row["role_guard"]
-        return result_row
+        elif arm=="R01":
+            comp=capture_trial["terminal_composition"]
+            def comp_category(x):
+                return category({"bpm":x["bpm"],"result":x["outcome"]})
+            comp_row=dict(id=c[0],family=c[1],pcm=digest,pause_gate=comp["pause_gate"],
+                          p4p6=comp_category(comp["p4p6"]),grid=comp_category(comp["p4p6_grid"]),
+                          corrected=comp_category(comp["pause_correction"]),
+                          source=comp["pause_correction"]["source"])
+            if comp_row["p4p6"]!=result_row["before"]:
+                raise ValueError("compound composition original P4/P6 mismatch")
+            if comp_row["grid"]=="hold" and comp_row["corrected"]!="hold":
+                raise ValueError("compound forbidden pause release")
+        return result_row,comp_row
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        rows=list(pool.map(run,expected))
+        captures=list(pool.map(run,expected))
+    rows=[r for r,_ in captures]
     digests={r["pcm"] for r in rows}
     if len(digests)!=len(rows) or digests&{p["pcm"] for p in projected}:
         raise ValueError("compound duplicate PCM")
@@ -322,4 +336,24 @@ def evaluate_controls(binary,analyze_pcm,jobs,projected,*,arm="R01",baseline=Non
                 scope="separate_development_controls_not_frozen_1300_or_blind_holdout",
                 native="NOT_RUN",product_change="NONE")
     print(json.dumps(report,sort_keys=True,allow_nan=False),flush=True)
+    if arm=="R01":
+        comp_rows=[c for _,c in captures]
+        if len(comp_rows)!=116 or [(c["id"],c["pcm"]) for c in comp_rows]!=[(r["id"],r["pcm"]) for r in rows]:
+            raise ValueError("compound composition exact case/PCM scope")
+        comp_counts=defaultdict(Counter)
+        for c in comp_rows:
+            for key in ("all",c["family"]):
+                n=comp_counts[key];n["cases"]+=1
+                for name in ("p4p6","grid","corrected"):
+                    n[name+"_"+c[name]]+=1
+                n["grid_new_unsafe"]+=int(c["p4p6"]!="unsafe_scalar" and c["grid"]=="unsafe_scalar")
+                n["pause_new_unsafe"]+=int(c["grid"]!="unsafe_scalar" and c["corrected"]=="unsafe_scalar")
+                n["pause_lost_correct"]+=int(c["grid"]=="correct" and c["corrected"]!="correct")
+                n["pause_gate_"+c["pause_gate"]]+=1
+            print(json.dumps({"schema":"v3_terminal_composition_control_row_v1",**c},sort_keys=True,allow_nan=False))
+        print(json.dumps({"schema":"v3_terminal_composition_controls_v1","cases":len(comp_rows),
+                          "counts":{k:dict(v) for k,v in comp_counts.items()},
+                          "result_sha256":hashlib.sha256(json.dumps(comp_rows,sort_keys=True,allow_nan=False).encode("ascii")).hexdigest(),
+                          "scope":"SEPARATE_COMPOUND_DEVELOPMENT_CONTROLS","native":"NOT_RUN","product_change":"NONE"},
+                         sort_keys=True,allow_nan=False),flush=True)
     return rows if return_rows else report

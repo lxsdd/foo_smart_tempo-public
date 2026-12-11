@@ -20,6 +20,7 @@ import music_late_trial as late_trial
 import music_pause_trial as pause_trial
 import music_pause_conflict as active_conflict
 import music_role_context as roles
+import music_terminal_composition as composition
 
 ROOT=Path(__file__).resolve().parent
 
@@ -438,18 +439,26 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     receipt,profile,actual,transition_witness,observed,trace,trial=admit_grid_research(text)
     terminal=admit_terminal_grid(terminal_rows,receipt,trial)
     late=None if late_rows is None else late_trial.admit(late_rows,receipt[0][0][2])
+    pause=None;active=None;role=None
+    if pause_rows is not None:
+        pause=pause_trial.admit(pause_rows,receipt[0][0][2],pcm)
+        active=active_conflict.admit_capture(active_rows,pause,receipt[0][0][2],
+                                             list(map(int,pause_rows[1].split()[2:])),pcm)
+        if role_rows is not None:
+            role=roles.admit(role_rows,pause,receipt[0][0][2],list(map(int,pause_rows[1].split()[2:])),active_rows)
+    elif role_rows is not None:
+        raise ValueError("role comparison requires original pause receipt")
+    # Label-free composition happens before any matrix outcome evaluation.
+    composed=None if role_context_expected else composition.compose(
+        receipt,profile,actual,transition_witness,observed,terminal,pause=pause,active=active)
     row=evaluate_strict(case,receipt)
     if late is not None:
         row["late_trial"]=late_trial.score_case(case,late,receipt[0][0][2])
-    if pause_rows is not None:
-        pause=pause_trial.admit(pause_rows,receipt[0][0][2],pcm)
+    if pause is not None:
         row["pause_trial"]=pause_trial.score_case(case,pause,receipt[0][0][2])
-        row["active_conflict"]=active_conflict.admit_capture(active_rows,pause,receipt[0][0][2],
-                                                           list(map(int,pause_rows[1].split()[2:])),pcm)
-        if role_rows is not None:
-            row["role_guard"]=roles.admit(role_rows,pause,receipt[0][0][2],list(map(int,pause_rows[1].split()[2:])),active_rows)
-    elif role_rows is not None:
-        raise ValueError("role comparison requires original pause receipt")
+        row["active_conflict"]=active
+        if role is not None:
+            row["role_guard"]=role
     row["pcm_sha256"]=hashlib.sha256(pcm).hexdigest()
     section=evaluate_section(case,receipt,row,actual)
     transition=evaluate_transition(case,receipt,section,transition_witness,observed)
@@ -457,6 +466,16 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     base=receipt[0][0]
     outcome=matrix.outcome(case,(terminal["bpm"],"grid_terminal_trial" if terminal["route"]=="promote" else base[1],base[2]))
     result["terminal_grid"]={**terminal,"before":row["baseline"]["result"],"after":outcome["result"]}
+    if composed is not None:
+        for name in ("baseline","p4p6","p4p6_grid","pause_correction"):
+            d=composed[name]
+            if d is not None:
+                d["outcome"]=matrix.outcome(case,(d["bpm"],d["route"],base[2]))["result"]
+        if (composed["baseline"]["bpm"]!=base[0] or
+            composed["p4p6"]["bpm"]!=transition["after"]["bpm"] or
+            composed["p4p6"]["outcome"]!=transition["after"]["result"]):
+            raise ValueError("composition disagrees with original P4/P6 ledger")
+        result["terminal_composition"]=composed
     return row,profile,section,transition,fates.evaluate(case,receipt,trace,row["pcm_sha256"],transition["after"]["result"]),result
 
 def run_case(binary,case):
@@ -545,6 +564,8 @@ def report_baseline(captures,prospective_captures,expected):
     conflicts.summarize("prospective",[item for _,_,_,item in prospective_captures],prospective_transitions)
     summarize_terminal_grid("A0","original",[item for _,_,_,_,_,item in captures])
     summarize_terminal_grid("A0","prospective",[item for _,_,_,item in prospective_captures])
+    composition.summarize("A0","original",[item for _,_,_,_,_,item in captures])
+    composition.summarize("A0","prospective",[item for _,_,_,item in prospective_captures])
     for item in prospective_rows:
         print(json.dumps({"schema":"v3_music_prospective_stress_row_v1",**item},sort_keys=True,allow_nan=False))
     print(json.dumps(prospective_report,sort_keys=True,allow_nan=False))
