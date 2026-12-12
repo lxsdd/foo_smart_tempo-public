@@ -3,7 +3,7 @@ import copy
 import contextlib
 import io
 import unittest
-from music_terminal_composition import compose, summarize, density_transition, summarize_density
+from music_terminal_composition import compose, summarize, density_transition, summarize_density, spectral_layer_veto
 
 A = (4, 32769, 1)
 B = (4, 32769, 2)
@@ -263,6 +263,57 @@ class DensityTransitionTests(unittest.TestCase):
             bad=copy.deepcopy(rows);mutation(bad)
             with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(ValueError):
                 summarize_density("A0","prospective",bad)
+
+
+
+
+class SpectralLayerTests(unittest.TestCase):
+    def evidence(self):
+        region={"joint_frames":96000,"sustained":True,"measured":True,"distinct":True}
+        return {"active_regions":2,"pcm_flux_replay":"PASS_RELATIVE_TO_EMITTED_RAW_EVENTS",
+                "pcm_flux_events":48,"uncovered":1,
+                "edges":[{"a":list(B),"b":list(A),"cover":None,"regions":[dict(region),dict(region)]}]}
+
+    def trial(self, evidence, source=C, bpm=72.):
+        return spectral_layer_veto(BOARD,evidence,{"source":None if source is None else list(source),
+                                                  "bpm":bpm,"route":"base"})
+
+    def test_sustained_distinct_layers_veto_other_view_without_substitution(self):
+        e=self.evidence(); original=copy.deepcopy(e)
+        result=self.trial(e)
+        self.assertEqual(result["reason"],"independent_sustained_layers")
+        self.assertEqual(result["decision"],{"source":None,"bpm":None,"route":"spectral_layer_veto"})
+        self.assertEqual(result["witness"]["source"],list(C))
+        self.assertEqual(e,original)
+
+    def test_covered_or_unmeasured_or_transient_layers_preserve_scalar(self):
+        for kind in ("covered","unmeasured","transient","not_distinct"):
+            with self.subTest(kind=kind):
+                e=self.evidence()
+                if kind=="covered":
+                    e["edges"][0]["cover"]=list(D); e["uncovered"]=0
+                elif kind=="unmeasured":
+                    e["edges"][0]["regions"][1].update(measured=False,distinct=False)
+                elif kind=="transient":
+                    e["edges"][0]["regions"][1]["sustained"]=False
+                else:
+                    e["edges"][0]["regions"][1]["distinct"]=False
+                self.assertEqual(self.trial(e)["decision"]["source"],list(C))
+
+    def test_held_or_no_evidence_remains_unchanged(self):
+        self.assertEqual(self.trial(self.evidence(),None,None)["reason"],"already_held")
+        self.assertEqual(self.trial(None)["decision"]["source"],list(C))
+
+    def test_invalid_source_pcm_region_and_inventory_rejected(self):
+        for mut in (lambda e:e.update(pcm_flux_events=0),
+                    lambda e:e.update(uncovered=0),
+                    lambda e:e["edges"][0].update(a=[4,32769,99]),
+                    lambda e:e["edges"][0]["regions"].pop(),
+                    lambda e:e["edges"][0]["regions"][0].update(measured=False),
+                    lambda e:e["edges"][0]["regions"][0].update(joint_frames=0)):
+            e=self.evidence();mut(e)
+            with self.assertRaises(ValueError): self.trial(e)
+        with self.assertRaises(ValueError): self.trial(self.evidence(),bpm=144.)
 
 
 if __name__=="__main__":

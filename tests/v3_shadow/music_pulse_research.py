@@ -452,10 +452,13 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     composed=None if role_context_expected else composition.compose(
         receipt,profile,actual,transition_witness,observed,terminal,pause=pause,active=active)
     density=None
+    spectral=None
     if composed is not None:
         prior=composed["pause_correction"] or composed["p4p6_grid"]
         density=composition.density_transition(receipt[0][0][2],transition_witness,prior,
                                                rate=matrix.RATE,frames=matrix.FRAMES)
+        if active is not None:
+            spectral=composition.spectral_layer_veto(receipt[0][0][2],active,density["decision"])
     row=evaluate_strict(case,receipt)
     if late is not None:
         row["late_trial"]=late_trial.score_case(case,late,receipt[0][0][2])
@@ -484,6 +487,10 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
         decision=density["decision"]
         decision["outcome"]=matrix.outcome(case,(decision["bpm"],decision["route"],base[2]))["result"]
         result["density_transition_trial"]=density
+        if spectral is not None:
+            decision=spectral["decision"]
+            decision["outcome"]=matrix.outcome(case,(decision["bpm"],decision["route"],base[2]))["result"]
+            result["spectral_layer_trial"]=spectral
     return row,profile,section,transition,fates.evaluate(case,receipt,trace,row["pcm_sha256"],transition["after"]["result"]),result
 
 def run_case(binary,case):

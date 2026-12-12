@@ -317,10 +317,10 @@ def evaluate_controls(binary,analyze_pcm,jobs,projected,*,arm="R01",baseline=Non
             density_row=dict(id=c[0],family=c[1],pcm=digest,before=comp_row["corrected"],after=after,
                              reason=density["reason"],witness=density["witness"],
                              before_source=comp_row["source"],after_source=density["decision"]["source"])
-        return result_row,comp_row,density_row
+        return result_row,comp_row,density_row,capture_trial if arm=="R01" else None
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         captures=list(pool.map(run,expected))
-    rows=[r for r,_,_ in captures]
+    rows=[r for r,_,_,_ in captures]
     digests={r["pcm"] for r in rows}
     if len(digests)!=len(rows) or digests&{p["pcm"] for p in projected}:
         raise ValueError("compound duplicate PCM")
@@ -348,7 +348,7 @@ def evaluate_controls(binary,analyze_pcm,jobs,projected,*,arm="R01",baseline=Non
                 native="NOT_RUN",product_change="NONE")
     print(json.dumps(report,sort_keys=True,allow_nan=False),flush=True)
     if arm=="R01":
-        comp_rows=[c for _,c,_ in captures]
+        comp_rows=[c for _,c,_,_ in captures]
         if len(comp_rows)!=116 or [(c["id"],c["pcm"]) for c in comp_rows]!=[(r["id"],r["pcm"]) for r in rows]:
             raise ValueError("compound composition exact case/PCM scope")
         comp_counts=defaultdict(Counter)
@@ -367,7 +367,7 @@ def evaluate_controls(binary,analyze_pcm,jobs,projected,*,arm="R01",baseline=Non
                           "result_sha256":hashlib.sha256(json.dumps(comp_rows,sort_keys=True,allow_nan=False).encode("ascii")).hexdigest(),
                           "scope":"SEPARATE_COMPOUND_DEVELOPMENT_CONTROLS","native":"NOT_RUN","product_change":"NONE"},
                          sort_keys=True,allow_nan=False),flush=True)
-        density_rows=[d for _,_,d in captures]
+        density_rows=[d for _,_,d,_ in captures]
         if [(d["id"],d["pcm"]) for d in density_rows]!=[(r["id"],r["pcm"]) for r in rows]:
             raise ValueError("compound density inventory")
         density_counts=defaultdict(Counter)
@@ -386,4 +386,9 @@ def evaluate_controls(binary,analyze_pcm,jobs,projected,*,arm="R01",baseline=Non
                           "result_sha256":hashlib.sha256(json.dumps(density_rows,sort_keys=True,allow_nan=False).encode("ascii")).hexdigest(),
                           "scope":"SEPARATE_COMPOUND_DEVELOPMENT_CONTROLS","native":"NOT_RUN","product_change":"NONE"},
                          sort_keys=True,allow_nan=False),flush=True)
+        from music_terminal_composition import summarize_spectral
+        spectral_rows=[s for _,_,_,s in captures]
+        if [(s["case_id"],s["pcm_sha256"]) for s in spectral_rows]!=[(r["id"],r["pcm"]) for r in rows]:
+            raise ValueError("compound spectral inventory")
+        summarize_spectral(spectral_rows,"compound")
     return rows if return_rows else report

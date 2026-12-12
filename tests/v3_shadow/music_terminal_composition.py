@@ -355,4 +355,122 @@ def summarize_density(arm, corpus, rows):
               "scope": "PORTABLE_COUNTERFACTUAL_HOLD_ONLY", "native": "NOT_RUN",
               "product_change": "NONE", "blind_holdout": "NO"}
     print(json.dumps(report, sort_keys=True, allow_nan=False), flush=True)
+    if arm == "R01":
+        summarize_spectral(rows, corpus)
+    return report
+
+
+def spectral_layer_veto(board, active, decision):
+    """Separate hold-only trial: independent sustained spectral layers.
+
+    Consume the existing PCM-bound B1c receipt, never family/score labels.
+    Covered edges and unmeasured spectral separation are not sufficient.
+    A raw-board layer witness may veto an incumbent from another view,
+    but may never substitute a source or manufacture a tempo.
+    """
+    if set(decision) != {"source", "bpm", "route"}:
+        raise ValueError("spectral decision shape")
+    result = {"decision": dict(decision), "reason": "already_held", "witness": None}
+    if decision["source"] is None:
+        if decision["bpm"] is not None:
+            raise ValueError("spectral held source binding")
+        return result
+    key = _source(board, decision["source"])
+    if decision["bpm"] != board[key]:
+        raise ValueError("spectral measured source binding")
+    result["reason"] = "no_active_region_evidence"
+    if active is None:
+        return result
+    count = active["active_regions"]
+    if type(count) is not int or count < 0:
+        raise ValueError("spectral active region inventory")
+    if count < 2:
+        return result
+    if (active["pcm_flux_replay"] != "PASS_RELATIVE_TO_EMITTED_RAW_EVENTS" or
+            type(active["pcm_flux_events"]) is not int or active["pcm_flux_events"] <= 0):
+        raise ValueError("spectral PCM binding")
+    edges = active["edges"]
+    if active["uncovered"] != sum(e["cover"] is None for e in edges):
+        raise ValueError("spectral uncovered inventory")
+    selected = []
+    for edge in edges:
+        a, b = (_source(board, edge[k]) for k in ("a", "b"))
+        if a == b or a[0] != 4 or b[0] != 4 or board[a] <= board[b]:
+            raise ValueError("spectral original layer sources")
+        if edge["cover"] is not None:
+            cover = _source(board, edge["cover"])
+            if cover in (a, b) or cover[0] != 4:
+                raise ValueError("spectral original cover source")
+        regions = edge["regions"]
+        if len(regions) != count:
+            raise ValueError("spectral region extent")
+        for region in regions:
+            if (any(type(region[k]) is not bool for k in ("sustained", "measured", "distinct")) or
+                    (region["distinct"] and not region["measured"]) or
+                    type(region["joint_frames"]) is not int or region["joint_frames"] < 0 or
+                    (region["sustained"] and not region["joint_frames"])):
+                raise ValueError("spectral region witness")
+        if edge["cover"] is None and all(r["sustained"] and r["measured"] and r["distinct"] for r in regions):
+            selected.append({"a": list(a), "b": list(b), "regions": [dict(r) for r in regions]})
+    result["reason"] = "no_independent_sustained_layers"
+    if selected:
+        result["reason"] = "independent_sustained_layers"
+        result["witness"] = {"source": list(key), "edges": selected}
+        result["decision"] = _decision(board, None, "spectral_layer_veto")
+    return result
+
+
+def summarize_spectral(rows, corpus):
+    """Independent downstream scoring, including retained unsafe outcomes."""
+    from collections import Counter, defaultdict
+    import hashlib
+    import json
+    if len(rows) != {"original": 1000, "prospective": 300, "compound": 116}.get(corpus):
+        raise ValueError("spectral cohort scope")
+    ids, pcms, evidence = set(), set(), []
+    counts = defaultdict(Counter)
+    for row in rows:
+        cid, pcm = row["case_id"], row["pcm_sha256"]
+        if cid in ids or pcm in pcms or len(pcm) != 64:
+            raise ValueError("spectral duplicate case or PCM")
+        ids.add(cid)
+        pcms.add(pcm)
+        before = row["density_transition_trial"]["decision"]
+        trial = row["spectral_layer_trial"]
+        after = trial["decision"]
+        veto = trial["reason"] == "independent_sustained_layers"
+        if veto:
+            if (before["source"] is None or before["bpm"] is None or after["source"] is not None or
+                    after["bpm"] is not None or after["route"] != "spectral_layer_veto" or
+                    trial["witness"]["source"] != before["source"] or not trial["witness"]["edges"]):
+                raise ValueError("spectral veto binding")
+        elif before != after:
+            raise ValueError("spectral unrelated decision change")
+        pair = row.get("terminal_pair_reference", row["pair_reference"])
+        def category(d):
+            if pair:
+                return "pair_hold" if d["bpm"] is None else "pair_scalar_release"
+            outcome = d["outcome"]
+            return "held" if outcome.startswith("held_") else "wrong" if outcome.startswith("wrong_") else outcome
+        old, new = category(before), category(after)
+        for group in ("all", row["family"]):
+            c = counts[group]
+            c["cases"] += 1
+            c["before_" + old] += 1
+            c["after_" + new] += 1
+            c["vetoes"] += int(veto)
+            c["lost_correct"] += int(old == "correct" and new != "correct")
+            c["removed_unsafe"] += int(old in ("non_scalar_accept", "pair_scalar_release") and new in ("non_scalar_hold", "pair_hold"))
+            c["removed_wrong"] += int(old == "wrong" and new == "held")
+        evidence.append({"case_id": cid, "pcm_sha256": pcm, "family": row["family"], "before": before,
+                         "trial": trial})
+        if veto:
+            print(json.dumps({"schema": "v3_spectral_layer_row_v1", "corpus": corpus, **evidence[-1]},
+                             sort_keys=True, allow_nan=False))
+    report = {"schema": "v3_spectral_layer_v1", "corpus": corpus, "cases": len(rows),
+              "by_family": {k: dict(v) for k, v in counts.items()},
+              "decision_sha256": hashlib.sha256(json.dumps(evidence, sort_keys=True, allow_nan=False).encode("ascii")).hexdigest(),
+              "scope": "PORTABLE_COUNTERFACTUAL_HOLD_ONLY", "native": "NOT_RUN",
+              "product_change": "NONE", "blind_holdout": "NO"}
+    print(json.dumps(report, sort_keys=True, allow_nan=False), flush=True)
     return report
