@@ -1,0 +1,147 @@
+#include "rhythm_pulse_research.hpp"
+#include "rhythm_single_grid_role.hpp"
+#include "rhythm_grid_terminal_trial.hpp"
+#include <iostream>
+using namespace smart_tempo::rhythm_pulse_research;
+int main(){unsigned n=0;
+ auto check=[&](bool ok,const char* name){if(!ok)throw std::runtime_error(name);++n;std::cout<<"PASS "<<name<<'\n';};
+ const unsigned rate=16000;const Span span{0,rate*24};
+ Pulse fast{{1,2},{1,1},240,1,1,1,{}},slow{{1,3},{1,1},120,1,1,1,{}};
+ std::vector<WeightedEvent> events;
+ for(unsigned i=0;i<96;++i){const Frame t=800+i*4000;fast.matched.push_back(t);if(i%2==0)slow.matched.push_back(t);events.push_back({t,i%2?.1:.8});}
+ auto a=support(fast,events,span,rate),b=support(slow,events,span,rate);
+ check(a&&b&&b->score[0]>a->score[0]&&b->score[1]>a->score[1],"strong repeated cells outrank weak denser grid");
+ const char* fate=nullptr;
+ auto w=unique_winner({*a,*b},&fate);check(w&&w->source==slow.id&&std::string(fate)=="unique","original slower source preferred with actual gate");
+ check(!unique_winner({},&fate)&&std::string(fate)=="no_support","empty competition trace");
+ check(!unique_winner({{fast.id,240,{.8,.4}},{slow.id,120,{.4,.8}}},&fate)&&std::string(fate)=="half_change","opposing halves traced");
+ check(!unique_winner({{fast.id,240,{.8,.8}},{slow.id,120,{.75,.75}}},&fate)&&std::string(fate)=="half_tie","actual competition gate traced");
+ check(!unique_winner({{fast.id,240,{0.,0.}}},&fate)&&std::string(fate)=="zero_score","zero energy gate traced");
+ for(auto& e:events)e.rms*=.1;
+ auto scaled=support(slow,events,span,rate);
+ check(scaled&&std::abs(scaled->score[0]-b->score[0])<1e-12,"uniform gain invariant");
+ check(!unique_winner({{fast.id,240,{.8,.4}},{slow.id,120,{.4,.8}}}),"opposing halves abstain");
+ check(!unique_winner({{fast.id,240,{.8,.8}},{slow.id,120,{.75,.75}}}),"competitive pulse margin abstains");
+ auto gap=slow;gap.matched.erase(gap.matched.begin()+12,gap.matched.begin()+24);
+ check(!support(gap,events,span,rate,{},&fate)&&std::string(fate)=="bins","missing sustained bin traced");
+ check(!support(slow,{},span,rate,{},&fate)&&std::string(fate)=="half_energy","missing weighted energy traced");
+ check(support(slow,events,span,rate,{},&fate)&&std::string(fate)=="admitted","actual energy admission traced");
+ auto broken=events;broken[2].rms=std::numeric_limits<double>::quiet_NaN();bool rejected=false;
+ try{(void)support(slow,broken,span,rate);}catch(const std::invalid_argument&){rejected=true;}
+ check(rejected,"nonfinite original observation rejected");
+ const auto profile=section_profile(slow,events,span,rate);
+ check(profile.size()==4&&profile[0].matched==12&&profile[0].observed==24&&profile[0].weighted_matched==12,
+       "section profile retains observed and matched counts separately");
+ const auto silence=section_profile(gap,{},span,rate);
+ check(silence[1].observed==0&&silence[1].matched==0&&silence[1].total==0&&silence[1].first==0,
+       "empty section has no fabricated beat or energy");
+ const auto dense=section_profile(fast,events,span,rate);
+ check(dense[1].observed==profile[1].observed&&dense[1].total==profile[1].total&&dense[1].matched>profile[1].matched,
+       "same observed energy across alternative grids");
+ const auto missing=section_profile(slow,{},span,rate);
+ check(missing[0].matched==12&&missing[0].weighted_matched==0&&missing[0].total==0,
+       "missing RMS is not observed energy");
+ auto invalid=slow;invalid.matched.push_back(span.end);rejected=false;
+ try{(void)section_profile(invalid,events,span,rate);}catch(const std::invalid_argument&){rejected=true;}
+ check(rejected,"section rejects foreign extent");
+ rejected=false;try{(void)section_profile(slow,broken,span,rate);}catch(const std::invalid_argument&){rejected=true;}
+ check(rejected,"section rejects nonfinite energy");
+ struct Cancelled{};bool cancelled=false;
+ try{(void)section_profile(slow,events,span,rate,[]{throw Cancelled{};});}catch(const Cancelled&){cancelled=true;}
+ check(cancelled,"section cancellation yields no partial profile");
+ std::vector<SectionCandidate> choices{{fast.id,fast.bpm,dense},{slow.id,slow.bpm,profile}};
+ auto prefer=section_preference(choices,fast.id,rate);
+ check(prefer&&*prefer==slow.id,"observed section energy recommends actual slower source");
+ check(!section_preference(choices,slow.id,rate),"correct original energy winner unchanged");
+ auto uniform=events;for(auto& e:uniform)e.rms=.1;
+ std::vector<SectionCandidate> even{{fast.id,fast.bpm,section_profile(fast,uniform,span,rate)},
+                                    {slow.id,slow.bpm,section_profile(slow,uniform,span,rate)}};
+ prefer=section_preference(even,slow.id,rate);
+ check(prefer&&*prefer==fast.id,"same symmetric test can recommend faster measured source");
+ auto sparse=choices;sparse[1].bins[1].weighted_matched=2;
+ check(!section_preference(sparse,fast.id,rate),"sparse competitor cannot manufacture a winner");
+ auto tied=choices;auto alias=tied[1];alias.source.serial+=100;tied.push_back(alias);
+ check(!section_preference(tied,fast.id,rate),"distinct same-BPM competitors prevent unique recommendation");
+ auto foreign=choices;foreign[1].bins[0].total+=.1;rejected=false;
+ try{(void)section_preference(foreign,fast.id,rate);}catch(const std::invalid_argument&){rejected=true;}
+ check(rejected,"foreign observed section evidence rejected");
+ cancelled=false;try{(void)section_preference(choices,fast.id,rate,[]{throw Cancelled{};});}catch(const Cancelled&){cancelled=true;}
+ check(cancelled,"section arbitration cancellable");
+ auto switched=events;
+ for(auto& e:switched)if(e.frame>=span.end/2)e.rms=.1;
+ std::vector<SectionCandidate> changing{{fast.id,fast.bpm,section_profile(fast,switched,span,rate)},
+                                       {slow.id,slow.bpm,section_profile(slow,switched,span,rate)}};
+ auto transition=section_transition(changing,fast.id,fast.id,rate);
+ check(transition&&transition->early==slow.id&&transition->late==fast.id&&transition->boundary==span.end/2,
+       "two repeated section winners expose chronological octave conflict");
+ transition=section_transition(changing,slow.id,slow.id,rate);
+ check(transition&&transition->early==slow.id&&transition->late==fast.id,"conflict is direction and incumbent independent");
+ check(!section_transition(choices,fast.id,fast.id,rate),"consistent strong slower grid is not tempo change");
+ check(!section_transition(even,slow.id,slow.id,rate),"consistent strong faster grid is not tempo change");
+ auto one_bin=changing;
+ one_bin[0].bins[2]=dense[2];one_bin[1].bins[2]=profile[2];
+ check(!section_transition(one_bin,fast.id,fast.id,rate),"one isolated changed bin is not repeated change");
+ auto sparse_change=changing;sparse_change[0].bins[1].weighted_matched=2;
+ check(!section_transition(sparse_change,fast.id,fast.id,rate),"sparse evidence cannot assert tempo change");
+ auto tied_change=changing;auto same=tied_change[1];same.source.serial+=100;tied_change.push_back(same);
+ check(!section_transition(tied_change,fast.id,fast.id,rate),"ambiguous competitor cannot assert tempo change");
+ check(!section_transition(changing,fast.id,Identity{1,99},rate),"unrelated active source cannot be vetoed");
+ cancelled=false;try{(void)section_transition(changing,fast.id,fast.id,rate,[]{throw Cancelled{};});}catch(const Cancelled&){cancelled=true;}
+ check(cancelled,"transition analysis cancels");
+ ShadowResult r;FeatureRun raw{span,{}};
+ auto none=assess(r,raw);check(!none.preference&&!none.layers&&!none.unresolved_layers,"unrelated incomplete capture unchanged");
+ check(!separate_regions(1,1)&&separate_regions(1,2)&&separate_regions(3,1)&&!separate_regions(0,7),"distinct observed region witnesses required");
+ auto exclusive=exclusive_matches(fast,slow);
+ check(exclusive.size()==48&&exclusive.front()==fast.matched[1],"exclusive measured frame identity");
+ View v{};check(!local_corroboration(slow,v,rate),"absent local windows abstain");
+ auto q=qualify(none,r);
+ check(!q.preference&&!q.layers,"strict arm preserves original abstention");
+ auto scored=conflict_scores(choices[0],choices[1],rate);
+ EdgeTrial edge{{fast.id,slow.id,3,2,true,false},std::make_pair(0u,1u),scored};
+ check(guard_conflict(slow.id,edge),"positive exclusive region and all-section dominance");
+ check(!guard_conflict(fast.id,edge)&&!guard_conflict(Identity{1,99},edge),"rival or foreign source not released");
+ edge.regions=std::make_pair(2u,1u);
+ check(!guard_conflict(slow.id,edge),"independently witnessed rival prevents release");
+ edge.regions=std::make_pair(0u,0u);
+ check(!guard_conflict(slow.id,edge),"missing rival witness alone is insufficient");
+ edge.regions=std::make_pair(0u,1u);edge.scores[1]=std::make_pair(.8,.8);
+ check(!guard_conflict(slow.id,edge),"one competing section prevents release");
+ edge.scores.clear();check(!guard_conflict(slow.id,edge),"missing energy evidence prevents release");
+ auto inconsistent=choices[1];inconsistent.bins[0].total+=.1;
+ rejected=false;try{(void)conflict_scores(choices[0],inconsistent,rate);}catch(const std::invalid_argument&){rejected=true;}
+ check(rejected,"foreign shared energy rejected");
+ auto sparse_conflict=choices[1];sparse_conflict.bins[0].weighted_matched=2;
+ check(conflict_scores(choices[0],sparse_conflict,rate).empty(),"sparse rival cannot prove dominance");
+ namespace roles=smart_tempo::rhythm_single_grid_role;
+ auto role_profiles=[&](const std::vector<WeightedEvent>& e){const Checkpoint checkpoint{};WorkPoll poll(checkpoint);return std::make_pair(
+     roles::profile(e,span.begin,span.end,fast.bpm,rate,poll,energy_cell_score),
+     roles::profile(e,span.begin,span.end,slow.bpm,rate,poll,energy_cell_score));};
+ auto uniform_role=role_profiles(uniform);
+ check(!roles::changes(uniform_role.first,uniform_role.second),"uniform faster role unchanged");
+ auto constant_role=role_profiles(events);
+ check(!roles::changes(constant_role.first,constant_role.second),"constant accented slower role unchanged");
+ auto role_switch=role_profiles(switched);
+ check(roles::changes(role_switch.first,role_switch.second),"actual section-local phase fit exposes octave role switch");
+ check(roles::changes(role_switch.second,role_switch.first),"role switch symmetric");
+ auto phase_reset=events;
+ for(std::size_t i=48;i<phase_reset.size();++i)phase_reset[i].rms=i%2?.8:.1;
+ auto phase_only=role_profiles(phase_reset);
+ check(!roles::changes(phase_only.first,phase_only.second),"phase reset alone is not octave change");
+ auto reverse_switch=uniform;
+ for(std::size_t i=48;i<reverse_switch.size();++i)reverse_switch[i].rms=i%2?.8:.1;
+ auto opposite=role_profiles(reverse_switch);
+ check(roles::changes(opposite.first,opposite.second),"new local strong phase can contradict the global fit");
+ check(!roles::changes({.8,.8,.4,.8},{.4,.4,.8,.4}),"isolated quarter is not a transition");
+ check(!roles::changes({.8,.8,.4,0},{.4,.4,.8,.8}),"missing quarter is not a transition");
+ rejected=false;try{(void)role_profiles(broken);}catch(const std::invalid_argument&){rejected=true;}
+ check(rejected,"nonfinite observed role evidence rejected");
+ namespace terminal=smart_tempo::rhythm_grid_terminal_trial;
+ check(!terminal::section_veto(choices,slow.id,rate),"terminal grid keeps corroborated slower source");
+ check(terminal::section_veto(choices,fast.id,rate),"terminal grid vetoes stronger octave rival");
+ check(!terminal::section_veto(even,fast.id,rate),"terminal grid keeps corroborated faster source");
+ check(terminal::section_veto(changing,slow.id,rate),"terminal grid vetoes measured role transition");
+ check(terminal::section_veto(changing,fast.id,rate),"terminal grid role veto symmetric");
+ cancelled=false;try{(void)terminal::section_veto(choices,fast.id,rate,[]{throw Cancelled{};});}catch(const Cancelled&){cancelled=true;}
+ check(cancelled,"terminal grid cancellation does not release a source");
+ std::cout<<"TOTAL "<<n<<" PASS\n";
+}

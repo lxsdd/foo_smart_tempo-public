@@ -1,0 +1,412 @@
+name: Smart Tempo v3 native source gate
+
+on:
+  push:
+    branches:
+      - work/smart-tempo-v3-qualification
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smart-tempo-v3-qualification-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  smart-tempo-v3-qualification:
+    name: Smart Tempo v3 Win32 x64 native No-Write host evidence
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 120
+    env:
+      V3_ENGINE_SHA: 28c9561683f74f6dfeae3a687db984c9f919477e
+    steps:
+      - name: Checkout exact pushed qualification commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Assert authorized branch, exact source and reviewed v3 subtree
+        shell: pwsh
+        run: |
+          $expected = $env:GITHUB_SHA.ToLowerInvariant()
+          $actual = ((git rev-parse HEAD) | Out-String).Trim().ToLowerInvariant()
+          if ($env:GITHUB_REF -cne 'refs/heads/work/smart-tempo-v3-qualification') { throw 'Wrong qualification branch' }
+          if ($expected -notmatch '^[0-9a-f]{40}$' -or $expected -cne $actual) { throw "Exact source checkout mismatch: expected $expected, got $actual" }
+          $tree = ((git rev-parse 'HEAD:tests/v3_shadow') | Out-String).Trim().ToLowerInvariant()
+          if ($tree -cne 'b234971ba7a9fd6a8d68902df43ca14c0b0d5109') { throw "v3 source subtree differs from reviewed pin: $tree" }
+          Write-Host "SMART_TEMPO_QUALIFICATION_SHA=$actual"
+          Write-Host "SMART_TEMPO_ENGINE_SHA=$env:V3_ENGINE_SHA"
+          Write-Host "SMART_TEMPO_ENGINE_SUBTREE=$tree"
+
+      - name: Apply qualification-only diagnostics after engine-pin assertion
+        shell: pwsh
+        run: |
+          $overlays = @(
+            @{ source = 'tests/v3_qualification/smart_tempo_v3_shadow_probe.cpp'; target = 'tests/v3_shadow/smart_tempo_v3_shadow_probe.cpp' },
+            @{ source = 'tests/v3_qualification/foobar_leased_shadow_candidate.hpp'; target = 'tests/v3_shadow/foobar_leased_shadow_candidate.hpp' },
+            @{ source = 'tests/v3_qualification/foobar_shadow_capture_candidate.hpp'; target = 'tests/v3_shadow/foobar_shadow_capture_candidate.hpp' }
+            @{ source = 'tests/v3_qualification/windows_fixture_lease.hpp'; target = 'tests/v3_shadow/windows_fixture_lease.hpp' }
+            @{ source = 'tests/v3_qualification/fixture_admission.hpp'; target = 'tests/v3_shadow/fixture_admission.hpp' }
+            @{ source = 'tests/v3_qualification/fixture_guarded_capture.hpp'; target = 'tests/v3_shadow/fixture_guarded_capture.hpp' }
+          )
+          foreach ($overlay in $overlays) {
+            $source = (Resolve-Path $overlay.source).Path
+            $target = (Resolve-Path $overlay.target).Path
+            Copy-Item -LiteralPath $source -Destination $target -Force
+            $sourceHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
+            $targetHash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash
+            if ($sourceHash -cne $targetHash) { throw 'Qualification-only diagnostics overlay verification failed' }
+            Write-Host ("SMART_TEMPO_DIAGNOSTIC_OVERLAY_SHA256=" + $sourceHash)
+          }
+
+      - name: Set up Python
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:RUNNER_TOOL_CACHE)) { throw 'Runner tool cache is unavailable' }
+          if ([string]::IsNullOrWhiteSpace($env:GITHUB_PATH)) { throw 'GITHUB_PATH is unavailable' }
+          $pythonRoot = Join-Path $env:RUNNER_TOOL_CACHE 'Python'
+          if (-not (Test-Path -LiteralPath $pythonRoot -PathType Container)) { throw "Preinstalled Python tool cache is missing: $pythonRoot" }
+          $candidates = @(Get-ChildItem -LiteralPath $pythonRoot -Directory | Where-Object { $_.Name -match '^3\.13\.\d+$' } | Sort-Object { [version]($_.Name) } -Descending)
+          foreach ($candidate in $candidates) {
+            $exe = Join-Path $candidate.FullName 'x64/python.exe'
+            if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { continue }
+            $version = ((& $exe -I -c 'import sys; print("%d.%d" % sys.version_info[:2])') | Out-String).Trim()
+            if ($LASTEXITCODE -eq 0 -and $version -ceq '3.13') {
+              $pythonDir = Split-Path -Parent $exe
+              Add-Content -LiteralPath $env:GITHUB_PATH -Value $pythonDir
+              Add-Content -LiteralPath $env:GITHUB_ENV -Value "V3_PYTHON_EXE=$exe"
+              Write-Host "SMART_TEMPO_PYTHON_EXE=$exe"
+              Write-Host "SMART_TEMPO_PYTHON_VERSION=$((& $exe --version) -join '')"
+              $selected = $true
+              break
+            }
+          }
+          if (-not $selected) { throw 'No preinstalled x64 Python 3.13 interpreter was found; refusing downloads or version fallback' }
+
+      - name: Run frozen qualification and adversarial receipt contracts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pythonExe = $env:V3_PYTHON_EXE
+          if ([string]::IsNullOrWhiteSpace($pythonExe) -or -not (Test-Path -LiteralPath $pythonExe -PathType Leaf)) { throw 'Verified Python executable path was not carried to the test step' }
+          $version = ((& $pythonExe -I -c 'import sys; print("%d.%d" % sys.version_info[:2])') | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $version -cne '3.13') { throw "Expected preinstalled Python 3.13 from tool cache, found $version at $pythonExe" }
+          Write-Host "SMART_TEMPO_ACTIVE_PYTHON=$pythonExe"
+          & $pythonExe -m unittest discover -s tests -p 'test_v3_qualification_foundation.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen corpus/scorecard/identity contract failed' }
+          & $pythonExe -m unittest discover -s tests -p 'test_v3_probe_receipt_audit.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Native receipt positive/negative contract failed' }
+          & $pythonExe -m unittest discover -s tests -p 'test_v3_native_workflow_contract.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Exact-branch push workflow/no-artifact safety contract failed' }
+          & $pythonExe -m unittest discover -s tests -p 'test_smart_tempo_ci_pipeline_trace.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Original Legacy trace and terminal pointer regression contracts failed' }
+
+      - name: Generate labels-separated synthetic inputs and input-only C++ header
+        shell: pwsh
+        run: |
+          $tmp = Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-corpus'
+          $header = Join-Path $env:GITHUB_WORKSPACE 'tests/v3_shadow/qualification_fixture_specs.hpp'
+          & $env:V3_PYTHON_EXE tools/generate_smart_tempo_v3_corpus.py $tmp --header $header
+          if ($LASTEXITCODE -ne 0) { throw 'Deterministic v3 corpus generation failed' }
+          $input = Get-Content -LiteralPath (Join-Path $tmp 'input_manifest.json') -Raw | ConvertFrom-Json
+          if ($input.fixtures.Count -ne 12) { throw 'Expected exactly twelve input-only fixtures' }
+          $headerText = Get-Content -LiteralPath $header -Raw
+          if ($headerText -match '(?i)bpm|reference|beat_grid|class|tempo_label') { throw 'Oracle data leaked into generated native input header' }
+          "V3_CORPUS=$tmp" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "V3_MANIFEST_SHA256=$((Get-FileHash -LiteralPath (Join-Path $tmp 'input_manifest.json') -Algorithm SHA256).Hash.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Verify and render first ten balanced public musical native shards
+        shell: pwsh
+        run: |
+          & $env:V3_PYTHON_EXE -m unittest discover -s tests/v3_shadow -p 'test_music_pulse_research.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Shared P7 research receipt controls failed' }
+          & $env:V3_PYTHON_EXE -m unittest discover -s tests -p 'test_v3_music_native.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Music shard contracts failed' }
+          $music = Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-music-shard'
+          & $env:V3_PYTHON_EXE tools/music_matrix_native.py --root $music --frozen (Join-Path $env:V3_CORPUS 'input_manifest.json') --header 'tests/v3_shadow/qualification_fixture_specs.hpp' --two-batches
+          if ($LASTEXITCODE -ne 0) { throw 'Music shard input preparation failed' }
+          $combined = Join-Path $music 'qualification_fixture_specs.hpp'
+          $text = Get-Content -LiteralPath $combined -Raw
+          if ($text -match '(?i)bpm|reference|beat_grid|class|tempo_label') { throw 'Oracle leaked into combined carrier header' }
+          Copy-Item -LiteralPath $combined -Destination 'tests/v3_shadow/qualification_fixture_specs.hpp' -Force
+          if ((Get-FileHash -LiteralPath $combined).Hash -cne (Get-FileHash -LiteralPath 'tests/v3_shadow/qualification_fixture_specs.hpp').Hash) { throw 'Combined fixture header copy drift' }
+          "V3_MUSIC_CORPUS=$music" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Checkout pinned public foobar2000 SDK
+        uses: actions/checkout@v4
+        with:
+          repository: reupen/foobar2000-sdk-unmodified
+          ref: 9e4823ee802dfb704de1ce42401b48b407a54180
+          path: sdk
+          persist-credentials: false
+
+      - name: Prepare official WTL headers
+        shell: pwsh
+        run: |
+          $url = 'https://api.nuget.org/v3-flatcontainer/wtl/10.1.0/wtl.10.1.0.nupkg'
+          $archive = Join-Path $env:RUNNER_TEMP 'wtl-10.1.0.nupkg'
+          $unpacked = Join-Path $env:RUNNER_TEMP 'wtl-10.1.0-extracted'
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          $expectedArchiveSha = '28aabecf3f32ca6299e94f3d41043058114d8c341e47b3d9117dfe95da6af37d'
+          if ($hash -cne $expectedArchiveSha) { throw 'Official WTL 10.1.0 package digest mismatch' }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [IO.Compression.ZipFile]::ExtractToDirectory($archive, $unpacked)
+          $headers = @(Get-ChildItem -LiteralPath $unpacked -Recurse -File -Filter atlapp.h)
+          if ($headers.Count -ne 1) { throw "Expected one WTL atlapp.h, got $($headers.Count)" }
+          New-Item -ItemType Directory -Force -Path 'wtl/Include' | Out-Null
+          Copy-Item -Path (Join-Path $headers[0].Directory.FullName '*') -Destination 'wtl/Include' -Recurse -Force
+          foreach ($name in @('atlapp.h','atlgdi.h','atlctrls.h','atlwinx.h')) {
+            if (-not (Test-Path (Join-Path 'wtl/Include' $name))) { throw "WTL header missing: $name" }
+          }
+          Write-Host "WTL_10_1_0_ARCHIVE_SHA256=$hash"
+
+      - name: Verify required public dependency notices
+        shell: pwsh
+        run: |
+          foreach ($file in @('sdk/sdk-license.txt','sdk/foobar2000/shared/shared-Win32.lib','sdk/foobar2000/shared/shared-x64.lib','wtl/Include/atlapp.h','licenses/wtl-MS-PL.txt')) {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing public build input: $file" }
+          }
+
+      - name: Build pinned public foobar2000 SDK libraries for Win32 and x64
+        shell: pwsh
+        run: |
+          $wtl = Join-Path $env:GITHUB_WORKSPACE 'wtl/Include'
+          $env:INCLUDE = $wtl + ';' + $env:INCLUDE
+          $env:CL = '/Zc:twoPhase- /I"' + $wtl + '" ' + $env:CL
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $msbuild = @(& $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\\**\\Bin\\MSBuild.exe')[0]
+          if (-not $msbuild -or -not (Test-Path $msbuild)) { throw 'MSBuild is unavailable' }
+          foreach ($arch in @('Win32','x64')) {
+            & $msbuild 'foo_smart_tempo.sln' '/t:pfc:Rebuild;foobar2000_SDK:Rebuild;foobar2000_sdk_helpers:Rebuild;foobar2000_component_client:Rebuild' '/p:Configuration=Release' "/p:Platform=$arch" '/p:PlatformToolset=v145' '/p:CppLanguageStandard=cpp23'
+            if ($LASTEXITCODE -ne 0) { throw "Pinned public SDK dependency build failed for $arch" }
+            if ($arch -eq 'Win32') {
+              $required = @('Release FB2K/pfc.lib','Release/foobar2000_SDK.lib','Release/foobar2000_sdk_helpers.lib','sdk/foobar2000/foobar2000_component_client/Release/foobar2000_component_client.lib','sdk/foobar2000/shared/shared-Win32.lib')
+            } else {
+              $required = @('x64/Release FB2K/pfc.lib','x64/Release/foobar2000_SDK.lib','x64/Release/foobar2000_sdk_helpers.lib','x64/Release/foobar2000_component_client.lib','sdk/foobar2000/shared/shared-x64.lib')
+            }
+            foreach ($file in $required) {
+              if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "SDK dependency output missing for $arch`: $file" }
+            }
+            Write-Host "SMART_TEMPO_SDK_LIBRARIES_$arch=PASS"
+          }
+
+      - name: Build isolated v3 probe DLLs for Win32 and x64
+        shell: pwsh
+        run: |
+          $wtl = Join-Path $env:GITHUB_WORKSPACE 'wtl/Include'
+          $env:INCLUDE = $wtl + ';' + $env:INCLUDE
+          $env:CL = '/Zc:twoPhase- /DST3_TRIAL_PHASE /I"' + $wtl + '" ' + $env:CL
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $msbuild = @(& $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe')[0]
+          if (-not $msbuild -or -not (Test-Path $msbuild)) { throw 'MSBuild is unavailable' }
+          $root = (Get-Location).Path
+          foreach ($arch in @('Win32','x64')) {
+            $out = Join-Path $root ('build/v3-host/' + $arch)
+            $obj = Join-Path $root ('build/v3-obj/' + $arch)
+            New-Item -ItemType Directory -Force -Path $out,$obj | Out-Null
+            & $msbuild 'src/foo_smart_tempo/foo_smart_tempo.vcxproj' '/t:Rebuild' '/p:Configuration=Release' "/p:Platform=$arch" '/p:PlatformToolset=v145' '/p:CppLanguageStandard=cpp23' '/p:SmartTempoV3SyntheticShadow=true' "/p:SolutionDir=$root\" "/p:OutDir=$out\" "/p:IntDir=$obj\"
+            if ($LASTEXITCODE -ne 0) { throw "Isolated v3 probe build failed for $arch" }
+            $dll = Join-Path $out 'foo_smart_tempo.dll'
+            if (-not (Test-Path $dll)) { throw "v3 probe DLL missing for $arch" }
+            Write-Host "SMART_TEMPO_V3_PROBE_BUILD_$arch=PASS"
+            $digest = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant()
+            Write-Host "SMART_TEMPO_V3_R01_BUILD_ARCH=$arch;SHA256=$digest;ENGINE=$env:V3_ENGINE_SHA;QUALIFICATION=$env:GITHUB_SHA"
+          }
+
+      - name: Run native Windows fixture-lease adversarial controls
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = @(& $vswhere -latest -products '*' -property installationPath)[0]
+          $devcmd = Join-Path $vs 'Common7/Tools/VsDevCmd.bat'
+          if (-not (Test-Path $devcmd)) { throw 'Visual Studio developer command script missing' }
+          $testexe = Join-Path $env:RUNNER_TEMP 'v3-fixture-lease-test.exe'
+          $source = (Resolve-Path 'tests/v3_shadow/test_windows_fixture_lease.cpp').Path
+          $cmd = '"' + $devcmd + '" -no_logo -arch=x64 -host_arch=x64 && cl /nologo /std:c++17 /EHsc /W4 /WX /O2 /DSMART_TEMPO_CI_ORACLE_PROBE /DSMART_TEMPO_V3_SYNTHETIC_SHADOW "' + $source + '" /Fe:"' + $testexe + '" /link /SUBSYSTEM:CONSOLE'
+          & cmd.exe /d /s /c $cmd
+          if ($LASTEXITCODE -ne 0) { throw 'Native fixture-lease negative test compilation failed' }
+          $leaseRoot = Join-Path $env:RUNNER_TEMP 'v3-lease-fresh'
+          if (Test-Path $leaseRoot) { throw 'Lease test directory is not fresh' }
+          New-Item -ItemType Directory -Path $leaseRoot | Out-Null
+          & $testexe $leaseRoot
+          if ($LASTEXITCODE -ne 0) { throw 'Native file identity/write/delete negative tests failed' }
+          if (@(Get-ChildItem -LiteralPath $leaseRoot -Force).Count -ne 0) { throw 'Native lease test did not remove its synthetic files' }
+          Remove-Item -LiteralPath $leaseRoot -Force
+          $pathTestExe = Join-Path $env:RUNNER_TEMP 'v3-sdk-leased-path-test.exe'
+          $pathTestSource = (Resolve-Path 'tests/v3_qualification/test_sdk_leased_path.cpp').Path
+          $pathTestCmd = '"' + $devcmd + '" -no_logo -arch=x64 -host_arch=x64 && cl /nologo /std:c++17 /EHsc /W4 /WX /O2 /DSMART_TEMPO_CI_ORACLE_PROBE /DSMART_TEMPO_V3_SYNTHETIC_SHADOW "' + $pathTestSource + '" /Fe:"' + $pathTestExe + '" /link /SUBSYSTEM:CONSOLE'
+          & cmd.exe /d /s /c $pathTestCmd
+          if ($LASTEXITCODE -ne 0) { throw 'Native SDK leased path control compilation failed' }
+          $pathTestRoot = Join-Path $env:RUNNER_TEMP 'v3-sdk-path-fresh'
+          if (Test-Path $pathTestRoot) { throw 'SDK path test directory is not fresh' }
+          New-Item -ItemType Directory -Path $pathTestRoot | Out-Null
+          & $pathTestExe $pathTestRoot
+          if ($LASTEXITCODE -ne 0) { throw 'Native SDK leased path controls failed' }
+          if (@(Get-ChildItem -LiteralPath $pathTestRoot -Force).Count -ne 0) { throw 'SDK path test did not remove its synthetic files' }
+          Remove-Item -LiteralPath $pathTestRoot -Force
+
+      - name: Compile and run original P4 research regressions on MSVC Win32 and x64
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = @(& $vswhere -latest -products '*' -property installationPath)[0]
+          $devcmd = Join-Path $vs 'Common7/Tools/VsDevCmd.bat'
+          if (-not (Test-Path -LiteralPath $devcmd)) { throw 'MSVC developer environment unavailable' }
+          $source = (Resolve-Path 'tests/v3_shadow/test_pulse_research.cpp').Path
+          $gridSource = (Resolve-Path 'tests/v3_shadow/test_single_grid_role.cpp').Path
+          $gridTotals = @{}
+          foreach ($arch in @('x86','x64')) {
+            $work = Join-Path $env:RUNNER_TEMP ("v3-p4-"+$arch)
+            New-Item -ItemType Directory -Path $work -ErrorAction Stop | Out-Null
+            Push-Location $work
+            try {
+              $cmd = '"' + $devcmd + '" -no_logo -arch=' + $arch + ' -host_arch=x64 && cl /nologo /std:c++17 /EHsc /W4 /O2 "' + $source + '" /Fe:p4.exe /link /SUBSYSTEM:CONSOLE'
+              & cmd.exe /d /s /c $cmd
+              if ($LASTEXITCODE -ne 0) { throw "P4 MSVC compilation failed for $arch" }
+              $lines = @(& ./p4.exe)
+              $code = $LASTEXITCODE
+              $lines | Write-Host
+              if ($code -ne 0 -or @($lines | Where-Object { $_ -match '^TOTAL [1-9][0-9]* PASS$' }).Count -ne 1) { throw "P4 original regression failed for $arch" }
+              Write-Host ("SMART_TEMPO_P4_MSVC_ORIGINAL_"+$arch+"=PASS")
+              $gridCmd = '"' + $devcmd + '" -no_logo -arch=' + $arch + ' -host_arch=x64 && cl /nologo /std:c++17 /EHsc /W4 /O2 "' + $gridSource + '" /Fe:grid.exe /link /SUBSYSTEM:CONSOLE'
+              & cmd.exe /d /s /c $gridCmd
+              if ($LASTEXITCODE -ne 0) { throw "Original single-grid MSVC compilation failed for $arch" }
+              $gridLines = @(& ./grid.exe)
+              $gridCode = $LASTEXITCODE
+              $gridLines | Write-Host
+              $gridTotal = @($gridLines | Where-Object { $_ -match '^TOTAL [1-9][0-9]* PASS$' })
+              if ($gridCode -ne 0 -or $gridTotal.Count -ne 1) { throw "Original single-grid regression failed for $arch" }
+              if ($arch -eq 'x86') { $gridTotals['x86'] = $gridTotal[0] }
+              elseif ($gridTotals['x86'] -cne $gridTotal[0]) { throw 'Single-grid assertion extent differs across architectures' }
+              Write-Host ("SMART_TEMPO_GRID_MSVC_ORIGINAL_"+$arch+"=PASS")
+            } finally { Pop-Location; Remove-Item -LiteralPath $work -Recurse -Force }
+          }
+
+      - name: Compile and run original front-end repair controls on MSVC Win32 and x64
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = @(& $vswhere -latest -products '*' -property installationPath)[0]
+          $devcmd = Join-Path $vs 'Common7/Tools/VsDevCmd.bat'
+          if (-not (Test-Path -LiteralPath $devcmd)) { throw 'MSVC developer environment unavailable' }
+          $source = (Resolve-Path 'tests/v3_shadow/test_frontend_trial.cpp').Path
+          foreach ($arch in @('x86','x64')) {
+            $work = Join-Path $env:RUNNER_TEMP ("v3-frontend-controls-"+$arch)
+            New-Item -ItemType Directory -Path $work -ErrorAction Stop | Out-Null
+            Push-Location $work
+            try {
+              $cmd = '"' + $devcmd + '" -no_logo -arch=' + $arch + ' -host_arch=x64 && cl /nologo /std:c++17 /EHsc /W4 /O2 "' + $source + '" /Fe:frontend.exe /link /SUBSYSTEM:CONSOLE'
+              & cmd.exe /d /s /c $cmd
+              if ($LASTEXITCODE -ne 0) { throw "Original front-end MSVC compilation failed for $arch" }
+              $lines = @(& ./frontend.exe)
+              $code = $LASTEXITCODE
+              $lines | Write-Host
+              if ($code -ne 0 -or @($lines | Where-Object { $_ -match '^TOTAL [1-9][0-9]* PASS / 0 FAIL$' }).Count -ne 1) { throw "Original front-end controls failed for $arch" }
+              Write-Host ("SMART_TEMPO_FRONTEND_MSVC_ORIGINAL_"+$arch+"=PASS")
+            } finally { Pop-Location; Remove-Item -LiteralPath $work -Recurse -Force }
+          }
+
+      - name: Compile and run original role and phase-path controls on MSVC Win32 and x64
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = @(& $vswhere -latest -products '*' -property installationPath)[0]
+          $devcmd = Join-Path $vs 'Common7/Tools/VsDevCmd.bat'
+          if (-not (Test-Path -LiteralPath $devcmd)) { throw 'MSVC developer environment unavailable' }
+          # Exact donor's isolated original C++ controls; no R03 host activation.
+          $totals = @{}
+          foreach ($name in @('test_phase_path','test_shadow')) {
+            $source = (Resolve-Path ("tests/v3_shadow/"+$name+".cpp")).Path
+            foreach ($arch in @('x86','x64')) {
+              $work = Join-Path $env:RUNNER_TEMP ("v3-role-"+$name+"-"+$arch)
+              New-Item -ItemType Directory -Path $work -ErrorAction Stop | Out-Null
+              Push-Location $work
+              try {
+                $cmd = '"' + $devcmd + '" -no_logo -arch=' + $arch + ' -host_arch=x64 && cl /nologo /std:c++17 /EHsc /W4 /O2 "' + $source + '" /Fe:control.exe /link /SUBSYSTEM:CONSOLE'
+                & cmd.exe /d /s /c $cmd
+                if ($LASTEXITCODE -ne 0) { throw "Role/phase MSVC compilation failed for $name/$arch" }
+                $lines = @(& ./control.exe)
+                $code = $LASTEXITCODE
+                $lines | Write-Host
+                $total = @($lines | Where-Object { $_ -match '^TOTAL [1-9][0-9]*/[1-9][0-9]*$' })
+                if ($code -ne 0 -or $total.Count -ne 1) { throw "Original role/phase control failed for $name/$arch" }
+                $match = [regex]::Match($total[0], '^TOTAL ([1-9][0-9]*)/([1-9][0-9]*)$')
+                if (-not $match.Success -or $match.Groups[1].Value -cne $match.Groups[2].Value) { throw "Original role/phase count failed for $name/$arch" }
+                if (@($lines | Where-Object { $_ -match '^PASS ' }).Count -ne [int]($match.Groups[1].Value)) { throw "Original control assertion count mismatch for $name/$arch" }
+                if ($arch -eq 'x86') { $totals[$name] = $total[0] }
+                elseif ($totals[$name] -cne $total[0]) { throw "Role/phase assertion extent differs across architectures: $name" }
+                Write-Host ("SMART_TEMPO_ROLE_MSVC_ORIGINAL="+$name+";ARCH="+$arch+";"+$total[0]+";SCOPE=ISOLATED_CPP_NOT_FOOBAR_R03")
+              } finally { Pop-Location; Remove-Item -LiteralPath $work -Recurse -Force }
+            }
+          }
+
+      - name: Run real Win32 foobar2000 decoder with no-write fixture leases
+        shell: pwsh
+        run: |
+          ./tests/run_smart_tempo_v3_native_probe.ps1 -Architecture Win32 -ComponentDll 'build/v3-host/Win32/foo_smart_tempo.dll' -CorpusRoot $env:V3_CORPUS -OutputPath (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-Win32.json') -EngineSha $env:V3_ENGINE_SHA
+
+      - name: Audit exact Win32 native receipts without reference labels
+        shell: pwsh
+        run: |
+          & $env:V3_PYTHON_EXE tools/audit_smart_tempo_v3_probe_receipts.py --manifest (Join-Path $env:V3_CORPUS 'input_manifest.json') --run (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-Win32.json')
+          if ($LASTEXITCODE -ne 0) { throw 'Win32 v3 host receipt audit failed' }
+
+      - name: Run real x64 foobar2000 decoder with no-write fixture leases
+        shell: pwsh
+        run: |
+          ./tests/run_smart_tempo_v3_native_probe.ps1 -Architecture x64 -ComponentDll 'build/v3-host/x64/foo_smart_tempo.dll' -CorpusRoot $env:V3_CORPUS -OutputPath (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-x64.json') -EngineSha $env:V3_ENGINE_SHA
+
+      - name: Audit exact x64 native receipts without reference labels
+        shell: pwsh
+        run: |
+          & $env:V3_PYTHON_EXE tools/audit_smart_tempo_v3_probe_receipts.py --manifest (Join-Path $env:V3_CORPUS 'input_manifest.json') --run (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-x64.json')
+          if ($LASTEXITCODE -ne 0) { throw 'x64 v3 host receipt audit failed' }
+
+      - name: Audit paired Win32 x64 terminal source and observed-frame parity
+        shell: pwsh
+        run: |
+          & $env:V3_PYTHON_EXE tools/audit_smart_tempo_v3_probe_receipts.py --manifest (Join-Path $env:V3_CORPUS 'input_manifest.json') --run (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-Win32.json') --paired-x64 (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-x64.json') --ci-run-id $env:GITHUB_RUN_ID --ci-run-attempt $env:GITHUB_RUN_ATTEMPT --qualification-sha $env:GITHUB_SHA --scorecard-projection-output (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-scorecard-projection.json')
+          if ($LASTEXITCODE -ne 0) { throw 'Win32/x64 paired v3 source/decision parity failed' }
+          $projection = Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-scorecard-projection.json'
+          if (-not (Test-Path -LiteralPath $projection -PathType Leaf)) { throw 'Audited scorecard projection missing' }
+          Write-Host 'SMART_TEMPO_V3_SCORECARD_PROJECTION=V3_PAIR_ONLY'
+
+      - name: Run first ten balanced public musical shards through original v3 hosts
+        shell: pwsh
+        run: |
+          # All ten original V3 shards remain mandatory; no historical comparator.
+          foreach ($shard in @(5,0,1,2,3,4,6,7,8,9)) {
+            $corpus = Join-Path $env:V3_MUSIC_CORPUS ('shard-{0:D2}' -f $shard)
+            $manifest = Join-Path $corpus 'input_manifest.json'
+            $sha = (Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash.ToLowerInvariant()
+            foreach ($arch in @('Win32','x64')) {
+              ./tests/run_smart_tempo_v3_native_probe.ps1 -Architecture $arch -ComponentDll "build/v3-host/$arch/foo_smart_tempo.dll" -CorpusRoot $corpus -OutputPath (Join-Path $corpus "music-v3-$arch.json") -EngineSha $env:V3_ENGINE_SHA -MusicManifestSha $sha
+            }
+          }
+          & $env:V3_PYTHON_EXE tools/score_smart_tempo_v3_music_batch.py --root $env:V3_MUSIC_CORPUS --v3-only --run-id $env:GITHUB_RUN_ID --attempt $env:GITHUB_RUN_ATTEMPT --qualification-sha $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Independent native V3 musical evidence rejected' }
+
+      - name: Score complete current-run native v3 matrix
+        shell: pwsh
+        run: |
+          $refs = Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-references.json'
+          & $env:V3_PYTHON_EXE tools/generate_smart_tempo_v3_corpus.py --post-run-references $refs
+          if ($LASTEXITCODE -ne 0) { throw 'Post-run reference label generation failed' }
+          $referencesSha = (Get-FileHash -LiteralPath $refs -Algorithm SHA256).Hash.ToLowerInvariant()
+          & $env:V3_PYTHON_EXE tools/score_smart_tempo_v3_native_matrix.py --v3-only --manifest (Join-Path $env:V3_CORPUS 'input_manifest.json') --references $refs --manifest-sha256 $env:V3_MANIFEST_SHA256 --references-sha256 $referencesSha --v3-win32 (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-Win32.json') --v3-x64 (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-x64.json') --projection (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-scorecard-projection.json') --ci-run-id $env:GITHUB_RUN_ID --ci-run-attempt $env:GITHUB_RUN_ATTEMPT --qualification-sha $env:GITHUB_SHA --output (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-native-scorecard.json')
+          if ($LASTEXITCODE -ne 0) { throw 'Complete current-run native V3 scorecard rejected' }
+
+      - name: Assert source-only and no uploaded-artifact boundary
+        shell: pwsh
+        run: |
+          $forbidden = @(git ls-files | Where-Object { $_ -match '\.(exe|dll|lib|pdb|wav|flac|mp3|zip)$' })
+          if ($forbidden.Count -gt 0) { throw ('Disallowed tracked binary/media: ' + ($forbidden -join ', ')) }
+          Write-Host 'SMART_TEMPO_V3_NATIVE_RECEIPTS=WIN32_X64_AUDITED'
+          Write-Host 'SMART_TEMPO_V3_ARCHITECTURE_PARITY=TERMINAL_SOURCE_AND_OBSERVED_FRAMES_AUDITED'
+          Write-Host 'SMART_TEMPO_V3_INDEPENDENT_SCORECARD=SYNTHETIC_24_OBSERVATIONS_AUDITED'
+          Write-Host 'SMART_TEMPO_V3_ORIGINAL_RELEASE_COMPARISON=NOT_RUN'
+          Write-Host 'SMART_TEMPO_V3_PRODUCT_ACCEPTANCE=NOT_ATTESTED'
+

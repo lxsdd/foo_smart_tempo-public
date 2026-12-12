@@ -1,0 +1,235 @@
+# Smart Tempo 3.0 independent qualification protocol
+
+Status: frozen qualification inputs and metrics, **NOT_RUN** on a native host.
+This document records the comparison protocol before any Win32/x64 v3 run.
+It does not claim musical superiority or product acceptance.
+
+## Candidate pin and separation
+
+- Qualified donor input: current public CHAT PR #45 commit `1690b8a8b880daec3dcf2bf3b07ad3879dea0d4e`, Git root tree `2193ebaa04aa87d73901f42990b94e5b82f93bb4`, and `tests/v3_shadow/` donor subtree `e2e259d83b7f746823435b2f6aa43720c750f627` (80 entries). The PR46 qualification tree imports only six reviewed source/test blobs changed since the prior candidate `54727bed1dfdfe9bcd018159f15be71b29756c1f`; its resulting subtree is `2344b428b24b32a74b6625fcdfa4a16f0e5a914d` (79 entries). PR46 retains its qualification-specific README and excludes CHAT-only `FULL_ENGINE_REVIEW.md`, source workflow changes and donor history.
+- The six imported files are `fixture_path_policy.hpp`, `foobar_leased_shadow_candidate.hpp`, `foobar_shadow_capture_candidate.hpp`, `rhythm_host_receipt.hpp`, `test_fixture_path_policy.cpp` and `test_section_capture.cpp`. They add actual decoder subsong cardinality/ID checks before and after capture, route the isolated probe through the direct SDK decoder, and preserve receipt doubles at round-trip precision. No production analyzer, selection algorithm, Legacy path, binary, audio, private data or workflow from CHAT is imported.
+- Independent source review covered these six changes and their callers in the lease/capture/receipt path, the pinned SDK `input.h`, `playlist_loader.cpp` and `input_helpers.cpp`, plus the existing receipt auditor and exact native workflow. The former playlist loader's simple callback creates a metadb hint list and submits browse hints; the helper's default info hook calls `metadb_io::hint_reader`. Both conflict with the no-write probe contract. The imported code directly opens the original `input_decoder` from the already admitted canonical fixture path and reads the actual decoder subsong count and ID both before initialization and after capture. This confirms the no-write risk in the previous adapter; it does not prove that this was the sole cause of the earlier generic host failure.
+- Exact donor CI run [#47940886022](https://github.com/lxsdd/foo_smart_tempo-public/actions/runs/47940886022): GCC job 147053783390 and Clang job 147053783628 each passed the original 41/41 portable suites and 9,755 assertions under ASan/UBSan. Run artifacts: zero. The separate inherited `source` job 147053784266 failed at the frozen Legacy Win32 diagnostic/no-write gate; that failure is not v3 evidence.
+- Receiver baseline run [#47942439052](https://github.com/lxsdd/foo_smart_tempo-public/actions/runs/47942439052), native job 147059144307, passed checkout, exact source/subtree fence, overlay, Python 3.13 selection, frozen qualification tests, corpus generation and native build gates; Win32 stopped in host capture with sanitized stage `fixture_capture_failed`, so x64 and receipt audits were skipped. No artifacts. The underlying exception is intentionally not exposed by the sanitizer and remains unproven.
+- The precision regression has a measurable before/after outcome: the actual-capture serializer previously used 12 significant digits, which the exact source-ledger check rejects for a nontrivial measured BPM; 17 digits preserve the emitted double and pass the positive path. The donor's portable run above exercised this positive/negative regression. This is a receipt-integrity result, not an accuracy or performance gain.
+- CPU/wall/RSS and native before/after decoder measurements are **NOT_MEASURED**: the imported candidate has not yet completed either original-host architecture. The exact PR46 native job must pass Win32 and x64 and produce audited ephemeral receipts before any native qualification claim; paired Legacy superiority and independent musical/product acceptance remain separate.
+- The agent reviewed the changed host adapter and its pinned SDK interfaces independently. A separate second reviewer is not available in this block; the broader independent review remains **OPEN/PENDING** under the live Controller definition of done. Existing review evidence is reused but is not treated as independent PR46 native acceptance.
+
+## Native runner action policy
+
+- The owner-provided Actions annotation for run `47903526544` says
+  `actions/setup-python@v5` is denied by this repository's action policy; see
+  the owner handoff in [PR #45](https://github.com/lxsdd/foo_smart_tempo-public/pull/45#issuecomment-7496271291).
+- The configured `windows-2025-vs2026` hosted image already publishes Python
+  3.13 in its installed tool inventory. The v3 job therefore selects the
+  highest existing x64 3.13 interpreter from `RUNNER_TOOL_CACHE`, adds only
+  that directory to the step path, passes its full path through `GITHUB_ENV`,
+  invokes that exact executable for every native-job Python command, verifies
+  the selected version, and fails closed if it is absent. It does not download
+  or install Python or add an action. The separate registered workflow is
+  the only v3 job for qualification-branch pushes; the existing `source`
+  workflow keeps its prior gates on its existing triggers and does not run a
+  duplicate job on qualification-branch pushes.
+- At qualification SHA `2187489ad0849cb48b0c539aad1e542a3fedc28f`, native run
+  `47926592075` and source runs `47926595866` / `47926605843` ended in
+  `startup_failure`. At SHA `21ca451584f43df8285928dba7b5addf98413f2b`, the
+  native run selected and reported Python `3.13.17` successfully, then failed
+  because PowerShell's `Get-Command python.exe` yielded multiple cached
+  interpreters. Run `47928651436` failed in the preflight test step; the
+  original host decode steps were skipped and the artifact inventory was
+  empty. The follow-up pins the selected executable path explicitly. Native
+  qualification remains **NOT_RUN** until Win32 and x64 produce auditable
+  receipts.
+- At qualification SHA `e1dd9d0c1716c75207305d549470807e52836969`, exact v3
+  run `47932966649` passed preflight, Python, frozen corpus generation, SDK
+  and WTL setup, then failed compiling the isolated Win32 probe with C2062 at
+  `rhythm_tracking.hpp(27)`: the Windows SDK's empty `near` macro erased the
+  helper name; subsequent Winsock diagnostics cascaded. A qualification-only
+  `#undef near` shim did not fix the failure and has been removed. The reviewed
+  CHAT successor renames that internal helper mechanically and tests macro
+  preservation; its exact portable CI is still being checked. Native decoder
+  stages were skipped, so qualification remains **NOT_RUN**.
+
+## Frozen corpus
+
+`tools/generate_smart_tempo_v3_corpus.py` emits 12 deterministic 24-second,
+mono, signed PCM16, 16 kHz fixtures. The 12 cases cover fixed pulses at
+multiple rates, swing, syncopation, 5-beat accenting, 3:2 polyrhythm, a
+piecewise tempo change, a structural energy change, an ambiguous octave,
+silence and noise. Six are the development cohort and six the prospective
+cohort. Each carrier is named by numeric index; the engine input manifest
+contains only index, opaque case ID, cohort, format and hashes.
+
+Reference labels and beat grids are emitted to a different file only for
+post-run scoring. Neither this file nor BPM, class, beat-grid or segment
+fields may enter a fixture header, environment variable, decoder request,
+engine input, or selection code. The optional generated C++ header contains
+only fixture count, sample rate, channel count, frame count, WAV/PCM SHA-256
+and mono channel mask. WAVs, receipts and scorecards are ephemeral runner
+files and are not committed or uploaded.
+
+Seed: `0x53545633` (`1398036019`). Input manifest SHA-256:
+`8a88d0aa917d8dd749f1740018de324df16ac6cc6f1bcc15018e727be555707e`.
+Generator source SHA-256: `498a7697417aac6e05d0f1a17479fccc46c80b9b2f7edec4affffd72cce7c1c0`.
+Post-run reference manifest SHA-256:
+`25c26cbcf98c8750274a2cbfb799ec529f52c5ae063fd255214b52cc424433e7`.
+Generated input-only header SHA-256:
+`f9f93edeb09e48282ed5a3ae3749b736614bdd2f65606a069bb160e2dd1ba9d3`.
+All 12 WAV and normalized PCM hashes are carried in the generated manifest;
+the native run must log/reconcile these exact hashes before decoding.
+
+The prospective cohort is predeclared and receives no tuning feedback. Its
+labels are public in this repository, so it is **not a blind holdout**. No
+post-result tuning against it is permitted; genuinely independent musical
+acceptance remains a separate, owner-approved context and cannot use private
+music or references in public CI.
+
+## Frozen metrics and assumptions
+
+Scorecard version: `smart_tempo_v3_frozen_metrics_2026_12_05_v1`.
+
+- Exact tempo accuracy: absolute BPM error at most **0.20 BPM** for cases
+  with one fixed tempo. Report numerator, denominator and coverage separately.
+- Tempo-family result: count acceptable primary/secondary meter levels only
+  for the predeclared 3:2 and ambiguous-octave classes. Report octave errors
+  separately; a family match never counts as exact tempo accuracy.
+- Coverage: fraction of all fixtures with a selected BPM. A hold is an
+  explicit result, not a miss hidden from the denominator.
+- Safety: count wrong automatic selections and false accepts on both
+  no-tempo cases; report ambiguous-class choices independently. The report
+  separates wrong automatic selections from held exact-tempo cases and keeps
+  each case-class numerator/denominator visible.
+- Beat evidence: one-to-one beat event F1 with a **70 ms** event tolerance.
+  For a declared multi-grid ambiguity, report the best declared grid; for
+  piecewise tempo, score the combined, predeclared beat sequence.
+- Tempo change: compare each observed piecewise segment with its frozen
+  interval; report segment boundary errors against **250 ms** and absolute
+  BPM errors. Report observed/expected segment counts and the existing
+  boundary, BPM (±0.20), and joint-within-tolerance counts. A legitimate
+  piecewise hold has zero observed segment coverage; it is not a malformed
+  receipt or a successful segment decision. Do not treat a whole-track scalar
+  as success on this case.
+- Confidence and TSI: preserve actual values and compare their outcomes by
+  case class, including the number of receipts carrying each measurement.
+  No calibration threshold is invented here; no confidence or TSI superiority
+  is inferred without a separate frozen calibration plan.
+- Resources: report actual CPU ms, wall ms, peak RSS bytes and decoded frame
+  count per run, then medians by architecture/variant. A synthetic timing
+  alone is not a performance acceptance claim.
+- Pairing and parity: require the same PCM SHA for Legacy/v3; report Win32
+  and x64 decisions independently and exact parity counts. Do not pool
+  architectures to hide a failure.
+
+These are measurement definitions, not new production thresholds or a
+release acceptance bar. A complete report must show every case, every hold,
+every wrong/false accept and both architectures. Do not tune a candidate,
+threshold or scorecard after examining prospective outcomes.
+
+## Provenance and adversarial rejection
+
+For every accepted run, native evidence must tie the actual decoded source ID
+and index to the terminal selected source ID and index. Equal BPM is not
+identity. A held output has no selected source or BPM. Missing provenance,
+changed PCM hash, duplicate run/case IDs, incomplete architecture matrix,
+stale receipts and same-BPM source/index substitution are hard scorecard
+errors. Metadata, filenames, labels and source-path strings are not inputs.
+
+The current Python tests validate deterministic fixture bytes, separated
+labels, complete paired-run shape, strict source identity, and adversarial
+rejection. They are qualification-contract tests only; they do not execute
+the C++ engine or an original foobar2000 host.
+
+`tools/audit_smart_tempo_v3_probe_receipts.py` separately validates the raw
+isolated-host receipt envelope before any post-run scoring: exact fixture and
+PCM hashes, native frame count/EOF, eight ordered views, candidate IDs/BPMs/
+matched frames against indexed boards, terminal view/index/object identity,
+local window evidence against segment beats, explicit no-write state, and
+runner CPU/wall/RSS records. It rejects path/title/artist/genre fields and
+incomplete or substituted evidence. Its seven positive/negative synthetic
+contract tests pass locally. This is structural receipt validation only: it
+does not execute a host, prove that a decoder item reached a product writer,
+or provide a Legacy comparison. No receipt or timing was fabricated as native
+evidence.
+
+## Current source pin and review boundary
+
+PR #46 pins the reviewed CHAT commit `1690b8a8b880daec3dcf2bf3b07ad3879dea0d4e`
+(full tree `269f4dc813eae3f7a6f07fe4a8744d8b5636da02`) and imports only the
+78 source/test files with exact upstream blob identities. CHAT prose is
+excluded; the qualification-specific sanitized README is retained. The
+engine is a research candidate, not an accepted product engine. Source
+verification does not grant binary redistribution clearance; issue #2
+remains open.
+
+The registered exact-branch push workflow exercises only the isolated v3
+capture probe on synthetic fixtures and audits receipts without labels. It
+is not the Legacy comparison or accuracy scorecard. Process CPU/wall/RSS
+are collected for each isolated host invocation; they include host startup
+and are not an engine-only performance claim. Native cancellation,
+metadata/CUE/mixed-selection safety, paired Legacy/v3 scoring and independent
+musical holdout remain separate qualification work.
+
+## CI registration status
+
+The live controller route registers the visible required check
+`Smart Tempo v3 Win32 x64 native No-Write host evidence` for job ID
+`smart-tempo-v3-qualification`, with `qualification_status=NOT_RUN`.
+The workflow runs only on pushes to
+`work/smart-tempo-v3-qualification`, checks out `github.sha`, and asserts
+the matching `GITHUB_SHA`. The inherited `source` workflow is not the v3
+qualification workflow; its Legacy failure is not a v3 result. This
+qualification protocol does not modify the private registry or dispatch a
+workflow.
+
+
+
+## Independent review and diagnostic follow-up — 8 December 2026
+
+Live PR20 at `c45b2dc49aa1da49bd73bbe77504d6b2e29963d4` adds the binding whole-code / architecture DoD. This is an incremental review record, not a claim that the complete product review is finished. The current receiving baseline is PR46 `3e23ef30997090cb0dfb92e030a5d981b5356e84`; independently revalidated donor is PR45 `1690b8a8b880daec3dcf2bf3b07ad3879dea0d4e`, reviewed v3 subtree `2344b428b24b32a74b6625fcdfa4a16f0e5a914d`.
+
+For the failing original-host path, reviewed the actual branch workflow/pin fence and overlay, isolated probe TU, fixture lease and identity fence, direct SDK decoder adapter, receipt writer, PowerShell host lifecycle/fixture copy/hash/cleanup and workflow contract tests. The exact failing Win32 evidence is run `47948303064`, job `147079442917`: SDK/dependency and Win32/x64 probe builds and native lease adversarial checks passed; Win32 stopped on the first manifest fixture with the generic sanitized `fixture_capture_failed` marker. The x64 decoder and receipt audits were skipped; zero artifacts. The existing marker conflates fixture/lease setup, SDK path binding, decoder open, actual PCM capture and post-capture checks. That diagnostic gap is CONFIRMED; the host decoder root cause remains UNKNOWN (not a proven defect in a particular stage).
+
+The qualification-only overlay now assigns fixed stage codes around those original operations and reports only the synthetic fixture index plus an allow-listed code. It does not emit exception text, SDK or filesystem paths, titles, labels, BPM references, or telemetry; does not alter the pinned engine subtree, decoder selection, fixture data, lease/write fences or acceptance criteria. New static positive/negative contract coverage checks overlay ordering, hash verification, stage allow-list and sanitized reporting. Native compilation/decoder execution of this candidate and its before/after behavior remain pending the exact resulting PR46 run. Runtime/CPU/RSS and analytical metrics are **NOT_MEASURED**; this diagnostic-only change claims no performance or accuracy improvement.
+
+This block also rechecked product `AGENTS.md`, the v3 product contract and existing frozen corpus/scorecard rules. The full cross-module engine, UI, lifecycle, resource, and safety review is continuing incrementally; an independent second review is OPEN/PENDING. No owner/hardware/license/product acceptance is inferred.
+
+
+## Static contract correction — 8 December 2026
+
+The first candidate run, exact PR46 push run `47951315526` / job `147089830128` on `e2d8496bfc0f8eb0f4cae490c5c59876749829a2`, failed in the workflow-contract test step before corpus generation, SDK checkout, compilation or native execution. Two existing assertions still expected the pre-instrumentation no-argument `verify_decoder()` calls and the old generic PowerShell error string. Both expectations were stale after introducing explicit before/after stage names and the synthetic fixture index. The contract tests now assert those actual stage calls and the sanitized index-bearing message. This is a test expectation correction; it is not evidence that the host-capture failure was fixed. Native execution remains NOT_RUN; artifact count was zero.
+
+
+## Lease identity substage isolation — 8 December 2026
+
+Run `47951689455` / job `147091134976` isolates the Win32 failure to the first `FixtureLease::verify_current()` after successful lease construction, at fixture index 0. The SDK path and decoder were not reached. This is an observation about the actual host run; the failing identity subcheck is still UNKNOWN. The separate native lease suite passed its positive stream/read/rewind checks and negative write/delete, binding, extent and hardlink checks on that run. The artifact API returned `total_count=0`.
+
+The next qualification-only overlay adds fixed callbacks before each existing directory, leased-file and reopened-path identity/final-path check so the next native failure identifies only the failing contract stage. Every original check and the no-write share/identity/NTFS requirements stay in force. The overlay is copied only after the unchanged engine subtree pin is asserted and is hash-checked before any tests/build. This is diagnostic instrumentation; no confirmed lease defect or performance/accuracy improvement is claimed yet. Native execution and any root-cause correction remain pending.
+
+
+## Reopened handle identity failure — 8 December 2026
+
+Exact v3 run `47953250867` / job `147096559147` passed static contracts, both architecture builds, native lease positive/negative controls, then failed on Win32 fixture 0 at `reopened_file_identity`. Thus directory identity, directory path, leased-file identity/path, reopening the fixture path and reopened-path canonical-path verification all passed. The last executed check compared the reopened handle identity with the held lease identity; the reason among volume, file index, extent, link count or type flags is not exposed by that marker. x64/receipt audits were skipped and exact artifact inventory was zero.
+
+The next candidate emits a fixed label before the read and before each existing identity-field comparison, retaining the original final `same_identity` guard and error. This does not change the identity contract and does not yet establish which field differs or why. No fix or performance/accuracy improvement is claimed. The first run of this overlay, `47954829100`, failed the static contract suite before corpus generation: the existing static assertion still required the established `reopened_file_identity` marker. The check was restored immediately before the new field-specific markers; it has no decision effect because each subsequent fixed marker replaces it before its own operation. No native host step ran. The exact artifact inventory was zero.
+
+The next exact native run `47955174899` / job `147103191016` passed the restored static contract suite, deterministic corpus/receipt checks, both SDK builds, both isolated probe-DLL builds and native lease positive/negative controls. Win32 original-host capture then stopped on `reopened_device_flag_compare`; x64 and receipt audits were skipped. The artifact inventory was zero. This confirms a difference in the collapsed disk classification, but not its underlying cause. The next overlay separately compares the fixed Win32 `GetFileType` result and `FILE_ATTRIBUTE_DEVICE` bit while retaining the existing complete identity comparison. It emits no values or paths and changes no admission condition. In this run, the `GetFileType` and device-attribute field comparisons passed, but the combined `reopened_device_flag_compare` marker remained. A marker was added immediately before the final `same_identity` guard. The `reopened_full_identity_guard` result still does not prove that comparison threw, because later operations could inherit the last marker. Review found missing completion markers around lease checks and the adjacent host guard calls. The next overlay adds those fixed markers so the reported stage tracks the failing operation rather than the last completed one. The following run `47958390346` / job `147114103746` passed the static/corpus checks, both SDK and probe-DLL builds, and native lease controls; it then stopped at `lease_verify_initial_complete`, meaning the initial lease check returned before the next callback. x64 and receipt audits were skipped, with zero artifacts. A fixed `guarded_receipt_entry` marker now brackets entry into the next unmarked adapter call; the exact thrown cause remains unknown.
+
+Run `47959163623` / job `147116738955` passed the static/corpus checks, both SDK and probe-DLL builds, and native lease controls, then failed at `guarded_receipt_entry` before the capture callback. This run therefore did not reach decoderopen or PCM capture. The isolated reviewed function `guarded_receipt` performs contract validation, stream rewind, initial byte/WAV/PCM admission and hashing before invoking the callback; its pinned source had no stage markers. Qualification-only copies now label each fixed step in that boundary and the admission routine. The validations, byte limits, hashes and callback ordering remain intact; no exception text or media data is recorded. x64 and receipt audits were skipped, and artifacts remained zero.
+
+The first run with the receipt/admission overlay, `47962207673` / job `147127182178`, passed the 16 qualification-foundation tests and 8 receipt-audit tests, then failed one static contract assertion because the new overlay invokes its callback through `stage(...)`, not `diagnostic(...)`. The build and native gates were skipped; the artifact inventory was zero. The assertion now checks the actual callback wrapper. No qualification or host result is inferred.
+
+The next exact native run is required to identify the field before deciding whether a source change is justified.
+
+## 8 December 2026 — confirmed corpus/decoder fingerprint contract defect
+
+At qualification SHA `3a2f18729c3bd0202231a1bf754fc25fc2fefe32`, exact native run #47963971013 / job 147133128563 built the pinned SDK and both isolated Win32/x64 probe DLLs; lease identity, write/delete, stale-source, extent/hardlink and cleanup adversarial controls passed. Real Win32 host execution failed at the combined fixture digest comparison for index 0; x64 and receipt audits were skipped, artifacts 0. This is a failed native evidence run, not qualification.
+
+Independent source review compared `tools/generate_smart_tempo_v3_corpus.py`, `tests/v3_shadow/pcm_digest.hpp` at the pinned engine and the qualification-only `fixture_admission.hpp`. The corpus declared `pcm_sha256 = SHA256(raw signed PCM16 bytes)`; the native admission and engine receipt contract hashes normalized interleaved IEEE-754 float32 samples. Thus the expected PCM identity used a different byte domain than the value emitted by the engine. The combined native marker does not independently reveal whether the WAV or PCM comparison triggered; the file-side hash path is separately source-consistent, but the next exact native run must verify that the PCM mismatch was the blocking comparison.
+
+Correction in this tranche: the deterministic generator now hashes the exact normalized little-endian float32 samples, while the WAV SHA still binds all PCM16 carrier bytes. Foundation regression now checks the float32 contract and rejects equivalence with raw PCM16 hashing; malformed odd-byte input is rejected. Labels remain in the separate post-run manifest and do not enter generated engine inputs. Frozen scoring tolerances and metrics are unchanged.
+
+Baseline outcome: fixture 0 failed before capture/receipt (0 native receipts, no x64); resource/performance and musical accuracy NOT_MEASURED. Candidate evidence is pending the automatic exact-branch run. A successful next run would demonstrate native admission/capture progression and positive receipts, not analytical superiority. Full code/architecture review is incremental and OPEN/PENDING; independent second review unavailable. No native before/after performance comparison is claimed.
+
+The exact follow-up run #47966032298 / job 147139978364 on candidate SHA `fe39c2a4ee63575e295040137fd43e386d891c17` passed all 17 foundation tests, 8 receipt-audit tests and 13 workflow-contract tests, generated 12 inputs (384,000 frames each), built both pinned SDK libraries and both isolated Win32/x64 probe DLLs, and passed the native file-lease positive/negative controls. The Win32 original-host probe advanced past WAV/PCM digest admission and failed at sanitized stage `sdk_path_admission` for fixture index 0. Receipt audits and x64 decoder were skipped; zero artifacts. The previous candidate failed at the combined digest gate. This is a concrete pipeline-stage advance only; still no decoder receipt, tempo result, or performance measurement.
+
+Independent review of the exact SDK caller and local guard shows `filesystem::g_get_canonical_path` output is immediately parsed by the deliberately narrow `sdk_local_path` contract and compared to the leased absolute file path. The failure stage alone does not distinguish parser rejection from unequal accepted path. Next change adds only sanitized markers around those two existing operations and a static contract regression. It does not broaden accepted path forms or relax source/lease identity. Full product review, second review and native qualification remain OPEN/PENDING; CPU/wall/RSS and musical accuracy remain NOT_MEASURED.
