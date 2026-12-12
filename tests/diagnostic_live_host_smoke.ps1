@@ -326,6 +326,11 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
     foreach ($file in $files) { if ((Stamp $file) -cne $baseline[$file]) { throw 'File changed after blocked Update handler' } }
     if ($V3Preview) {
       if ($rows -ne $minimum) { throw 'V3 preview exact result row count mismatch' }
+      $mapping=(Get-Content -LiteralPath ($inputFile+'.v3-global-mapping') -Raw)
+      if ($mapping -cnotin @('LOCAL','OTHER_PROVIDER','DIFFERENT_PATH','NO_NATIVE')) {
+        throw 'Missing sanitized SDK resolver observation'
+      }
+      Write-Host ("V3_SDK_GLOBAL_MAPPING_{0}_{1}={2}" -f $Architecture,$label,$mapping)
       $identity=$inputFile+'.v3-preview-native-identity'
       if (-not (Test-Path -LiteralPath $identity -PathType Leaf) -or
           (Get-Content -LiteralPath $identity -Raw) -cne 'PASS') {

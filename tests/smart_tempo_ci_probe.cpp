@@ -1709,6 +1709,33 @@ void CALLBACK run_ci_probe(HWND, UINT, UINT_PTR timer, DWORD) {
             if (!fixture.matches(g_ci_fixture.c_str())) {
                 write_ci_status(L".native-probe-failed", "FIXTURE_IDENTITY"); return;
             }
+            // The global resolver was the failing path. Observe its outcome
+            // separately, never using a different mapping to open this track.
+            pfc::string8 global, resolved;
+            filesystem::g_get_canonical_path(path.get_ptr(), global);
+            const auto* mapping = "NO_NATIVE";
+            if (!global.is_empty() && filesystem::g_get_native_path(global.get_ptr(), resolved, fb2k::noAbort)
+                    && !resolved.is_empty()) {
+                const pfc::stringcvt::string_wide_from_utf8 wide(resolved.get_ptr());
+                if (std::wcscmp(wide.get_ptr(), g_ci_fixture.c_str()) == 0) {
+                    mapping = filesystem::getLocalFS()->is_our_path(global.get_ptr()) ?
+                        "LOCAL" : "OTHER_PROVIDER";
+                } else {
+                    mapping = "DIFFERENT_PATH";
+                }
+            }
+            write_ci_status(L".v3-global-mapping", mapping);
+            // These inputs must be rejected before any external I/O.
+            for (const char* disallowed : {"relative.wav", "https://invalid.invalid/track.wav",
+                     "unpack://invalid", "file://C:relative.wav", "file://C:\\test.wav:stream",
+                     R"(file://\\server\share\audio.wav)"}) {
+                smart_tempo::v3::NativeInput negative;
+                const auto* refusal = negative.admit(disallowed, fb2k::noAbort);
+                if (!refusal || (std::strcmp(refusal, "NOT_NATIVE") &&
+                                 std::strcmp(refusal, "NOT_LOCAL_DRIVE"))) {
+                    write_ci_status(L".native-probe-failed", "PREVIEW_NEGATIVE"); return;
+                }
+            }
             auto decoder = fixture.open_decoder(fb2k::noAbort);
             const bool cue = g_ci_fixture.size() >= 4 &&
                 _wcsicmp(g_ci_fixture.c_str()+g_ci_fixture.size()-4, L".cue") == 0;
