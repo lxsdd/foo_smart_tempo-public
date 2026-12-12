@@ -10,6 +10,8 @@ import tempfile
 import unittest
 import struct
 import wave
+import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -149,6 +151,38 @@ class QualificationFoundationTests(unittest.TestCase):
         self.assertNotEqual(gen.normalized_float32_pcm_sha256(raw_pcm), hashlib.sha256(raw_pcm).hexdigest())
         with self.assertRaisesRegex(ValueError, "sample-aligned"):
             gen.normalized_float32_pcm_sha256(raw_pcm + b"\x00")
+
+    def test_cli_withholds_reference_manifest_until_explicit_postrun_phase(self):
+        output = self.root / "cli-inputs"
+        header = self.root / "cli-header.hpp"
+        references = self.root / "post-run-references.json"
+        script = str(ROOT / "tools/generate_smart_tempo_v3_corpus.py")
+        generated = subprocess.run(
+            [sys.executable, script, str(output), "--header", str(header)],
+            check=False, capture_output=True, text=True,
+        )
+        self.assertEqual(generated.returncode, 0, generated.stderr)
+        self.assertTrue((output / "input_manifest.json").is_file())
+        self.assertTrue(header.is_file())
+        self.assertFalse(references.exists())
+        manifest_bytes = (output / "input_manifest.json").read_bytes()
+        wav_hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                      for p in (output / "inputs").glob("*.wav")}
+        self.assertEqual(len(wav_hashes), len(self.inputs["fixtures"]))
+        self.assertNotRegex(header.read_text(encoding="utf-8"), r"(?i)bpm|reference|beat_grid|class|tempo_label")
+
+        emitted = subprocess.run(
+            [sys.executable, script, "--post-run-references", str(references)],
+            check=False, capture_output=True, text=True,
+        )
+        self.assertEqual(emitted.returncode, 0, emitted.stderr)
+        self.assertEqual(json.loads(references.read_text(encoding="utf-8")), self.refs)
+        self.assertEqual((output / "input_manifest.json").read_bytes(), manifest_bytes)
+        self.assertEqual(
+            {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+             for p in (output / "inputs").glob("*.wav")},
+            wav_hashes,
+        )
 
     def test_expected_corpora_and_metric_definitions_are_pinned(self):
         cohorts = {x["cohort"] for x in self.inputs["fixtures"]}

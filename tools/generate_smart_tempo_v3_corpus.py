@@ -169,13 +169,20 @@ def wav_for(pcm: bytes) -> bytes:
     return sink.getvalue()
 
 
+def reference_manifest() -> dict:
+    """Build frozen labels in memory; the CLI writes them only post-run."""
+    return {"schema": SCHEMA_REFERENCE, "seed": SEED,
+            "cases": [{"case_id": case_id, **reference_for(case_id, kind, bpm)}
+                      for case_id, kind, bpm in RECIPES]}
+
+
 def generate(root: Path) -> tuple[dict, dict]:
     wav_dir = root / "inputs"
     wav_dir.mkdir(parents=True, exist_ok=True)
     inputs = {"schema": SCHEMA_INPUT, "seed": SEED, "sample_rate": RATE,
               "channels": 1, "bits_per_sample": 16, "frames": FRAMES,
               "fixture_count": len(RECIPES), "fixtures": []}
-    refs = {"schema": SCHEMA_REFERENCE, "seed": SEED, "cases": []}
+    refs = reference_manifest()
     for index, (case_id, kind, bpm) in enumerate(RECIPES):
         pcm = pcm_for(case_id, kind, bpm)
         wav = wav_for(pcm)
@@ -185,7 +192,6 @@ def generate(root: Path) -> tuple[dict, dict]:
                                    "cohort": "development" if index < 6 else "prospective",
                                    "file": name, "wav_sha256": sha256(wav),
                                    "pcm_sha256": normalized_float32_pcm_sha256(pcm)})
-        refs["cases"].append({"case_id": case_id, **reference_for(case_id, kind, bpm)})
     return inputs, refs
 
 
@@ -214,23 +220,31 @@ def input_header(inputs: dict) -> str:
 
 def main() -> int:
     p = argparse.ArgumentParser()
-    p.add_argument("output", type=Path)
-    p.add_argument("--references", type=Path, required=True,
-                   help="separate post-run labels file; never pass to native host")
+    p.add_argument("output", type=Path, nargs="?",
+                   help="input corpus output directory; omit only for --post-run-references")
     p.add_argument("--header", type=Path,
                    help="optional generated input-only qualification_fixture_specs.hpp")
+    p.add_argument("--post-run-references", type=Path,
+                   help="write the frozen label manifest only after every native decode has completed")
     a = p.parse_args()
-    inputs, refs = generate(a.output)
+    if a.post_run_references is not None:
+        if a.output is not None or a.header is not None:
+            p.error("--post-run-references cannot be combined with input generation")
+        write_json(a.post_run_references, reference_manifest())
+        print(json.dumps({"reference_manifest_sha256": sha256(a.post_run_references.read_bytes()),
+                          "label_phase": "post_run"}, sort_keys=True))
+        return 0
+    if a.output is None:
+        p.error("input corpus output directory is required")
+    inputs, _ = generate(a.output)
     write_json(a.output / "input_manifest.json", inputs)
-    write_json(a.references, refs)
     if a.header:
         a.header.parent.mkdir(parents=True, exist_ok=True)
         a.header.write_text(input_header(inputs), encoding="utf-8")
     print(json.dumps({"input_manifest_sha256": sha256((a.output / "input_manifest.json").read_bytes()),
                       "fixture_count": len(RECIPES), "frames_each": FRAMES,
-                      "reference_manifest_sha256": sha256(a.references.read_bytes())}, sort_keys=True))
+                      "labels": "NOT_EMITTED"}, sort_keys=True))
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

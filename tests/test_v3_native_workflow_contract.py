@@ -126,13 +126,42 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertNotIn("continue-on-error", step)
         self.assertIn("SMART_TEMPO_V3_INDEPENDENT_SCORECARD=SYNTHETIC_24_OBSERVATIONS_AUDITED", WORKFLOW)
 
+    def test_oracle_labels_are_emitted_only_after_all_native_hosts(self):
+        generation = WORKFLOW[WORKFLOW.index("Generate labels-separated synthetic inputs"):
+                              WORKFLOW.index("Verify and render first ten balanced public musical native shards")]
+        self.assertIn("generate_smart_tempo_v3_corpus.py $tmp --header $header", generation)
+        self.assertNotIn("--references", generation)
+        self.assertNotIn("references.json", generation)
+        self.assertNotIn("V3_REFERENCES_SHA256", generation)
+
+        first_host = WORKFLOW.index("Run real Win32 foobar2000 decoder")
+        paired = WORKFLOW.index("Audit paired Win32 x64 terminal source and observed-frame parity")
+        music_hosts = WORKFLOW.index("Run first ten balanced public musical shards through original v3 hosts")
+        label_score = WORKFLOW.index("Score complete current-run native v3 matrix")
+        self.assertLess(first_host, paired)
+        self.assertLess(paired, music_hosts)
+        self.assertLess(music_hosts, label_score)
+        pre_score = WORKFLOW[:label_score]
+        self.assertNotIn("smart-tempo-v3-references.json", pre_score)
+        self.assertNotIn("V3_REFERENCES_SHA256", pre_score)
+        score_step = WORKFLOW[label_score:WORKFLOW.index("Assert source-only and no uploaded-artifact boundary")]
+        self.assertIn("--post-run-references $refs", score_step)
+        self.assertIn("--references-sha256 $referencesSha", score_step)
+        self.assertNotIn("$env:V3_REFERENCES_SHA256", score_step)
+        self.assertIn("Run first ten balanced public musical shards through original v3 hosts", pre_score)
+
+    def test_wtl_archive_digest_is_pinned_to_reviewed_public_input(self):
+        self.assertIn("$expectedArchiveSha = '28aabecf3f32ca6299e94f3d41043058114d8c341e47b3d9117dfe95da6af37d'", WORKFLOW)
+        self.assertIn("if ($hash -cne $expectedArchiveSha)", WORKFLOW)
+
     def test_complete_native_matrix_scoring_is_after_all_host_audits(self):
         pos = WORKFLOW.index("Score complete current-run native v3 matrix")
         self.assertLess(WORKFLOW.index("Audit paired Win32 x64 terminal source and observed-frame parity"), pos)
-        self.assertLess(pos, WORKFLOW.index("Run first ten balanced public musical shards through original v3 hosts"))
-        step = WORKFLOW[pos:WORKFLOW.index("Run first ten balanced public musical shards through original v3 hosts")]
+        self.assertLess(WORKFLOW.index("Run first ten balanced public musical shards through original v3 hosts"), pos)
+        step = WORKFLOW[pos:WORKFLOW.index("Assert source-only and no uploaded-artifact boundary")]
         for token in ("--manifest-sha256 $env:V3_MANIFEST_SHA256",
-                      "--references-sha256 $env:V3_REFERENCES_SHA256",
+                      "--references-sha256 $referencesSha",
+                      "--post-run-references $refs",
                       "--v3-only","--v3-win32","--v3-x64",
                       "--projection","--ci-run-id $env:GITHUB_RUN_ID",
                       "--ci-run-attempt $env:GITHUB_RUN_ATTEMPT","--qualification-sha $env:GITHUB_SHA",
@@ -146,7 +175,6 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertIn("report = audit_v3_only",active)
         self.assertIn("NOT_ATTESTED",active)
         self.assertIn("reject_raw_v3_mutations(manifest, v3w, v3x, kwargs)",assembler)
-
     def test_native_resource_measurement_is_live_and_development_projection_is_cohort_scoped(self):
         self.assertIn('EntryPoint="K32GetProcessMemoryInfo"', PROBE_RUNNER)
         self.assertIn("peak < current", PROBE_RUNNER)

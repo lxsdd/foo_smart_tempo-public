@@ -107,9 +107,8 @@ jobs:
         shell: pwsh
         run: |
           $tmp = Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-corpus'
-          $refs = Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-references.json'
           $header = Join-Path $env:GITHUB_WORKSPACE 'tests/v3_shadow/qualification_fixture_specs.hpp'
-          & $env:V3_PYTHON_EXE tools/generate_smart_tempo_v3_corpus.py $tmp --references $refs --header $header
+          & $env:V3_PYTHON_EXE tools/generate_smart_tempo_v3_corpus.py $tmp --header $header
           if ($LASTEXITCODE -ne 0) { throw 'Deterministic v3 corpus generation failed' }
           $input = Get-Content -LiteralPath (Join-Path $tmp 'input_manifest.json') -Raw | ConvertFrom-Json
           if ($input.fixtures.Count -ne 12) { throw 'Expected exactly twelve input-only fixtures' }
@@ -117,7 +116,6 @@ jobs:
           if ($headerText -match '(?i)bpm|reference|beat_grid|class|tempo_label') { throw 'Oracle data leaked into generated native input header' }
           "V3_CORPUS=$tmp" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "V3_MANIFEST_SHA256=$((Get-FileHash -LiteralPath (Join-Path $tmp 'input_manifest.json') -Algorithm SHA256).Hash.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "V3_REFERENCES_SHA256=$((Get-FileHash -LiteralPath $refs -Algorithm SHA256).Hash.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Verify and render first ten balanced public musical native shards
         shell: pwsh
@@ -152,6 +150,8 @@ jobs:
           $unpacked = Join-Path $env:RUNNER_TEMP 'wtl-10.1.0-extracted'
           Invoke-WebRequest -Uri $url -OutFile $archive
           $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          $expectedArchiveSha = '28aabecf3f32ca6299e94f3d41043058114d8c341e47b3d9117dfe95da6af37d'
+          if ($hash -cne $expectedArchiveSha) { throw 'Official WTL 10.1.0 package digest mismatch' }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           [IO.Compression.ZipFile]::ExtractToDirectory($archive, $unpacked)
           $headers = @(Get-ChildItem -LiteralPath $unpacked -Recurse -File -Filter atlapp.h)
@@ -374,12 +374,6 @@ jobs:
           if (-not (Test-Path -LiteralPath $projection -PathType Leaf)) { throw 'Audited scorecard projection missing' }
           Write-Host 'SMART_TEMPO_V3_SCORECARD_PROJECTION=V3_PAIR_ONLY'
 
-      - name: Score complete current-run native v3 matrix
-        shell: pwsh
-        run: |
-          & $env:V3_PYTHON_EXE tools/score_smart_tempo_v3_native_matrix.py --v3-only --manifest (Join-Path $env:V3_CORPUS 'input_manifest.json') --references (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-references.json') --manifest-sha256 $env:V3_MANIFEST_SHA256 --references-sha256 $env:V3_REFERENCES_SHA256 --v3-win32 (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-Win32.json') --v3-x64 (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-x64.json') --projection (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-scorecard-projection.json') --ci-run-id $env:GITHUB_RUN_ID --ci-run-attempt $env:GITHUB_RUN_ATTEMPT --qualification-sha $env:GITHUB_SHA --output (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-native-scorecard.json')
-          if ($LASTEXITCODE -ne 0) { throw 'Complete current-run native V3 scorecard rejected' }
-
       - name: Run first ten balanced public musical shards through original v3 hosts
         shell: pwsh
         run: |
@@ -394,6 +388,16 @@ jobs:
           }
           & $env:V3_PYTHON_EXE tools/score_smart_tempo_v3_music_batch.py --root $env:V3_MUSIC_CORPUS --v3-only --run-id $env:GITHUB_RUN_ID --attempt $env:GITHUB_RUN_ATTEMPT --qualification-sha $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { throw 'Independent native V3 musical evidence rejected' }
+
+      - name: Score complete current-run native v3 matrix
+        shell: pwsh
+        run: |
+          $refs = Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-references.json'
+          & $env:V3_PYTHON_EXE tools/generate_smart_tempo_v3_corpus.py --post-run-references $refs
+          if ($LASTEXITCODE -ne 0) { throw 'Post-run reference label generation failed' }
+          $referencesSha = (Get-FileHash -LiteralPath $refs -Algorithm SHA256).Hash.ToLowerInvariant()
+          & $env:V3_PYTHON_EXE tools/score_smart_tempo_v3_native_matrix.py --v3-only --manifest (Join-Path $env:V3_CORPUS 'input_manifest.json') --references $refs --manifest-sha256 $env:V3_MANIFEST_SHA256 --references-sha256 $referencesSha --v3-win32 (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-Win32.json') --v3-x64 (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-x64.json') --projection (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-scorecard-projection.json') --ci-run-id $env:GITHUB_RUN_ID --ci-run-attempt $env:GITHUB_RUN_ATTEMPT --qualification-sha $env:GITHUB_SHA --output (Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-native-scorecard.json')
+          if ($LASTEXITCODE -ne 0) { throw 'Complete current-run native V3 scorecard rejected' }
 
       - name: Assert source-only and no uploaded-artifact boundary
         shell: pwsh
