@@ -1,0 +1,17 @@
+#include "rhythm_local.hpp"
+#include <iostream>
+using namespace smart_tempo::rhythm_r1;
+int count=0;
+void check(bool x,const char* n){if(!x)throw std::runtime_error(n);++count;std::cout<<"PASS "<<n<<'\n';}
+template<class F> void reject(F f,const char* n){bool caught=false;try{f();}catch(const std::exception&){caught=true;}check(caught,n);}
+int main(){
+ std::vector<std::complex<double>> a(8);a[0]=1;fft(a);check(std::all_of(a.begin(),a.end(),[](auto v){return std::abs(v-1.)<1e-12;}),"FFT impulse");reject([]{std::vector<std::complex<double>> a(6);fft(a);},"FFT invalid size");
+ std::vector<float> mono(16000);for(std::size_t i=0;i<mono.size();++i)mono[i]=float(.5*std::sin(2*pi*440*i/16000));std::vector<float> stereo;for(float v:mono){stereo.push_back(v);stereo.push_back(-v);}
+ Extractor e(16000,1),b(16000,1),s(16000,2);e.push(0,mono.data(),mono.size());b.push(0,mono.data(),321);b.push(321,mono.data()+321,mono.size()-321);s.push(0,stereo.data(),mono.size());auto x=e.finish(),y=b.finish(),z=s.finish();
+ check(x.read_frames==16000&&x.runs.size()==1,"actual read extent");check(x.runs[0].frames.size()==y.runs[0].frames.size(),"chunk count parity");bool eq=true,anti=true;for(std::size_t i=0;i<x.runs[0].frames.size();++i){auto u=x.runs[0].frames[i],v=y.runs[0].frames[i],w=z.runs[0].frames[i];eq&=u.center==v.center&&u.flux==v.flux&&u.rms==v.rms;anti&=u.flux==w.flux&&std::abs(u.rms-w.rms)<1e-12;}check(eq,"chunk exact feature parity");check(anti,"opposite polarity preserves energy evidence");
+ Extractor g(16000,1);g.push(0,mono.data(),8000);g.push(16000,mono.data(),8000);auto q=g.finish();check(q.runs.size()==2&&q.read_frames==16000,"gap separate observations");check(q.runs[1].frames.front().flux==Band{},"gap resets spectral history");
+ reject([&]{Extractor t(16000,1);t.push(0,mono.data(),100);t.push(99,mono.data(),100);},"overlap rejected");reject([]{Extractor t(0,1);},"zero sample rate rejected");reject([]{Extractor t(16000,9);},"channel limit");reject([&]{Extractor t(16000,1,1);t.push(0,mono.data(),mono.size());},"feature budget fail closed");
+ reject([&]{Extractor t(16000,1);float v=NAN;t.push(0,&v,1);},"nonfinite PCM");reject([&]{Extractor t(16000,1);float v=2;t.push(0,&v,1);},"out of contract PCM");reject([&]{Extractor t(16000,1);t.push(UINT64_MAX,mono.data(),1);},"clock overflow");reject([&]{e.push(16000,mono.data(),1);},"closed extractor");
+ Extractor fail(16000,1);try{fail.push(0,nullptr,1);}catch(...){}reject([&]{fail.finish();},"failed extractor cannot return partial result");
+ Extractor empty(16000,1);check(analyze(empty.finish()).pulses.empty(),"empty input no hypothesis");std::vector<float> silence(16000*12); Extractor longrun(16000,1);longrun.push(0,silence.data(),silence.size());auto lf=longrun.finish();auto lr=analyze(lf);auto slices=local_pulses(lf,lr);check(slices.size()==3,"local window schedule");check(slices[0].support.end==96000&&slices[1].support.begin==48000&&slices.back().support.end==192000,"local overlap explicit");check(std::all_of(slices.begin(),slices.end(),[](const LocalSlice& l){return l.parent.serial==1&&l.analysis.pulses.empty();}),"local parent and silence");check(slices[0].analysis.observations[0].id.analysis!=slices[1].analysis.observations[0].id.analysis,"distinct local analysis IDs");lr.observations[0].decoded.end--;reject([&]{local_pulses(lf,lr);},"local source span mismatch");std::cout<<count<<" tests passed\n";
+}

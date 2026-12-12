@@ -33,6 +33,9 @@ void bpm_contextmenu_item::get_item_name(unsigned p_index, pfc::string_base & p_
 		case mnuBatchDryRun:
 			p_out = "Analyze selected tracks (no tag writes)";
 			break;
+		case mnuV3Preview:
+			p_out = "Smart Tempo V3 preview (read-only)";
+			break;
 		case mnuMeasuredCandidates:
 			p_out = "Measured BPM candidates";
 			break;
@@ -60,6 +63,9 @@ void bpm_contextmenu_item::context_command(unsigned p_index, metadb_handle_list_
 		case mnuBatchDryRun:
 			run_batch_dry_run(p_data);
 			break;
+		case mnuV3Preview:
+			run_v3_preview(p_data);
+			break;
 		case mnuMeasuredCandidates:
 			run_measured_candidate_analysis(p_data);
 			break;
@@ -85,6 +91,8 @@ GUID bpm_contextmenu_item::get_item_guid(unsigned p_index)
 			return guid_auto_bpm;
 		case mnuBatchDryRun:
 			return guid_batch_dry_run_bpm;
+		case mnuV3Preview:
+			return guid_v3_preview_bpm;
 		case mnuMeasuredCandidates:
 			return guid_measured_bpm_candidates;
 		case mnuManualAnalysis:
@@ -109,6 +117,9 @@ bool bpm_contextmenu_item::get_item_description(unsigned p_index, pfc::string_ba
 			break;
 		case mnuBatchDryRun:
 			p_out = "Analyze multiple tracks without tag writes, playlist edits or candidate selection updates.";
+			break;
+		case mnuV3Preview:
+			p_out = "Preview the V3 baseline on selected local audio files; no tag or playlist updates.";
 			break;
 		case mnuMeasuredCandidates:
 			p_out = "Analyze one selected track and open its measured BPM candidates for inspection.";
@@ -146,6 +157,12 @@ void bpm_contextmenu_item::run_batch_dry_run(
 	if (thread->start()) {
 		thread.release();
 	}
+}
+
+void bpm_contextmenu_item::run_v3_preview(metadb_handle_list_cref p_data)
+{
+	auto thread = std::make_unique<bpm_auto_analysis_thread>(p_data, false, true, true);
+	if (thread->start()) thread.release();
 }
 
 void bpm_contextmenu_item::run_measured_candidate_analysis(

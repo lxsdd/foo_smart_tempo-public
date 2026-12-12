@@ -17,6 +17,142 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  v3-portable:
+    # Development-only test gate; independent of the original native job.
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 45 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'chat/smart-tempo-v3-engine' }}
+    name: Smart Tempo v3 portable (${{ matrix.label }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: GCC ASan UBSan
+            cxx: g++
+          - label: Clang ASan UBSan
+            cxx: clang++
+    steps:
+      - name: Checkout exact engine PR head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify source identity and public-only boundary
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          printf 'SMART_TEMPO_EXACT_CHECKOUT_SHA=%s\n' "$EXPECTED_SHA"
+          printf 'SMART_TEMPO_V3_SUBTREE=%s\n' "$(git rev-parse HEAD:tests/v3_shadow)"
+          printf 'SMART_TEMPO_PORTABLE_RUNNER_BLOB=%s\n' "$(git rev-parse HEAD:tests/v3_shadow/run_portable_tests.py)"
+          printf 'SMART_TEMPO_PORTABLE_SELFTEST_BLOB=%s\n' "$(git rev-parse HEAD:tests/v3_shadow/test_portable_runner.py)"
+          forbidden=$(git ls-files | grep -Ei '(^|/)(docs/reports|private-research|owner-data|local-research|holdout|audio-corpus|ground-truth)|\.(mp3|flac|wav|wvp|m4a|tsv\.gz|sqlite|sqlite\.gz|b64)$' || test "$?" -eq 1)
+          test -z "$forbidden"
+      - name: Run original portable runner regressions
+        working-directory: tests/v3_shadow
+        shell: bash
+        env:
+          CXX: ${{ matrix.cxx }}
+        run: |
+          set -euo pipefail
+          python3 --version
+          "$CXX" --version
+          python3 -m unittest -v test_portable_runner.py
+      - name: HARD GATE - full original v3 portable manifest with ASan UBSan
+        working-directory: tests/v3_shadow
+        shell: bash
+        env:
+          CXX: ${{ matrix.cxx }}
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+          ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          receipt=$(mktemp)
+          trap 'rm -f -- "$receipt"' EXIT
+          python3 run_portable_tests.py --cxx "$CXX" --jobs 2 --sanitize --compile-timeout 300 --run-timeout 300 | tee "$receipt"
+          python3 - "$receipt" "$CXX" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          from run_portable_tests import PORTABLE, assertion_count
+
+          def require(condition, reason):
+              if not condition:
+                  raise SystemExit('Portable evidence rejected: ' + reason)
+
+          rows = [json.loads(line) for line in Path(sys.argv[1]).read_text(encoding='utf-8').splitlines()]
+          require(bool(PORTABLE) and len(set(PORTABLE)) == len(PORTABLE), 'manifest')
+          require(len(rows) == len(PORTABLE) + 1, 'receipt count')
+          require(all(isinstance(row, dict) for row in rows), 'receipt shape')
+          total = 0
+          for name, row in zip(PORTABLE, rows[:-1]):
+              require(row.get('test') == name and row.get('stage') == 'run' and row.get('status') == 'PASS', 'suite identity/status: ' + name)
+              count = row.get('assertions')
+              require(type(count) is int and count > 0, 'assertion count: ' + name)
+              require(isinstance(row.get('detail'), str) and assertion_count(row['detail'], '') == count, 'assertion summary: ' + name)
+              total += count
+          summary = rows[-1]
+          require(summary.get('scope') == 'FULL_PORTABLE' and summary.get('status') == 'PASS', 'full scope/status')
+          require(summary.get('compiler') == sys.argv[2] and summary.get('sanitizers') is True, 'compiler/sanitizers')
+          require(summary.get('native') == 'NOT_RUN', 'native scope')
+          for key in ('passed', 'executed', 'portable_total'):
+              require(type(summary.get(key)) is int and summary[key] == len(PORTABLE), key)
+          require(type(summary.get('assertions_passed')) is int and summary['assertions_passed'] == total, 'aggregate assertions')
+          print('SMART_TEMPO_V3_PORTABLE_RECEIPT=PASS', len(PORTABLE), total, sys.argv[2])
+          PY
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          printf 'SMART_TEMPO_V3_PORTABLE_FULL_PASS_SHA=%s\n' "$EXPECTED_SHA"
+          printf 'SMART_TEMPO_NATIVE_V3_QUALIFICATION=NOT_INFERRED\n'
+
+      - name: Verify original musical development matrix contracts
+        working-directory: tests/v3_shadow
+        shell: bash
+        env:
+          CXX: ${{ matrix.cxx }}
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          python3 -m unittest -v test_music_matrix.py
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          printf 'SMART_TEMPO_MUSIC_MATRIX_CONTRACT_SOURCE=%s\n' "$EXPECTED_SHA"
+
+      - name: Verify retained paired spectral cover veto ablation contracts
+        working-directory: tests/v3_shadow
+        shell: bash
+        env:
+          CXX: ${{ matrix.cxx }}
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          python3 -m unittest -v test_music_veto_ablation.py
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          printf 'SMART_TEMPO_MUSIC_ABLATION_SOURCE=%s\n' "$EXPECTED_SHA"
+
+      - name: Evaluate complete musical matrix and both rhythm research arms in one capture
+        working-directory: tests/v3_shadow
+        shell: bash
+        env:
+          CXX: ${{ matrix.cxx }}
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          python3 -m unittest -v test_music_pulse_research.py test_music_prospective_matrix.py test_music_frontend_trial.py test_music_terminal_composition.py
+          python3 music_pulse_research.py --cxx "$CXX" --jobs 2 --frontend-trial
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          printf 'SMART_TEMPO_MUSIC_PULSE_RESEARCH_SOURCE=%s\n' "$EXPECTED_SHA"
+
   source:
     runs-on: windows-2025-vs2026
     timeout-minutes: 90
@@ -24,7 +160,21 @@ jobs:
       - name: Checkout only public source
         uses: actions/checkout@v4
         with:
+          # Pull-request default checkout is a synthetic merge commit, NOT the
+          # reviewed product source SHA. Pin the exact PR head for all native
+          # trace, oracle and no-write qualifications.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+
+      - name: Assert exact checked-out product source SHA
+        shell: pwsh
+        run: |
+          $expected = '${{ github.event.pull_request.head.sha || github.sha }}'
+          $actual = ((& git rev-parse HEAD) | Out-String).Trim().ToLowerInvariant()
+          if ($LASTEXITCODE -ne 0 -or $actual -cne $expected.ToLowerInvariant()) {
+            throw "Source checkout mismatch: expected $expected, got $actual"
+          }
+          Write-Host "SMART_TEMPO_EXACT_CHECKOUT_SHA=$actual"
 
       - name: Require absence of personal research
         shell: pwsh
@@ -34,6 +184,82 @@ jobs:
             $_ -match '\.(mp3|flac|wav|wvp|m4a|tsv\.gz|sqlite|sqlite\.gz|b64)$'
           })
           if ($forbidden.Count -gt 0) { throw ('Disallowed personal/research payload: ' + ($forbidden -join ', ')) }
+
+      # Fast source-only architecture proof, before dependency downloads.
+      - name: HARD GATE - full Smart Tempo architecture source contract
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p 'test_smart_tempo_architecture_audit.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Smart Tempo architecture source-contract regressions failed' }
+          python ./tools/audit_smart_tempo_pipeline.py
+          if ($LASTEXITCODE -ne 0) { throw 'Smart Tempo architecture source audit failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_ci_pipeline_trace.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'CI-only candidate lineage integrity regressions failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_policy_rail_fates.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Native Policy FullBoard rail source-veto tests failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_veto_resolution.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Native branch-veto and final-source reconciliation failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_veto_ledger.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Native full selector veto-event ledger regression failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_primary_hold.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Native Primary hold causal source-to-writer oracle failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_writer_resolution.py' -v
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_policy_terminal.py' -v
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_policy_branch.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Applied native writer branch provenance tests failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_general_alt_promotion.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'General-144 native promotion source-ID and ratio regression failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_cluster_rail_fates.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Independent native cluster rail fate chronology failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_low_upper_fates.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Independent native low upper-branch fate chronology failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_supplemental_policy_route.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Decoded Supplemental Policy route fixture contract failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_low_continuous_fates.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Independent native low continuous-center fate chronology failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_low_continuous_route.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Original host low-continuous route coverage regression failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_raw_fates.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Independent native raw-selector fate automaton failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_manual_export.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Manual review export native provenance regressions failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_cross_stage_fates.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Independent cross-stage source-fate matrix failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_candidate_fates.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Independent candidate-fate chronology regressions failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_decode_geometry.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Independent native decode geometry conservation failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_seek_plan.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Independent native seek-call plan witness failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_native_mutations.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Native-host trace mutation-gate regressions failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_ci_pilot_contract.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Cross-architecture Phase-B pilot contract failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_pilot_cohort.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Phase-B pilot cohort adversarial tests failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_candidate_recall.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Independent source-vs-reference recall contract failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_shadow_rank.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Source-ID-blind shadow ranking adversarial contracts failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_decision_ablations.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Native frozen Selector/Policy ablation positive/negative regressions failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_b_prospective_ablations.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Prospective synthetic selector cohort conservation regressions failed' }
+          python -m unittest discover -s tests -p 'test_smart_tempo_raw_route_generator.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Decoded RAW synthetic fixture contract failed' }
+          # Parse the entire original-host harness before downloading SDK/WTL
+          # or spending minutes on compilation. This is syntax-only; it does
+          # not run foobar, install software, or touch any user files.
+          $tokens=$null; $parseErrors=$null
+          [void][System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path -LiteralPath 'tests/diagnostic_live_host_smoke.ps1').Path,
+            [ref]$tokens,[ref]$parseErrors)
+          if ($parseErrors -and $parseErrors.Count -gt 0) {
+            throw ('PowerShell host harness AST parser failed: ' + (($parseErrors | ForEach-Object { $_.ToString() }) -join '; '))
+          }
+          Write-Host 'SMART_TEMPO_HOST_HARNESS_POWERSHELL_AST=PASS'
+          Write-Host 'SMART_TEMPO_ARCHITECTURE_PHASE_A_SOURCE_CONTRACT=PASS'
+          Write-Host 'SMART_TEMPO_MUSICAL_BPM_QUALITY=NOT_INFERRED'
 
       - name: Checkout public foobar2000 SDK (2026-10-01)
         uses: actions/checkout@v4
@@ -105,6 +331,13 @@ jobs:
           python -m unittest discover -s tests -p 'test_synthetic_bpm_scorer.py' -v
           if ($LASTEXITCODE -ne 0) { throw 'Synthetic BPM scorer unit tests failed' }
 
+      - name: Verify synthetic frozen-matrix research scorecard contracts
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p 'test_audit_smart_tempo_frozen_matrix.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Synthetic frozen-matrix scorecard contracts failed' }
+          Write-Host 'SMART_TEMPO_FROZEN_MATRIX_HOST_MEASUREMENTS=NOT_RUN'
+
       - name: Run privacy-safe MW1 evidence comparator tests
         shell: pwsh
         run: |
@@ -175,13 +408,41 @@ jobs:
       # The two checks must pass independently. No artifacts are uploaded.
       - name: HARD GATE - Win32 diagnostic menu and media no-write
         shell: pwsh
+        env:
+          ST_V3_HOST_SAFETY: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 45 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'chat/smart-tempo-v3-engine' }}
         run: |
-          & ./tests/diagnostic_live_host_smoke.ps1 -Architecture Win32 -ComponentDll 'build/ci-probe/Win32/foo_smart_tempo.dll'
+          & ./tests/diagnostic_live_host_smoke.ps1 -Architecture Win32 -ComponentDll 'build/ci-probe/Win32/foo_smart_tempo.dll' -V3HostSafety:($env:ST_V3_HOST_SAFETY -ceq 'true')
 
       - name: HARD GATE - x64 diagnostic menu and media no-write
         shell: pwsh
+        env:
+          ST_V3_HOST_SAFETY: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 45 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'chat/smart-tempo-v3-engine' }}
         run: |
-          & ./tests/diagnostic_live_host_smoke.ps1 -Architecture x64 -ComponentDll 'build/ci-probe/x64/foo_smart_tempo.dll'
+          & ./tests/diagnostic_live_host_smoke.ps1 -Architecture x64 -ComponentDll 'build/ci-probe/x64/foo_smart_tempo.dll' -V3HostSafety:($env:ST_V3_HOST_SAFETY -ceq 'true')
+
+      # Historical Phase B comparator-only joins. Retain the prior contract on
+      # all other routes; PR45 uses independent V3 qualification instead.
+      - name: HARD GATE - joined Win32/x64 native B-pilot cohort evidence
+        if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.number == 45 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'chat/smart-tempo-v3-engine') }}
+        shell: pwsh
+        run: |
+          $sourceSha=((& git rev-parse HEAD) | Out-String).Trim().ToLowerInvariant()
+          python ./tools/audit_smart_tempo_b_pilot_cohort.py `
+            --expected-source-sha $sourceSha `
+            --report "$env:RUNNER_TEMP/smart-tempo-b-pilot-Win32.json" `
+            --report "$env:RUNNER_TEMP/smart-tempo-b-pilot-x64.json"
+          if ($LASTEXITCODE -ne 0) { throw 'Dual-architecture B-pilot evidence incomplete' }
+
+      - name: HARD GATE - joined Win32/x64 prospective synthetic selector ablations
+        if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.number == 45 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'chat/smart-tempo-v3-engine') }}
+        shell: pwsh
+        run: |
+          $sourceSha=((& git rev-parse HEAD) | Out-String).Trim().ToLowerInvariant()
+          python ./tools/audit_smart_tempo_b_prospective_ablations.py `
+            --expected-source-sha $sourceSha `
+            --report "$env:RUNNER_TEMP/smart-tempo-b-prospective-Win32.json" `
+            --report "$env:RUNNER_TEMP/smart-tempo-b-prospective-x64.json"
+          if ($LASTEXITCODE -ne 0) { throw 'Dual-architecture prospective ablation evidence incomplete' }
 
       - name: Package foobar2000 component
         shell: cmd

@@ -16,4 +16,10 @@ struct BpmAnalyzerFactory {
         std::atomic<bool>*        p_pauseFlag      = nullptr,
         std::condition_variable*  p_pauseCv        = nullptr,
         std::mutex*               p_pauseMutex     = nullptr);
+    // Explicit, non-writing V3 baseline preview, never the default factory.
+    static std::unique_ptr<IBpmAnalyzer> create_v3_preview(
+        std::atomic<uint64_t>* p_progressMillis,
+        std::atomic<bool>* p_pauseFlag,
+        std::condition_variable* p_pauseCv,
+        std::mutex* p_pauseMutex);
 };

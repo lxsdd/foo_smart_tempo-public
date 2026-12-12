@@ -1238,7 +1238,8 @@ bpm_result_dialog::bpm_result_dialog(
         p_measured_bpm_candidate_results,
     t_size p_processedTrackCount,
     double p_elapsedSeconds,
-    bool p_batchDryRunMode)
+    bool p_batchDryRunMode,
+    bool p_v3PreviewMode)
     : m_tracks(p_tracks)
     , m_infos(p_infos)
     , m_bpm_results(p_bpm_results)
@@ -1251,7 +1252,8 @@ bpm_result_dialog::bpm_result_dialog(
     , m_measured_bpm_candidate_results(p_measured_bpm_candidate_results)
     , m_processedTrackCount(p_processedTrackCount)
     , m_elapsedSeconds((std::max)(0.0, p_elapsedSeconds))
-    , m_batchDryRunMode(p_batchDryRunMode)
+    , m_batchDryRunMode(p_batchDryRunMode || p_v3PreviewMode)
+    , m_v3PreviewMode(p_v3PreviewMode)
 {
     const size_t total = m_tracks.get_count();
     if (m_confidence_results.size() != total) m_confidence_results.assign(total, 0.0);
@@ -1549,7 +1551,10 @@ LRESULT bpm_result_dialog::OnInitDialog(CWindow wndFocus, LPARAM lInitParam)
 
         const int bpmCol = ModelToViewColumn(ColumnBpm);
         if (bpmCol >= 0) {
-            if (m_suppress_write_results[rowIndex] != 0) {
+            // V3 preview is always write-suppressed, but a measured scalar
+            // remains visible. A held result is not a displayed BPM.
+            if (m_suppress_write_results[rowIndex] != 0 &&
+                !(m_v3PreviewMode && std::isfinite(m_bpm_results[rowIndex]) && m_bpm_results[rowIndex] > 0.)) {
                 result_list.SetItemText(row, bpmCol, L"Review");
             } else {
                 format_bpm bpmValue(m_bpm_results[rowIndex], get_write_precision());
@@ -1608,7 +1613,8 @@ LRESULT bpm_result_dialog::OnInitDialog(CWindow wndFocus, LPARAM lInitParam)
         if (updateButton != nullptr) ::EnableWindow(updateButton, FALSE);
         GetDlgItem(ID_RESULT_MANUAL_BUTTON).EnableWindow(FALSE);
         GetDlgItem(ID_RESULT_MEASURED_CANDIDATES_BUTTON).EnableWindow(FALSE);
-        SetWindowText(L"Smart Tempo Analysis Results - DIAGNOSTIC / NO WRITE");
+        SetWindowText(m_v3PreviewMode ? L"Smart Tempo V3 Preview - READ ONLY" :
+                                       L"Smart Tempo Analysis Results - DIAGNOSTIC / NO WRITE");
     }
 
     return 0;
@@ -2315,7 +2321,8 @@ void bpm_result_dialog::UpdateBpmTagLabel()
 {
     if (m_batchDryRunMode) {
         uSetDlgItemText(m_hWnd, ID_RESULT_BPM_TAG,
-                        "DIAGNOSTIC MODE: tag writes and playlist edits disabled.");
+                        m_v3PreviewMode ? "V3 BASELINE PREVIEW: no tag writes, no playlist edits; confidence not calibrated." :
+                                          "DIAGNOSTIC MODE: tag writes and playlist edits disabled.");
         return;
     }
     const size_t suppressWriteCount = static_cast<size_t>(std::count(

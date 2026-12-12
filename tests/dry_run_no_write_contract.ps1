@@ -6,6 +6,7 @@ $menu = Get-Content 'src/foo_smart_tempo/bpm_contextmenu_item.cpp' -Raw
 $worker = Get-Content 'src/foo_smart_tempo/bpm_auto_analysis_thread.cpp' -Raw
 $results = Get-Content 'src/foo_smart_tempo/bpm_result_dialog.cpp' -Raw
 $header = Get-Content 'src/foo_smart_tempo/bpm_result_dialog.h' -Raw
+$factory = Get-Content 'src/foo_smart_tempo/bpm_analyzer_factory.cpp' -Raw
 
 function Require-Literal([string]$source, [string]$pattern, [string]$message) {
     if (-not $source.Contains($pattern)) { throw $message }
@@ -13,8 +14,8 @@ function Require-Literal([string]$source, [string]$pattern, [string]$message) {
 
 Require-Literal $menu 'run_batch_dry_run(p_data);' 'Missing diagnostic context dispatch'
 Require-Literal $menu 'bpm_auto_analysis_thread>(p_data, false, true)' 'Diagnostic analysis not explicitly non-writing'
-Require-Literal $worker 'm_batchDryRunMode(p_batchDryRunMode)' 'Worker did not retain diagnostic flag'
-Require-Literal $worker 'm_batchDryRunMode);' 'Worker did not transfer diagnostic flag to result dialog'
+Require-Literal $worker 'm_batchDryRunMode(p_batchDryRunMode || p_v3PreviewMode)' 'Worker did not retain diagnostic flag or force preview no-write'
+if (-not [regex]::IsMatch($worker, 'm_analysisElapsedSeconds,\s*m_batchDryRunMode,\s*m_v3PreviewMode\);')) { throw 'Worker did not transfer both no-write and preview flags' }
 Require-Literal $worker '!m_batchDryRunMode' 'Worker did not separate normal analysis path'
 Require-Literal $header 'bool m_batchDryRunMode = false;' 'Result dialog diagnostic mode missing'
 Require-Literal $results 'if (bpm_config_auto_write_tag && !m_batchDryRunMode)' 'Auto-write not bypassed'
@@ -64,6 +65,32 @@ foreach ($method in @('EnableScaleBPMButtons', 'EnableMeasuredCandidatesButton')
         throw "Diagnostic control re-enable guard missing in $method"
     }
 }
+# The added native V3 preview is deliberately a separate, read-only path.
+Require-Literal $menu 'bpm_auto_analysis_thread>(p_data, false, true, true)' 'V3 preview did not use explicit no-write mode'
+Require-Literal $worker 'm_measuredCandidateInspectionMode(p_measuredCandidateInspectionMode && !p_v3PreviewMode)' 'Preview could open an editable candidate dialog'
+Require-Literal $worker 'm_suppress_write_results.assign(total, m_v3PreviewMode ? 1 : 0);' 'Preview rows not initially write-suppressed'
+Require-Literal $worker 'm_batchDryRunMode && !m_v3PreviewMode' 'Preview could pollute original comparator observer'
+Require-Literal $results 'm_batchDryRunMode(p_batchDryRunMode || p_v3PreviewMode)' 'Result dialog did not force preview no-write'
+Require-Literal $factory 'diag_.suppress_write=true;' 'Preview analyzer can emit a writable diagnostic'
+Require-Literal $factory 'if(!decoder->run(chunk,abort))break;' 'Preview missing actual decoder EOF'
+Require-Literal $factory 'session->finish_decoder_eof()' 'Preview bypasses decoder extent contract'
+Require-Literal $factory 'return std::make_unique<ModernBpmAnalyzer>(' 'Default analyzer changed'
+Require-Literal $factory 'source->bpm!=d.bpm' 'Preview missing exact measured source check'
+$preview = $worker.IndexOf('if (m_v3PreviewMode) {', $worker.IndexOf('const metadb_handle_ptr p_item = m_tracks[index];'))
+$previewEnd = $worker.IndexOf('} else {', $preview)
+if ($preview -lt 0 -or $previewEnd -le $preview) { throw 'Missing isolated preview dispatch' }
+$previewBranch = $worker.Substring($preview, $previewEnd - $preview)
+Require-Literal $previewBranch 'analyzer->analyze(p_item,status,m_abort);' 'Preview passed routing or reference inputs'
+Require-Literal $previewBranch 'm_suppress_write_results[index]=1;' 'Preview result can become writable'
+Require-Literal $worker '} else if (!m_v3PreviewMode) {' 'Preview still removes selected audio with missing cached metadata'
+Require-Literal $factory 'filesystem::g_get_canonical_path(path,canonical);' 'Preview does not use SDK canonical identity'
+Require-Literal $factory 'filesystem::getLocalFS()->is_our_path(canonical.get_ptr())' 'Preview no longer admits only the native filesystem'
+Require-Literal $factory 'filesystem::g_is_remote_or_unrecognized(canonical.get_ptr())' 'Preview no longer rejects remote or unrecognized filesystem'
+Require-Literal $factory 'filesystem::g_get_native_path(canonical.get_ptr(),native,abort)' 'Preview guesses native path instead of using SDK'
+Require-Literal $factory 'input_entry::g_open_for_decoding(decoder,file_service,canonical.get_ptr(),abort,false);' 'Preview decoder is not bound to admitted SDK path'
+Require-Literal $factory 'V3 input | ' 'Preview input rejection not distinguished from acoustic hold'
+Require-Literal $factory 'V3 baseline preview | hold ' 'Preview does not disclose actual terminal hold reason'
+Write-Host 'V3_PREVIEW_NO_WRITE_SOURCE_CONTRACT=PASS'
 Write-Host 'DRY_RUN_NO_WRITE_ENTRYPOINT_CONTRACT=PASS'
 
 Write-Host 'DRY_RUN_NO_WRITE_SOURCE_CONTRACT=PASS'

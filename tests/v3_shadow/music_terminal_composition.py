@@ -1,0 +1,593 @@
+"""Label-free composition of already-admitted same-capture research decisions.
+
+Research only. Does not replace original receipt auditors, select a production
+BPM, regenerate features, or release a Hold on the authority of pause evidence.
+The original P4/P6, guarded grid and B1b receipts remain independently scored.
+"""
+import math
+
+
+def _source(board, value):
+    if not isinstance(value, (tuple, list)) or len(value) != 3:
+        raise ValueError("composition source shape")
+    key = tuple(value)
+    if (any(type(x) is not int for x in key) or not 0 <= key[0] < 8 or
+            key[1] != 1 + 8192 * key[0] or key[2] <= 0 or key not in board):
+        raise ValueError("composition source not on original board")
+    bpm = board[key]
+    if type(bpm) not in (int, float) or not math.isfinite(bpm) or not 30 <= bpm <= 360:
+        raise ValueError("composition original candidate rate")
+    return key
+
+
+def _preference(board, value):
+    if value is None:
+        return None
+    if not isinstance(value, (tuple, list)) or len(value) != 2:
+        raise ValueError("composition preference shape")
+    key = _source(board, value[0])
+    if type(value[1]) not in (int, float) or value[1] != board[key]:
+        raise ValueError("composition preference BPM differs from measured source")
+    return key
+
+
+def _profile(board, profile, anchor, selected):
+    if profile is None or _source(board, profile["incumbent"]) != anchor:
+        raise ValueError("composition original section anchor")
+    keys = set()
+    for row in profile["candidates"]:
+        k = _source(board, row["source"])
+        if k in keys or k[0] != anchor[0] or row["bpm"] != board[k]:
+            raise ValueError("composition section source/measurement mismatch")
+        keys.add(k)
+    if anchor not in keys or selected not in keys:
+        raise ValueError("composition selected source missing from section witness")
+    return keys
+
+
+def _decision(board, key, route):
+    return {"source": None if key is None else list(key),
+            "bpm": None if key is None else board[key], "route": route}
+
+
+def compose(receipt, profile, actual, transition_witness, observed, grid,
+            *, pause=None, active=None):
+    """Consume only output of the original label-free admission functions.
+
+    receipt/profile/actual/transition_witness/observed come from
+    admit_grid_research; grid comes from admit_terminal_grid; pause/active
+    from the existing PCM-bound B1b auditors. No family, labels or score enter.
+    The third arm permits a pause correction only on an incumbent P4/P6
+    scalar. Explicit holds, transition vetoes and separate grid decisions
+    cannot be promoted or overridden by pause evidence.
+    """
+    original, strict = receipt
+    if len(original) != 5 or len(strict) != 5 or original[:2] != strict[:2]:
+        raise ValueError("composition original/strict receipt mismatch")
+    base, metric_raw, pulse_raw, layers, unresolved = strict
+    base_bpm, reason, board = base
+    metric = _preference(board, metric_raw)
+    pulse = _preference(board, pulse_raw)
+    section = _preference(board, actual)
+    if pulse is not None and pulse[0] != 4 or metric is not None and metric[0] != 4:
+        raise ValueError("composition non-raw research source")
+    if metric is not None and pulse is not None:
+        raise ValueError("composition multiple prior scalar proposals")
+    if layers is not None:
+        if len(layers) != 2 or not unresolved:
+            raise ValueError("composition pair witness shape")
+        a, b = (_preference(board, row) for row in layers)
+        if a is None or b is None or a == b or a[0] != 4 or b[0] != 4:
+            raise ValueError("composition pair witness source")
+    if (layers is not None or unresolved) and (metric is not None or pulse is not None or base_bpm is not None):
+        raise ValueError("composition simultaneous layer and scalar evidence")
+    if base_bpm is not None:
+        if profile is None or metric is not None or pulse is not None:
+            raise ValueError("composition incumbent profile missing or unrelated preference")
+        base_source = _source(board, profile["incumbent"])
+        if board[base_source] != base_bpm:
+            raise ValueError("composition exact original terminal source")
+        key = section if section is not None else base_source
+        _profile(board, profile, base_source, key)
+        if transition_witness != profile:
+            raise ValueError("composition original transition profile mismatch")
+        route = "section" if section is not None else "base"
+    else:
+        if profile is not None or section is not None:
+            raise ValueError("composition section replacement of held terminal")
+        base_source = None
+        key = pulse if pulse is not None else metric
+        route = "strict_pulse" if pulse is not None else "metric_phase" if metric is not None else "base"
+    baseline = _decision(board, base_source, "base")
+    if key is None:
+        if transition_witness is not None or observed is not None:
+            raise ValueError("composition transition without incumbent")
+    else:
+        anchor = base_source if base_source is not None else key
+        members = _profile(board, transition_witness, anchor, key)
+        if observed is not None:
+            if not isinstance(observed, (tuple, list)) or len(observed) != 3:
+                raise ValueError("composition transition witness shape")
+            a, b = (_source(board, observed[i]) for i in (0, 1))
+            if a == b or a not in members or b not in members or key not in (a, b):
+                raise ValueError("composition transition witness source")
+            if type(observed[2]) is not int or observed[2] <= 0:
+                raise ValueError("composition transition boundary")
+            key, route = None, "transition_veto"
+    p4p6 = _decision(board, key, route)
+    if set(grid) != {"source", "bpm", "route"}:
+        raise ValueError("composition terminal grid shape")
+    groute = grid["route"]
+    if groute == "base":
+        if grid["source"] is not None or grid["bpm"] != base_bpm:
+            raise ValueError("composition terminal grid altered original baseline")
+        with_grid = dict(p4p6)
+    elif groute in ("promote", "veto"):
+        gkey = _source(board, grid["source"])
+        if (gkey[0] != 4 or base_bpm is not None or key is not None or
+                route != "base" or layers is not None or reason not in ("base_unchanged", "recovery_conflict") or
+                grid["bpm"] != (board[gkey] if groute == "promote" else None)):
+            raise ValueError("composition unrelated or conflicting grid proposal")
+        with_grid = _decision(board, gkey if groute == "promote" else None,
+                              "grid_promote" if groute == "promote" else "grid_veto")
+    else:
+        raise ValueError("composition terminal grid route")
+    result = {"baseline": baseline, "p4p6": p4p6, "p4p6_grid": with_grid,
+              "pause_correction": None, "pause_gate": "not_captured"}
+    if (pause is None) != (active is None):
+        raise ValueError("composition incomplete pause evidence")
+    if pause is None:
+        return result
+    result["pause_correction"] = dict(with_grid)
+    if pause["source"] is None:
+        if pause["reason"] == "unique_role":
+            raise ValueError("composition pause missing selected source")
+        result["pause_gate"] = "no_selected_pause_role"
+        return result
+    q = _source(board, pause["source"])
+    if (q[0] != 4 or pause["reason"] != "unique_role" or
+            _source(board, pause["proposed"]) != q or not pause["gaps"]):
+        raise ValueError("composition pause original proposal/selection")
+    roles = [r for r in pause["roles"] if tuple(r["source"]) == q]
+    if len(roles) != 1 or roles[0]["bpm"] != board[q] or roles[0]["gate"] != "eligible" or roles[0]["local"] is not True:
+        raise ValueError("composition pause missing original local role")
+    if (type(active["active_regions"]) is not int or active["active_regions"] < 2 or
+            active["pcm_flux_replay"] != "PASS_RELATIVE_TO_EMITTED_RAW_EVENTS" or
+            type(active["pcm_flux_events"]) is not int or active["pcm_flux_events"] <= 0 or
+            any(active[f] for f in ("strict", "pulse", "fusion", "uncovered"))):
+        raise ValueError("composition pause PCM or structural conflict")
+    # No release from Hold: the unrestricted B1b arm has seven newly unsafe
+    # scalar outcomes in existing compound controls. Retain the old arm and
+    # its actual receipts; this arm only corrects an existing admitted scalar.
+    if p4p6["source"] is None:
+        result["pause_gate"] = "hold_preserved"
+        return result
+    if with_grid != p4p6:
+        raise ValueError("composition pause cannot override a grid decision")
+    if list(q) == p4p6["source"]:
+        result["pause_gate"] = "same_source"
+        return result
+    result["pause_correction"] = _decision(board, q, "pause_correction")
+    result["pause_gate"] = "correct_existing_scalar"
+    return result
+
+
+def summarize(arm, corpus, rows):
+    """Score only after independent admission; never use labels in compose()."""
+    from collections import Counter, defaultdict
+    import hashlib
+    import json
+    expected = {"original": 1000, "prospective": 300}
+    if corpus not in expected or len(rows) != expected[corpus] or arm not in ("A0", "R01"):
+        raise ValueError("composition exact cohort scope")
+    ids, pcms, decisions = set(), set(), []
+    counts = defaultdict(Counter)
+    for row in rows:
+        cid, pcm = row["case_id"], row["pcm_sha256"]
+        if cid in ids or pcm in pcms or len(pcm) != 64:
+            raise ValueError("composition duplicate case or PCM")
+        ids.add(cid); pcms.add(pcm)
+        d = row["terminal_composition"]
+        pair = row.get("terminal_pair_reference", row["pair_reference"])
+        names = ("baseline", "p4p6", "p4p6_grid", "pause_correction")
+        if (d["pause_correction"] is None) != (arm == "A0"):
+            raise ValueError("composition pause arm coverage")
+        if d["baseline"]["outcome"] != row["terminal_grid"]["before"] or d["p4p6"]["outcome"] != row["before"]:
+            raise ValueError("composition original outcome ledger disagreement")
+        def category(x):
+            if pair:
+                return "pair_hold" if x["bpm"] is None else "pair_scalar_release"
+            outcome = x["outcome"]
+            return "held" if outcome.startswith("held_") else "wrong" if outcome.startswith("wrong_") else outcome
+        for k in ("all", row["family"]):
+            c = counts[k]; c["cases"] += 1
+            for name in names:
+                x = d[name]
+                if x is not None:
+                    c[name + "_" + category(x)] += 1
+                    c[name + "_route_" + x["route"]] += 1
+            c["pause_gate_" + d["pause_gate"]] += 1
+            if d["pause_correction"] is not None:
+                a,b=d["p4p6_grid"],d["pause_correction"]
+                if a["bpm"] is None and b["bpm"] is not None:
+                    raise ValueError("composition forbidden pause scalar release")
+                c["pause_wrong_to_correct"] += int(category(a)=="wrong" and category(b)=="correct")
+                c["pause_correct_to_wrong"] += int(category(a)=="correct" and category(b)=="wrong")
+        decisions.append({"case_id":cid,"pcm_sha256":pcm,**d})
+    report={"schema":"v3_terminal_composition_v1","arm":arm,"corpus":corpus,
+            "cases":len(rows),"by_family":{k:dict(v) for k,v in counts.items()},
+            "decision_sha256":hashlib.sha256(json.dumps(decisions,sort_keys=True,allow_nan=False).encode("ascii")).hexdigest(),
+            "scope":"PORTABLE_COUNTERFACTUAL_TERMINAL","product_change":"NONE","native":"NOT_RUN"}
+    print(json.dumps(report,sort_keys=True,allow_nan=False),flush=True)
+    return report
+
+
+def density_transition(board, profile, decision, *, rate, frames):
+    """Additive hold-only trial using already-admitted selected-view bins.
+
+    A sustained pulse count may remain constant while the number of observed
+    events doubles or halves. This is ambiguous (including subdivision changes),
+    not evidence of a new BPM. No labels, case identity or scores enter here.
+    Four equal bins; two consecutive bins per regime. Bounds are a separate
+    development hypothesis, not a production threshold or acceptance rule.
+    """
+    if type(rate) is not int or type(frames) is not int or rate <= 0 or frames != 24 * rate:
+        raise ValueError("density capture scope")
+    if set(decision) != {"source", "bpm", "route"}:
+        raise ValueError("density decision shape")
+    result = {"decision": dict(decision), "reason": "already_held", "witness": None}
+    if decision["source"] is None:
+        if decision["bpm"] is not None:
+            raise ValueError("density held source binding")
+        return result
+    key = _source(board, decision["source"])
+    if decision["bpm"] != board[key]:
+        raise ValueError("density measured source binding")
+    result["reason"] = "no_selected_profile"
+    if profile is None:
+        return result
+    anchor = _source(board, profile["incumbent"])
+    candidates = {}
+    for c in profile["candidates"]:
+        k = _source(board, c["source"])
+        if k in candidates or k[0] != anchor[0] or c["bpm"] != board[k]:
+            raise ValueError("density original profile identity")
+        candidates[k] = c
+    if anchor not in candidates:
+        raise ValueError("density original profile anchor")
+    if key not in candidates:
+        result["reason"] = "selected_source_uncovered"
+        return result
+    rivals = [list(k) for k in candidates if k != key and
+              min(abs(math.log(board[k] / board[key] / 2)),
+                  abs(math.log(board[k] / board[key] * 2))) <= .008]
+    if not rivals:
+        result["reason"] = "no_octave_rival"
+        return result
+    bins = candidates[key]["bins"]
+    width = frames // 4
+    if len(bins) != 4:
+        raise ValueError("density section extent")
+    counts = []
+    for i, b in enumerate(bins):
+        if (len(b) != 10 or tuple(b[:2]) != (i * width, (i + 1) * width) or
+                any(type(n) is not int for n in b[:5]) or
+                not 0 <= b[4] <= min(b[2], b[3]) or
+                not 0 <= b[2] <= width or not 0 <= b[3] <= width):
+            raise ValueError("density original section geometry")
+        counts.append([b[2], b[4]])
+    expected = width * board[key] / (60. * rate)
+    def low(n):
+        return .8 * expected <= n <= 1.2 * expected
+    def high(n):
+        return 1.8 * expected <= n <= 2.2 * expected
+    result["reason"] = "no_sustained_density_switch"
+    result["witness"] = {"source": list(key), "octave_rivals": rivals,
+                         "observed_weighted_counts": counts}
+    if not all(weighted >= 3 and low(weighted) for _, weighted in counts):
+        return result
+    obs = [observed for observed, _ in counts]
+    rising = all(map(low, obs[:2])) and all(map(high, obs[2:]))
+    falling = all(map(high, obs[:2])) and all(map(low, obs[2:]))
+    if rising or falling:
+        result["reason"] = "density_switch_up" if rising else "density_switch_down"
+        result["decision"] = _decision(board, None, "density_transition_veto")
+    return result
+
+
+def summarize_density(arm, corpus, rows):
+    """Score only the additive veto; retain the frozen composition ledger."""
+    from collections import Counter, defaultdict
+    import hashlib
+    import json
+    if arm not in ("A0", "R01") or len(rows) != {"original": 1000, "prospective": 300}.get(corpus):
+        raise ValueError("density cohort scope")
+    counts = defaultdict(Counter)
+    ids, pcms, discrete = set(), set(), []
+    for row in rows:
+        cid, pcm = row["case_id"], row["pcm_sha256"]
+        if cid in ids or pcm in pcms or len(pcm) != 64:
+            raise ValueError("density duplicate case or PCM")
+        ids.add(cid); pcms.add(pcm)
+        composed = row["terminal_composition"]
+        before = composed["p4p6_grid"] if arm == "A0" else composed["pause_correction"]
+        trial = row["density_transition_trial"]
+        after, reason = trial["decision"], trial["reason"]
+        veto = reason in ("density_switch_up", "density_switch_down")
+        if veto:
+            if (before["source"] is None or before["bpm"] is None or
+                    after["source"] is not None or after["bpm"] is not None or
+                    after["route"] != "density_transition_veto" or
+                    trial["witness"]["source"] != before["source"]):
+                raise ValueError("density veto source/hold mismatch")
+        elif before != after:
+            raise ValueError("density unrelated change")
+        pair = row.get("terminal_pair_reference", row["pair_reference"])
+        def category(d):
+            if pair:
+                return "pair_hold" if d["bpm"] is None else "pair_scalar_release"
+            outcome = d["outcome"]
+            return "held" if outcome.startswith("held_") else "wrong" if outcome.startswith("wrong_") else outcome
+        old, new = category(before), category(after)
+        if veto and new not in ("held", "non_scalar_hold", "pair_hold"):
+            raise ValueError("density veto outcome is not a hold")
+        for group in ("all", row["family"]):
+            c = counts[group]
+            c["cases"] += 1
+            c["before_" + old] += 1
+            c["after_" + new] += 1
+            c["reason_" + reason] += 1
+            c["vetoes"] += int(veto)
+            c["lost_correct"] += int(old == "correct" and new != "correct")
+            c["removed_wrong"] += int(old == "wrong" and new != "wrong")
+            c["removed_non_scalar_accept"] += int(old == "non_scalar_accept" and new != "non_scalar_accept")
+        witness = {"case_id": cid, "pcm_sha256": pcm, "reason": reason,
+                   "before_source": before["source"], "after_source": after["source"],
+                   "before": old, "after": new, "witness": trial["witness"]}
+        discrete.append(witness)
+        if veto:
+            print(json.dumps({"schema": "v3_density_transition_row_v1", "arm": arm, "corpus": corpus,
+                              "family": row["family"], **witness}, sort_keys=True, allow_nan=False))
+    report = {"schema": "v3_density_transition_v1", "arm": arm, "corpus": corpus,
+              "cases": len(rows), "by_family": {k: dict(v) for k, v in counts.items()},
+              "decision_sha256": hashlib.sha256(json.dumps(discrete, sort_keys=True,
+                                                           allow_nan=False).encode("ascii")).hexdigest(),
+              "scope": "PORTABLE_COUNTERFACTUAL_HOLD_ONLY", "native": "NOT_RUN",
+              "product_change": "NONE", "blind_holdout": "NO"}
+    print(json.dumps(report, sort_keys=True, allow_nan=False), flush=True)
+    if arm == "R01":
+        summarize_spectral(rows, corpus)
+    return report
+
+
+def split_spectral_frames(text):
+    """Remove only the contiguous, explicitly placed optional capture ledger."""
+    lines = text.splitlines()
+    indices = [i for i, line in enumerate(lines) if line.startswith("SPECTRAL_")]
+    if not indices:
+        return text, []
+    first, end = indices[0], indices[-1] + 1
+    if (indices != list(range(first, end)) or not first or end >= len(lines) or
+            not lines[first - 1].startswith("CANDIDATE ") or
+            not lines[end].startswith("PREFERENCE ")):
+        raise ValueError("spectral frame chronology")
+    return "\n".join(lines[:first] + lines[end:]), lines[first:end]
+
+
+def admit_spectral_frames(rows, board, active, active_rows, *, frames):
+    """Admit all emitted event/match inventories and independently cross-bind
+    the raw view to the already replayed active-region source ledger.
+    This checks emitted geometry; it does not re-extract the other seven views.
+    """
+    if type(frames) is not int or frames <= 0:
+        raise ValueError("spectral capture extent")
+    if active is None or not active["active_regions"]:
+        if rows:
+            raise ValueError("spectral frames without active capture")
+        return {}
+    if not rows or not active_rows:
+        raise ValueError("spectral complete frame ledger missing")
+
+    def sequence(fields, count):
+        values = list(map(int, fields))
+        if (count != len(values) or any(not 0 <= t < frames for t in values) or
+                any(a >= b for a, b in zip(values, values[1:]))):
+            raise ValueError("spectral frame inventory")
+        return values
+
+    pos = 0
+    events, matches = {}, {}
+    for view in range(8):
+        if pos >= len(rows):
+            raise ValueError("spectral missing view")
+        f = rows[pos].split()
+        pos += 1
+        if len(f) < 3 or f[:2] != ["SPECTRAL_VIEW", str(view)]:
+            raise ValueError("spectral view order")
+        events[view] = sequence(f[3:], int(f[2]))
+        event_set = set(events[view])
+        for key in (k for k in board if k[0] == view):
+            if pos >= len(rows):
+                raise ValueError("spectral missing source")
+            f = rows[pos].split()
+            pos += 1
+            if len(f) < 5 or f[0] != "SPECTRAL_MATCH" or tuple(map(int, f[1:4])) != key:
+                raise ValueError("spectral source order")
+            match = sequence(f[5:], int(f[4]))
+            if not set(match) <= event_set:
+                raise ValueError("spectral foreign matched frame")
+            matches[key] = match
+    if pos != len(rows) or set(matches) != set(board):
+        raise ValueError("spectral extra frame rows")
+    raw_events = [int(f.split()[1]) for f in active_rows if f.startswith("ACTIVE_EVENT ")]
+    raw_matches = {}
+    for line in active_rows:
+        if line.startswith("ACTIVE_SOURCE "):
+            f = line.split()
+            k = (4, int(f[1]), int(f[2]))
+            if k in raw_matches:
+                raise ValueError("spectral duplicate raw source")
+            raw_matches[k] = sequence(f[8:], int(f[7]))
+    if (raw_events != events[4] or
+            raw_matches != {k: v for k, v in matches.items() if k[0] == 4}):
+        raise ValueError("spectral raw frame binding")
+    return matches
+
+
+def _spectral_alignment(board, matches, key, endpoint, rate):
+    """Use existing fusion tempo tolerance and symmetric covering alignment.
+    Within the same view an equal BPM is never a substitute for source ID.
+    Across views require actual one-to-one observed-frame corroboration.
+    """
+    if key[0] == endpoint[0] and key != endpoint:
+        return None
+    if abs(math.log(board[key] / board[endpoint])) > .008:
+        return None
+    a, b = matches[key], matches[endpoint]
+    if not a or not b:
+        return None
+    tol = int(min(.025 * rate, .10 * 60. * rate / max(board[key], board[endpoint])))
+    i = j = n = 0
+    while i < len(a) and j < len(b):
+        if a[i] < b[j] - tol:
+            i += 1
+        elif b[j] < a[i] - tol:
+            j += 1
+        else:
+            i += 1
+            j += 1
+            n += 1
+    if 100 * n < 85 * max(len(a), len(b)):
+        return None
+    return {"endpoint": list(endpoint), "selected_count": len(a),
+            "endpoint_count": len(b), "matched": n, "tolerance_frames": tol}
+
+
+def spectral_layer_veto(board, active, decision, *, frames, rate):
+    """Separate hold-only trial: independent sustained spectral layers.
+
+    Consume the existing PCM-bound B1c receipt, never family/score labels.
+    Covered edges and unmeasured spectral separation are not sufficient.
+    A raw-board layer witness may veto an incumbent from another view only
+    with actual source-linked phase corroboration. Never substitute a
+    source or manufacture a tempo.
+    """
+    if set(decision) != {"source", "bpm", "route"}:
+        raise ValueError("spectral decision shape")
+    result = {"decision": dict(decision), "reason": "already_held", "witness": None}
+    if decision["source"] is None:
+        if decision["bpm"] is not None:
+            raise ValueError("spectral held source binding")
+        return result
+    key = _source(board, decision["source"])
+    if decision["bpm"] != board[key]:
+        raise ValueError("spectral measured source binding")
+    result["reason"] = "no_active_region_evidence"
+    if active is None:
+        return result
+    count = active["active_regions"]
+    if type(count) is not int or count < 0:
+        raise ValueError("spectral active region inventory")
+    if count < 2:
+        return result
+    if (active["pcm_flux_replay"] != "PASS_RELATIVE_TO_EMITTED_RAW_EVENTS" or
+            type(active["pcm_flux_events"]) is not int or active["pcm_flux_events"] <= 0):
+        raise ValueError("spectral PCM binding")
+    if type(rate) is not int or rate <= 0 or set(frames) != set(board):
+        raise ValueError("spectral complete selected frame binding")
+    edges = active["edges"]
+    if active["uncovered"] != sum(e["cover"] is None for e in edges):
+        raise ValueError("spectral uncovered inventory")
+    selected = []
+    sustained = False
+    for edge in edges:
+        a, b = (_source(board, edge[k]) for k in ("a", "b"))
+        if a == b or a[0] != 4 or b[0] != 4 or board[a] <= board[b]:
+            raise ValueError("spectral original layer sources")
+        if edge["cover"] is not None:
+            cover = _source(board, edge["cover"])
+            if cover in (a, b) or cover[0] != 4:
+                raise ValueError("spectral original cover source")
+        regions = edge["regions"]
+        if len(regions) != count:
+            raise ValueError("spectral region extent")
+        for region in regions:
+            if (any(type(region[k]) is not bool for k in ("sustained", "measured", "distinct")) or
+                    (region["distinct"] and not region["measured"]) or
+                    type(region["joint_frames"]) is not int or region["joint_frames"] < 0 or
+                    (region["sustained"] and not region["joint_frames"])):
+                raise ValueError("spectral region witness")
+        if edge["cover"] is None and all(r["sustained"] and r["measured"] and r["distinct"] for r in regions):
+            sustained = True
+            links = [link for endpoint in (a, b)
+                     if (link := _spectral_alignment(board, frames, key, endpoint, rate)) is not None]
+            if links:
+                selected.append({"a": list(a), "b": list(b), "regions": [dict(r) for r in regions],
+                                 "source_links": links})
+    result["reason"] = "unlinked_sustained_layers" if sustained else "no_independent_sustained_layers"
+    if selected:
+        result["reason"] = "independent_sustained_layers"
+        result["witness"] = {"source": list(key), "edges": selected}
+        result["decision"] = _decision(board, None, "spectral_layer_veto")
+    return result
+
+
+def summarize_spectral(rows, corpus):
+    """Independent downstream scoring, including retained unsafe outcomes."""
+    from collections import Counter, defaultdict
+    import hashlib
+    import json
+    if len(rows) != {"original": 1000, "prospective": 300, "compound": 116}.get(corpus):
+        raise ValueError("spectral cohort scope")
+    ids, pcms, evidence = set(), set(), []
+    counts = defaultdict(Counter)
+    for row in rows:
+        cid, pcm = row["case_id"], row["pcm_sha256"]
+        if cid in ids or pcm in pcms or len(pcm) != 64:
+            raise ValueError("spectral duplicate case or PCM")
+        ids.add(cid)
+        pcms.add(pcm)
+        before = row["density_transition_trial"]["decision"]
+        trial = row["spectral_layer_trial"]
+        after = trial["decision"]
+        veto = trial["reason"] == "independent_sustained_layers"
+        if veto:
+            if (before["source"] is None or before["bpm"] is None or after["source"] is not None or
+                    after["bpm"] is not None or after["route"] != "spectral_layer_veto" or
+                    trial["witness"]["source"] != before["source"] or not trial["witness"]["edges"] or
+                    any(not e["source_links"] for e in trial["witness"]["edges"])):
+
+                raise ValueError("spectral veto binding")
+        elif before != after:
+            raise ValueError("spectral unrelated decision change")
+        pair = row.get("terminal_pair_reference", row["pair_reference"])
+        def category(d):
+            if pair:
+                return "pair_hold" if d["bpm"] is None else "pair_scalar_release"
+            outcome = d["outcome"]
+            return "held" if outcome.startswith("held_") else "wrong" if outcome.startswith("wrong_") else outcome
+        old, new = category(before), category(after)
+        for group in ("all", row["family"]):
+            c = counts[group]
+            c["cases"] += 1
+            c["before_" + old] += 1
+            c["after_" + new] += 1
+            c["vetoes"] += int(veto)
+            c["lost_correct"] += int(old == "correct" and new != "correct")
+            c["removed_unsafe"] += int(old in ("non_scalar_accept", "pair_scalar_release") and new in ("non_scalar_hold", "pair_hold"))
+            c["removed_wrong"] += int(old == "wrong" and new == "held")
+        evidence.append({"case_id": cid, "pcm_sha256": pcm, "family": row["family"], "before": before,
+                         "trial": trial})
+        if veto:
+            print(json.dumps({"schema": "v3_spectral_layer_row_v2", "corpus": corpus, **evidence[-1]},
+                             sort_keys=True, allow_nan=False))
+    report = {"schema": "v3_spectral_layer_v2", "corpus": corpus, "cases": len(rows),
+              "development_verdict": ("REJECT_LOST_CORRECT" if counts["all"]["lost_correct"] else
+                                      "NO_CORRECTION" if not (counts["all"]["removed_unsafe"] or counts["all"]["removed_wrong"]) else
+                                      "REVIEW_REQUIRED"),
+              "by_family": {k: dict(v) for k, v in counts.items()},
+              "decision_sha256": hashlib.sha256(json.dumps(evidence, sort_keys=True, allow_nan=False).encode("ascii")).hexdigest(),
+              "scope": "PORTABLE_COUNTERFACTUAL_HOLD_ONLY", "native": "NOT_RUN",
+              "product_change": "NONE", "blind_holdout": "NO"}
+    print(json.dumps(report, sort_keys=True, allow_nan=False), flush=True)
+    return report
