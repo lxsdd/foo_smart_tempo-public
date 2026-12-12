@@ -427,7 +427,8 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     p=subprocess.run([str(binary)],input=pcm,capture_output=True,timeout=90)
     if p.returncode or p.stderr:
         raise RuntimeError(f"{case[0]} analyzer failed: {p.stderr[-500:]!r}")
-    clean,terminal_rows=split_terminal_grid(p.stdout.decode("ascii"))
+    frame_clean,frame_rows=composition.split_spectral_frames(p.stdout.decode("ascii"))
+    clean,terminal_rows=split_terminal_grid(frame_clean)
     text,role_rows=roles.split(clean)
     if (role_rows is not None)!=role_context_expected:
         raise ValueError("role comparison arm receipt mismatch")
@@ -448,6 +449,8 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
             role=roles.admit(role_rows,pause,receipt[0][0][2],list(map(int,pause_rows[1].split()[2:])),active_rows)
     elif role_rows is not None:
         raise ValueError("role comparison requires original pause receipt")
+    frames=composition.admit_spectral_frames(frame_rows,receipt[0][0][2],active,active_rows,
+                                              frames=matrix.FRAMES)
     # Label-free composition happens before any matrix outcome evaluation.
     composed=None if role_context_expected else composition.compose(
         receipt,profile,actual,transition_witness,observed,terminal,pause=pause,active=active)
@@ -458,7 +461,8 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
         density=composition.density_transition(receipt[0][0][2],transition_witness,prior,
                                                rate=matrix.RATE,frames=matrix.FRAMES)
         if active is not None:
-            spectral=composition.spectral_layer_veto(receipt[0][0][2],active,density["decision"])
+            spectral=composition.spectral_layer_veto(receipt[0][0][2],active,density["decision"],
+                                                      frames=frames,rate=matrix.RATE)
     row=evaluate_strict(case,receipt)
     if late is not None:
         row["late_trial"]=late_trial.score_case(case,late,receipt[0][0][2])

@@ -360,13 +360,117 @@ def summarize_density(arm, corpus, rows):
     return report
 
 
-def spectral_layer_veto(board, active, decision):
+def split_spectral_frames(text):
+    """Remove only the contiguous, explicitly placed optional capture ledger."""
+    lines = text.splitlines()
+    indices = [i for i, line in enumerate(lines) if line.startswith("SPECTRAL_")]
+    if not indices:
+        return text, []
+    first, end = indices[0], indices[-1] + 1
+    if (indices != list(range(first, end)) or not first or end >= len(lines) or
+            not lines[first - 1].startswith("CANDIDATE ") or
+            not lines[end].startswith("PREFERENCE ")):
+        raise ValueError("spectral frame chronology")
+    return "\n".join(lines[:first] + lines[end:]), lines[first:end]
+
+
+def admit_spectral_frames(rows, board, active, active_rows, *, frames):
+    """Admit all emitted event/match inventories and independently cross-bind
+    the raw view to the already replayed active-region source ledger.
+    This checks emitted geometry; it does not re-extract the other seven views.
+    """
+    if type(frames) is not int or frames <= 0:
+        raise ValueError("spectral capture extent")
+    if active is None or not active["active_regions"]:
+        if rows:
+            raise ValueError("spectral frames without active capture")
+        return {}
+    if not rows or not active_rows:
+        raise ValueError("spectral complete frame ledger missing")
+
+    def sequence(fields, count):
+        values = list(map(int, fields))
+        if (count != len(values) or any(not 0 <= t < frames for t in values) or
+                any(a >= b for a, b in zip(values, values[1:]))):
+            raise ValueError("spectral frame inventory")
+        return values
+
+    pos = 0
+    events, matches = {}, {}
+    for view in range(8):
+        if pos >= len(rows):
+            raise ValueError("spectral missing view")
+        f = rows[pos].split()
+        pos += 1
+        if len(f) < 3 or f[:2] != ["SPECTRAL_VIEW", str(view)]:
+            raise ValueError("spectral view order")
+        events[view] = sequence(f[3:], int(f[2]))
+        event_set = set(events[view])
+        for key in (k for k in board if k[0] == view):
+            if pos >= len(rows):
+                raise ValueError("spectral missing source")
+            f = rows[pos].split()
+            pos += 1
+            if len(f) < 5 or f[0] != "SPECTRAL_MATCH" or tuple(map(int, f[1:4])) != key:
+                raise ValueError("spectral source order")
+            match = sequence(f[5:], int(f[4]))
+            if not set(match) <= event_set:
+                raise ValueError("spectral foreign matched frame")
+            matches[key] = match
+    if pos != len(rows) or set(matches) != set(board):
+        raise ValueError("spectral extra frame rows")
+    raw_events = [int(f.split()[1]) for f in active_rows if f.startswith("ACTIVE_EVENT ")]
+    raw_matches = {}
+    for line in active_rows:
+        if line.startswith("ACTIVE_SOURCE "):
+            f = line.split()
+            k = (4, int(f[1]), int(f[2]))
+            if k in raw_matches:
+                raise ValueError("spectral duplicate raw source")
+            raw_matches[k] = sequence(f[8:], int(f[7]))
+    if (raw_events != events[4] or
+            raw_matches != {k: v for k, v in matches.items() if k[0] == 4}):
+        raise ValueError("spectral raw frame binding")
+    return matches
+
+
+def _spectral_alignment(board, matches, key, endpoint, rate):
+    """Use existing fusion tempo tolerance and symmetric covering alignment.
+    Within the same view an equal BPM is never a substitute for source ID.
+    Across views require actual one-to-one observed-frame corroboration.
+    """
+    if key[0] == endpoint[0] and key != endpoint:
+        return None
+    if abs(math.log(board[key] / board[endpoint])) > .008:
+        return None
+    a, b = matches[key], matches[endpoint]
+    if not a or not b:
+        return None
+    tol = int(min(.025 * rate, .10 * 60. * rate / max(board[key], board[endpoint])))
+    i = j = n = 0
+    while i < len(a) and j < len(b):
+        if a[i] < b[j] - tol:
+            i += 1
+        elif b[j] < a[i] - tol:
+            j += 1
+        else:
+            i += 1
+            j += 1
+            n += 1
+    if 100 * n < 85 * max(len(a), len(b)):
+        return None
+    return {"endpoint": list(endpoint), "selected_count": len(a),
+            "endpoint_count": len(b), "matched": n, "tolerance_frames": tol}
+
+
+def spectral_layer_veto(board, active, decision, *, frames, rate):
     """Separate hold-only trial: independent sustained spectral layers.
 
     Consume the existing PCM-bound B1c receipt, never family/score labels.
     Covered edges and unmeasured spectral separation are not sufficient.
-    A raw-board layer witness may veto an incumbent from another view,
-    but may never substitute a source or manufacture a tempo.
+    A raw-board layer witness may veto an incumbent from another view only
+    with actual source-linked phase corroboration. Never substitute a
+    source or manufacture a tempo.
     """
     if set(decision) != {"source", "bpm", "route"}:
         raise ValueError("spectral decision shape")
@@ -389,10 +493,13 @@ def spectral_layer_veto(board, active, decision):
     if (active["pcm_flux_replay"] != "PASS_RELATIVE_TO_EMITTED_RAW_EVENTS" or
             type(active["pcm_flux_events"]) is not int or active["pcm_flux_events"] <= 0):
         raise ValueError("spectral PCM binding")
+    if type(rate) is not int or rate <= 0 or set(frames) != set(board):
+        raise ValueError("spectral complete selected frame binding")
     edges = active["edges"]
     if active["uncovered"] != sum(e["cover"] is None for e in edges):
         raise ValueError("spectral uncovered inventory")
     selected = []
+    sustained = False
     for edge in edges:
         a, b = (_source(board, edge[k]) for k in ("a", "b"))
         if a == b or a[0] != 4 or b[0] != 4 or board[a] <= board[b]:
@@ -411,8 +518,13 @@ def spectral_layer_veto(board, active, decision):
                     (region["sustained"] and not region["joint_frames"])):
                 raise ValueError("spectral region witness")
         if edge["cover"] is None and all(r["sustained"] and r["measured"] and r["distinct"] for r in regions):
-            selected.append({"a": list(a), "b": list(b), "regions": [dict(r) for r in regions]})
-    result["reason"] = "no_independent_sustained_layers"
+            sustained = True
+            links = [link for endpoint in (a, b)
+                     if (link := _spectral_alignment(board, frames, key, endpoint, rate)) is not None]
+            if links:
+                selected.append({"a": list(a), "b": list(b), "regions": [dict(r) for r in regions],
+                                 "source_links": links})
+    result["reason"] = "unlinked_sustained_layers" if sustained else "no_independent_sustained_layers"
     if selected:
         result["reason"] = "independent_sustained_layers"
         result["witness"] = {"source": list(key), "edges": selected}
@@ -442,7 +554,9 @@ def summarize_spectral(rows, corpus):
         if veto:
             if (before["source"] is None or before["bpm"] is None or after["source"] is not None or
                     after["bpm"] is not None or after["route"] != "spectral_layer_veto" or
-                    trial["witness"]["source"] != before["source"] or not trial["witness"]["edges"]):
+                    trial["witness"]["source"] != before["source"] or not trial["witness"]["edges"] or
+                    any(not e["source_links"] for e in trial["witness"]["edges"])):
+
                 raise ValueError("spectral veto binding")
         elif before != after:
             raise ValueError("spectral unrelated decision change")
@@ -465,9 +579,12 @@ def summarize_spectral(rows, corpus):
         evidence.append({"case_id": cid, "pcm_sha256": pcm, "family": row["family"], "before": before,
                          "trial": trial})
         if veto:
-            print(json.dumps({"schema": "v3_spectral_layer_row_v1", "corpus": corpus, **evidence[-1]},
+            print(json.dumps({"schema": "v3_spectral_layer_row_v2", "corpus": corpus, **evidence[-1]},
                              sort_keys=True, allow_nan=False))
-    report = {"schema": "v3_spectral_layer_v1", "corpus": corpus, "cases": len(rows),
+    report = {"schema": "v3_spectral_layer_v2", "corpus": corpus, "cases": len(rows),
+              "development_verdict": ("REJECT_LOST_CORRECT" if counts["all"]["lost_correct"] else
+                                      "NO_CORRECTION" if not (counts["all"]["removed_unsafe"] or counts["all"]["removed_wrong"]) else
+                                      "REVIEW_REQUIRED"),
               "by_family": {k: dict(v) for k, v in counts.items()},
               "decision_sha256": hashlib.sha256(json.dumps(evidence, sort_keys=True, allow_nan=False).encode("ascii")).hexdigest(),
               "scope": "PORTABLE_COUNTERFACTUAL_HOLD_ONLY", "native": "NOT_RUN",

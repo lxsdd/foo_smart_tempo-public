@@ -59,6 +59,21 @@ int main(){try{
   if(!std::isfinite(p.bpm)||!ids.emplace(p.id.analysis,p.id.serial).second)throw std::logic_error("candidate provenance");
   std::cout<<"CANDIDATE "<<v.index<<' '<<p.id.analysis<<' '<<p.id.serial<<' '<<p.bpm<<'\n';
  }
+#ifdef ST3_TRIAL_LATE
+ // Bind active spectral conflicts to the actual selected view's observed
+ // pulse frames. Emit the complete board only for an active capture.
+ if(active_conflict.active)for(const auto& v:r.views){
+  const auto& events=v.global.onsets.at(0);
+  std::cout<<"SPECTRAL_VIEW "<<v.index<<' '<<events.size();
+  for(const auto& e:events)std::cout<<' '<<e.frame;
+  std::cout<<'\n';
+  for(const auto& p:v.global.pulses){
+   std::cout<<"SPECTRAL_MATCH "<<v.index<<' '<<p.id.analysis<<' '<<p.id.serial<<' '<<p.matched.size();
+   for(auto t:p.matched)std::cout<<' '<<t;
+   std::cout<<'\n';
+  }
+ }
+#endif
  const auto preference=r.tactus?r.tactus->preference:std::nullopt;
  if(preference){
   const auto& p=*preference;

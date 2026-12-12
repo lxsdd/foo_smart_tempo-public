@@ -3,7 +3,8 @@ import copy
 import contextlib
 import io
 import unittest
-from music_terminal_composition import compose, summarize, density_transition, summarize_density, spectral_layer_veto
+from music_terminal_composition import (compose, summarize, density_transition, summarize_density,
+                                        spectral_layer_veto, split_spectral_frames, admit_spectral_frames)
 
 A = (4, 32769, 1)
 B = (4, 32769, 2)
@@ -274,9 +275,15 @@ class SpectralLayerTests(unittest.TestCase):
                 "pcm_flux_events":48,"uncovered":1,
                 "edges":[{"a":list(B),"b":list(A),"cover":None,"regions":[dict(region),dict(region)]}]}
 
-    def trial(self, evidence, source=C, bpm=72.):
+    def matches(self):
+        slow = [1000, 14333, 27666, 41000, 54333]
+        return {A:slow, B:[1000, 7666, 14333, 21000, 27666, 34333, 41000, 47666, 54333],
+                C:[t+100 for t in slow], D:[t+3000 for t in slow]}
+
+    def trial(self, evidence, source=C, bpm=72., matches=None):
         return spectral_layer_veto(BOARD,evidence,{"source":None if source is None else list(source),
-                                                  "bpm":bpm,"route":"base"})
+                                                  "bpm":bpm,"route":"base"},
+                                   frames=self.matches() if matches is None else matches,rate=16000)
 
     def test_sustained_distinct_layers_veto_other_view_without_substitution(self):
         e=self.evidence(); original=copy.deepcopy(e)
@@ -285,6 +292,47 @@ class SpectralLayerTests(unittest.TestCase):
         self.assertEqual(result["decision"],{"source":None,"bpm":None,"route":"spectral_layer_veto"})
         self.assertEqual(result["witness"]["source"],list(C))
         self.assertEqual(e,original)
+        self.assertEqual(result["witness"]["edges"][0]["source_links"][0]["endpoint"],list(A))
+
+    def test_unrelated_or_subset_or_same_view_alias_is_not_source_link(self):
+        for changed in ([t+3000 for t in self.matches()[A]], self.matches()[C][:2]):
+            m=self.matches();m[C]=changed
+            self.assertEqual(self.trial(self.evidence(),matches=m)["reason"],"unlinked_sustained_layers")
+        m=self.matches();m[D]=m[A][:]
+        self.assertEqual(self.trial(self.evidence(),source=D,matches=m)["decision"]["source"],list(D))
+        self.assertIsNone(self.trial(self.evidence(),source=A)["decision"]["source"])
+
+    def test_missing_frame_source_fails_closed(self):
+        m=self.matches();del m[A]
+        with self.assertRaises(ValueError): self.trial(self.evidence(),matches=m)
+
+    def test_complete_frame_ledger_and_raw_cross_binding(self):
+        matches=self.matches()
+        rows=[]
+        events={}
+        for view in range(8):
+            events[view]=sorted({t for k,v in matches.items() if k[0]==view for t in v})
+            e=events[view]
+            rows.append(" ".join(map(str,["SPECTRAL_VIEW",view,len(e),*e])))
+            for k,v in matches.items():
+                if k[0]==view:
+                    rows.append(" ".join(map(str,["SPECTRAL_MATCH",*k,len(v),*v])))
+        raw=["ACTIVE_EVENT "+str(t) for t in events[4]]
+        raw += [" ".join(map(str,["ACTIVE_SOURCE",*k[1:],BOARD[k],0,0,0,len(v),*v]))
+                for k,v in matches.items() if k[0]==4]
+        text="\n".join(["CANDIDATE 0 1 1 72",*rows,"PREFERENCE NONE"])
+        clean, extracted=split_spectral_frames(text)
+        self.assertEqual(clean,"CANDIDATE 0 1 1 72\nPREFERENCE NONE")
+        self.assertEqual(extracted,rows)
+        admit=lambda r,a=raw: admit_spectral_frames(r,BOARD,self.evidence(),a,frames=384000)
+        self.assertEqual(admit(rows),matches)
+        for bad in (rows[:-1],[],rows+[rows[-1]]):
+            with self.assertRaises(ValueError): admit(bad)
+        with self.assertRaises(ValueError): admit(rows,raw[1:])
+        foreign=rows[:];i=next(i for i,s in enumerate(foreign) if s.startswith("SPECTRAL_MATCH 0 "))
+        foreign[i]=foreign[i].rsplit(" ",1)[0]+" 383999"
+        with self.assertRaises(ValueError): admit(foreign)
+        with self.assertRaises(ValueError): split_spectral_frames(text+"\n"+rows[-1])
 
     def test_covered_or_unmeasured_or_transient_layers_preserve_scalar(self):
         for kind in ("covered","unmeasured","transient","not_distinct"):
