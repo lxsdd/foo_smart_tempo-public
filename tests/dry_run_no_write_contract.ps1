@@ -82,6 +82,9 @@ if ($preview -lt 0 -or $previewEnd -le $preview) { throw 'Missing isolated previ
 $previewBranch = $worker.Substring($preview, $previewEnd - $preview)
 Require-Literal $previewBranch 'analyzer->analyze(p_item,status,m_abort);' 'Preview passed routing or reference inputs'
 Require-Literal $previewBranch 'm_suppress_write_results[index]=1;' 'Preview result can become writable'
+Require-Literal $worker '} else if (!m_v3PreviewMode) {' 'Preview still removes selected audio with missing cached metadata'
+Require-Literal $factory 'V3 input | ' 'Preview input rejection not distinguished from acoustic hold'
+Require-Literal $factory 'V3 baseline preview | hold ' 'Preview does not disclose actual terminal hold reason'
 Write-Host 'V3_PREVIEW_NO_WRITE_SOURCE_CONTRACT=PASS'
 Write-Host 'DRY_RUN_NO_WRITE_ENTRYPOINT_CONTRACT=PASS'
 

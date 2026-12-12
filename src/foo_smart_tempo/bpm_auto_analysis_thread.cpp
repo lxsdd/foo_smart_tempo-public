@@ -274,9 +274,10 @@ bool bpm_auto_analysis_thread::start() {
           anyBpmExisting = true;
         else
           anyBpmMissing = true;
-      } else {
+      } else if (!m_v3PreviewMode) {
         mask.set(index, true);
       }
+      // Preview must retain every selected audio handle, even without cached info.
     }
 
     m_tracks.remove_mask(mask);

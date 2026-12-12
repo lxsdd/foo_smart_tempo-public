@@ -27,6 +27,35 @@ int main(){unsigned n=0;auto check=[&](bool ok,const char* s){if(!ok)throw std::
  cancelled_eof.push(0,pcm.data(),pcm.size());cancelled=true;
  reject([&]{cancelled_eof.finish_decoder_eof();},"decoder EOF cancellation rejects result");
  reject([&]{cancelled_eof.finish_decoder_eof();},"cancelled decoder EOF cannot be replayed");
+ // Independently reproduce the actual public 20 s pulse_128 WAV carrier.
+ // Same quantized PCM16 signal and timing as generate_synthetic_bpm_reference.py.
+ // Compare fixed and EOF modes without retroactively relaxing the native 128 gate.
+ constexpr unsigned reference_rate=16000;
+ std::vector<float> preview_pcm(reference_rate*20,0.f);
+ for(unsigned beat=0;;++beat){
+  const double t=.25+beat*(60./128.);
+  if(t>=20.-.025)break;
+  const auto pos=static_cast<std::size_t>(std::nearbyint(t*reference_rate));
+  for(unsigned j=0;j<120&&pos+j<preview_pcm.size();++j){
+   const auto q=static_cast<int>(19000*((120.-j)/120.)*std::sin(2*3.14159265358979323846*910*j/reference_rate));
+   preview_pcm[pos+j]=float(q)/32768.f;
+  }
+ }
+ ShadowSession fixed_preview(reference_rate,1,preview_pcm.size());
+ fixed_preview.push(0,preview_pcm.data(),preview_pcm.size());const auto fixed_result=fixed_preview.finish();
+ const auto geo=feature_geometry(reference_rate);
+ ShadowSession eof_preview(reference_rate,1,ShadowSession::DecoderEofExtent{Frame(geo.fft_size)+360000ULL*geo.hop-1});
+ for(std::size_t off=0;off<preview_pcm.size();){const auto k=std::min<std::size_t>(4096,preview_pcm.size()-off);eof_preview.push(off,preview_pcm.data()+off,k);off+=k;}
+ const auto preview_result=eof_preview.finish_decoder_eof();
+ check(preview_result.complete&&preview_result.decoded==preview_pcm.size()&&
+   preview_result.decision.status==fixed_result.decision.status&&
+   preview_result.decision.source==fixed_result.decision.source&&
+   preview_result.decision.bpm==fixed_result.decision.bpm&&
+   preview_result.decision.reason==fixed_result.decision.reason,"public 128 pulse fixed versus actual EOF terminal parity");
+ std::cout<<"V3_PREVIEW_REFERENCE_128 BPM="<<preview_result.decision.bpm
+          <<" STATUS="<<static_cast<int>(preview_result.decision.status)
+          <<" SOURCE="<<(preview_result.decision.source?"MEASURED":"HOLD")
+          <<" REASON="<<preview_result.decision.reason<<'\n';
  unsigned observations=0;
  ShadowSession observed(8000,1,pcm.size());observed.push(0,pcm.data(),pcm.size());
  auto z=observed.finish([&](const ShadowResult& value,const FeatureRun& raw,GlobalMeasurements& measured,const Checkpoint& checkpoint){

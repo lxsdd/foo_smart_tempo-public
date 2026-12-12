@@ -68,7 +68,7 @@ inline bool record_v3_preview(const std::vector<double>& bpm,
     if(!std::isfinite(bpm[i])||bpm[i]<0.||suppressed[i]!=1) return false;
     const std::string name=method[i].get_ptr();
     if(name.size()>128||name.empty()||name.find_first_not_of(
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 |:")!=std::string::npos) return false;
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 _|:")!=std::string::npos) return false;
     csv+=std::to_string(i)+","+std::to_string(bpm[i])+",1,"+name+"\n";
   }
   HANDLE handle=CreateFileW(report.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);

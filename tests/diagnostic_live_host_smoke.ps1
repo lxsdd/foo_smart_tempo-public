@@ -343,8 +343,12 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
               $row.method -cnotmatch '^V3 baseline preview \| view [0-7] \| source [1-9][0-9]*:[1-9][0-9]*$') {
             throw ('V3 preview failed measured scalar/source check: '+$row.bpm+' '+$row.method)
           }
-        } elseif ($bpm -ne 0. -or $row.method -cne 'V3 baseline preview') {
-          throw 'Silence/virtual subsong must hold without an engine exception'
+        } elseif ($label -ceq 'V3_PREVIEW_SILENCE') {
+          if ($bpm -ne 0.0 -or $row.method -cnotmatch '^V3 baseline preview \| hold insufficient \| reason base_unchanged$') {
+            throw ('Silence must reach completed acoustic hold, not input rejection: '+$row.bpm+' '+$row.method)
+          }
+        } elseif ($bpm -ne 0.0 -or $row.method -cnotmatch '^V3 input \| (virtual_subsong|decoder_subsong)$') {
+          throw ('Virtual subsong must be explicitly rejected before whole-file analysis: '+$row.bpm+' '+$row.method)
         }
         Write-Host ("V3_PREVIEW_OBSERVATION_{0}_{1}_{2}: BPM={3}; SUPPRESSED={4}; METHOD={5}" -f $Architecture,$label,$i,$row.bpm,$row.write_suppressed,$row.method)
       }
