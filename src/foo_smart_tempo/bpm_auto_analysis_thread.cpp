@@ -248,9 +248,11 @@ private:
 bpm_auto_analysis_thread::bpm_auto_analysis_thread(
     metadb_handle_list_cref p_tracks,
     bool p_measuredCandidateInspectionMode,
-    bool p_batchDryRunMode)
-    : m_measuredCandidateInspectionMode(p_measuredCandidateInspectionMode),
-      m_batchDryRunMode(p_batchDryRunMode) {
+    bool p_batchDryRunMode,
+    bool p_v3PreviewMode)
+    : m_measuredCandidateInspectionMode(p_measuredCandidateInspectionMode && !p_v3PreviewMode),
+      m_batchDryRunMode(p_batchDryRunMode || p_v3PreviewMode),
+      m_v3PreviewMode(p_v3PreviewMode) {
   m_tracks.add_items(p_tracks);
   m_infos.set_size(m_tracks.get_count());
 }
@@ -341,7 +343,7 @@ BOOL bpm_auto_analysis_thread::OnInitDialog(CWindow wndFocus,
   (void)lInitParam;
   m_dark.AddDialogWithControls(m_hWnd);
 
-  SetWindowText(_T("Analyzing..."));
+  SetWindowText(m_v3PreviewMode ? _T("Smart Tempo V3 preview (read-only)") : _T("Analyzing..."));
   uSetDlgItemText(m_hWnd, ID_BPM_PROGRESS_FILE, "Analyzing...");
 
   const t_size total = m_tracks.get_count();
@@ -350,7 +352,7 @@ BOOL bpm_auto_analysis_thread::OnInitDialog(CWindow wndFocus,
   m_routed_genre_results.assign(total, pfc::string8());
   m_method_results.assign(total, pfc::string8());
   m_error_results.assign(total, pfc::string8());
-  m_suppress_write_results.assign(total, 0);
+  m_suppress_write_results.assign(total, m_v3PreviewMode ? 1 : 0);
   m_routing_context_results.assign(total, {});
   m_measured_bpm_candidate_results.assign(total, {});
   m_completedAudioMillis.store(0, std::memory_order_relaxed);
@@ -452,6 +454,11 @@ void bpm_auto_analysis_thread::WorkerMain() {
     } else {
       estimatedPasses = 1;
     }
+    if (m_v3PreviewMode) {
+      // Duration is only a progress estimate, never an engine input.
+      estimatedAnalysisSeconds = std::isfinite(lengthSec) && lengthSec > 0.0 ? lengthSec : 0.0;
+      estimatedPasses = 1;
+    }
     if (estimatedAnalysisSeconds > 0.0 && estimatedPasses > 0) {
       const double ms =
           estimatedAnalysisSeconds * static_cast<double>(estimatedPasses) *
@@ -488,7 +495,8 @@ void bpm_auto_analysis_thread::WorkerMain() {
   } else if (workerMode == (int)ANALYSIS_WORKER_CONSERVATIVE) {
     workerLimit = std::min(8u, leaveOneCore);
   }
-  const unsigned workers = std::max(1u, std::min(workerLimit, totalU));
+  // Until whole-track resource qualification, run one preview capture at a time.
+  const unsigned workers = m_v3PreviewMode ? 1u : std::max(1u, std::min(workerLimit, totalU));
   m_workerCount.store(workers, std::memory_order_relaxed);
   pfc::string8 rules = cfg_smart_tempo_genre_rules.get();
   pfc::string8 genericAnchors = cfg_smart_tempo_generic_anchor_tokens.get();
@@ -535,18 +543,17 @@ void bpm_auto_analysis_thread::WorkerMain() {
                        rulesSnapshot]() {
       try {
         null_threaded_status status;
-        auto analyzer = BpmAnalyzerFactory::create(
-            &m_doneAudioMillis,
-            &m_pauseRequested,
-            &m_pauseCv,
-            &m_pauseMutex);
+        auto analyzer = m_v3PreviewMode
+            ? BpmAnalyzerFactory::create_v3_preview(&m_doneAudioMillis,&m_pauseRequested,&m_pauseCv,&m_pauseMutex)
+            : BpmAnalyzerFactory::create(&m_doneAudioMillis,&m_pauseRequested,&m_pauseCv,&m_pauseMutex);
         if (!analyzer) {
           FB2K_console_formatter()
               << "foo_smart_tempo: Failed to initialize BPM analyzer worker";
           return;
         }
-        service_ptr_t<titleformat_object> routingScript =
-            compile_routing_script_with_warning(routingScriptText, " during analysis");
+        service_ptr_t<titleformat_object> routingScript;
+        if (!m_v3PreviewMode)
+          routingScript = compile_routing_script_with_warning(routingScriptText, " during analysis");
 
         metadb_handle_list local_unmatched;
         for (;;) {
@@ -574,6 +581,16 @@ void bpm_auto_analysis_thread::WorkerMain() {
 
           try {
           const metadb_handle_ptr p_item = m_tracks[index];
+          if (m_v3PreviewMode) {
+            // No metadata/genre route, reference BPM or existing tag enters V3.
+            m_bpm_results[index] = analyzer->analyze(p_item,status,m_abort);
+            const auto& diag=analyzer->get_diagnostics();
+            m_confidence_results[index]=0.;
+            m_routed_genre_results[index]="Not used (audio only)";
+            m_method_results[index]=diag.method;
+            m_error_results[index]=diag.error_reason;
+            m_suppress_write_results[index]=1;
+          } else {
           file_info_impl info;
           metadb_info_container::ptr infoRef;
           bool routeMatched = false;
@@ -767,6 +784,7 @@ void bpm_auto_analysis_thread::WorkerMain() {
                 << decisionNoteText.c_str()
                 << "\"";
           }
+          } // Default analyzer and routing only.
           } catch (const pfc::exception& e) {
             m_bpm_results[index] = 0.0;
             m_confidence_results[index] = 0.0;
@@ -1673,7 +1691,12 @@ LRESULT bpm_auto_analysis_thread::OnWorkerDone(UINT, WPARAM wp, LPARAM) {
 #if defined(SMART_TEMPO_CI_ORACLE_PROBE)
   // CI-probe DLL only. Capture the numeric result AFTER all workers stop,
   // BEFORE displaying it. Never available in private/production builds.
-  if (!m_wasAborted && m_batchDryRunMode) {
+  if (!m_wasAborted && m_v3PreviewMode) {
+    const bool recorded=smart_tempo::ci_oracle::record_v3_preview(
+        m_bpm_results,m_suppress_write_results,m_method_results);
+    FB2K_console_formatter() << (recorded ? "V3_PREVIEW_OBSERVER=PASS" : "V3_PREVIEW_OBSERVER=SKIPPED");
+  }
+  if (!m_wasAborted && m_batchDryRunMode && !m_v3PreviewMode) {
     const bool recorded = smart_tempo::ci_oracle::record(
         m_bpm_results, m_suppress_write_results);
     FB2K_console_formatter()
@@ -1759,7 +1782,8 @@ LRESULT bpm_auto_analysis_thread::OnWorkerDone(UINT, WPARAM wp, LPARAM) {
           m_measured_bpm_candidate_results,
           m_processedTrackCount,
           m_analysisElapsedSeconds,
-          m_batchDryRunMode);
+          m_batchDryRunMode,
+          m_v3PreviewMode);
       dlg->Create(core_api::get_main_window(), NULL);
       if (dlg->IsWindow()) {
         dlg->ShowWindow(SW_SHOW);

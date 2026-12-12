@@ -155,7 +155,10 @@ $script:pilotScoreKeys=@('EVALUATED','REFERENCE_RHYTHMIC','ACCEPTED_RHYTHMIC',
   'HELD_RHYTHMIC','ACCEPTED_WITHIN_0_05_BPM','ACCEPTED_WITHIN_0_20_BPM',
   'ACCEPTED_OUTSIDE_0_20_BPM','NEGATIVE_TOTAL','NEGATIVE_FALSEACCEPTS',
   'HALF_DOUBLE_ALIAS','CORRECT_ABSTENTION')
-function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]$files,[int]$minimum,[string]$label,[switch]$RequireLowPulseCoverage,[switch]$RequireNoLowContinuousCoverage,[switch]$RequireLowUpperPreemptsContinuousCoverage,[switch]$RequireLowContinuousUnreachedCoverage,[switch]$RequireLowContinuousJitteredUnreachedCoverage,[switch]$RequireDecodedPolicySourceIdentity,[switch]$RequireSupplementalPolicyReadmission,[switch]$RequireNoSupplementalPolicyReadmission,[switch]$RequireRawSelectorCoverage,[switch]$RequireNoRawSelectorCoverage,[switch]$RequireRawReadmission) {
+function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]$files,[int]$minimum,[string]$label,[switch]$RequireLowPulseCoverage,[switch]$RequireNoLowContinuousCoverage,[switch]$RequireLowUpperPreemptsContinuousCoverage,[switch]$RequireLowContinuousUnreachedCoverage,[switch]$RequireLowContinuousJitteredUnreachedCoverage,[switch]$RequireDecodedPolicySourceIdentity,[switch]$RequireSupplementalPolicyReadmission,[switch]$RequireNoSupplementalPolicyReadmission,[switch]$RequireRawSelectorCoverage,[switch]$RequireNoRawSelectorCoverage,[switch]$RequireRawReadmission,[switch]$V3Preview) {
+  if ($V3Preview -and (-not $V3HostSafety -or $label -cnotin @('V3_PREVIEW_PULSE','V3_PREVIEW_SILENCE','V3_PREVIEW_CUE'))) {
+    throw 'Preview only permitted on exact PR45 public synthetic host scope'
+  }
   if ($RequireSupplementalPolicyReadmission -and
       ($RequireDecodedPolicySourceIdentity -or $RequireNoSupplementalPolicyReadmission)) {
     throw 'Positive supplemental readmission cannot be combined with a negative gate'
@@ -179,8 +182,12 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
     # Only the CI-probe DLL knows this disposable media path. It invokes
     # menu_helpers::run_command_context() by GUID on the host's main thread.
     $env:SMART_TEMPO_CI_FIXTURE=$inputFile
+    if ($V3Preview) { $env:SMART_TEMPO_CI_PREVIEW='1' }
     try { $hostProcess=Launch $exe @() }
-    finally { Remove-Item Env:SMART_TEMPO_CI_FIXTURE -ErrorAction SilentlyContinue }
+    finally {
+      Remove-Item Env:SMART_TEMPO_CI_FIXTURE -ErrorAction SilentlyContinue
+      Remove-Item Env:SMART_TEMPO_CI_PREVIEW -ErrorAction SilentlyContinue
+    }
     $until=[DateTime]::UtcNow.AddSeconds(40)
     $loaded=$false
     while ([DateTime]::UtcNow -lt $until) {
@@ -231,7 +238,8 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
         if ($failure -notmatch '^[A-Z_]{3,24}$') { throw 'Malformed CI native probe failure marker' }
         throw ("Original host native probe failed before dialog: {0}" -f $failure)
       }
-      $dialog=[STUI]::Find($hostProcess.Id,'DIAGNOSTIC / NO WRITE')
+      $expectedTitle=if ($V3Preview) {'Smart Tempo V3 Preview - READ ONLY'} else {'DIAGNOSTIC / NO WRITE'}
+      $dialog=[STUI]::Find($hostProcess.Id,$expectedTitle)
       if ($dialog -ne [IntPtr]::Zero) { break }
       Start-Sleep -Milliseconds 700
     }
@@ -242,6 +250,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
       Write-Host ("HOST_WINDOWS_AT_TIMEOUT_{0}: {1}" -f $label,[STUI]::Titles($hostProcess.Id))
       throw "CI SDK probe did not reach diagnostic results for $label"
     }
+    if (-not $V3Preview) {
     # Generated ONLY by the original in-host CI-only direct selector probe,
     # which proves the executed five-field winner and the opposite-center
     # loser on the same fabricated candidate board (no decoded audio).
@@ -306,6 +315,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
       throw 'Original foobar host did not prove native nested low rescue'
     }
     Write-Host ("SMART_TEMPO_NATIVE_LOW_NESTED_{0}_{1}=PASS" -f $Architecture,$label)
+    } # Historical selector proofs are deliberately not repeated for preview.
     $rows=[STUI]::Rows($dialog)
     if ($rows -lt $minimum) { throw "Only $rows result rows for $label; expected $minimum" }
     if (-not [STUI]::ButtonDisabled($dialog)) { throw 'Diagnostic Update control enabled' }
@@ -314,6 +324,32 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
     Start-Sleep -Seconds 2
     if (-not [STUI]::IsWindow($dialog)) { throw 'Secondary no-write guard failed' }
     foreach ($file in $files) { if ((Stamp $file) -cne $baseline[$file]) { throw 'File changed after blocked Update handler' } }
+    if ($V3Preview) {
+      if ($rows -ne $minimum) { throw 'V3 preview exact result row count mismatch' }
+      $receipt=$inputFile+'.v3-preview.csv'
+      if (-not (Test-Path -LiteralPath $receipt -PathType Leaf)) { throw 'Missing actual V3 preview result receipt' }
+      if (Test-Path -LiteralPath ($inputFile+'.results.csv')) { throw 'V3 preview contaminated original result observer' }
+      $observed=@(Import-Csv -LiteralPath $receipt)
+      if ($observed.Count -ne $minimum) { throw 'V3 preview receipt cardinality mismatch' }
+      for ($i=0;$i -lt $observed.Count;$i++) {
+        $row=$observed[$i]
+        if ($row.index -cne [string]$i -or $row.write_suppressed -cne '1' -or
+            $row.bpm -cnotmatch '^[0-9]+\.[0-9]{6}$') {
+          throw 'Invalid actual V3 preview result or write suppression'
+        }
+        $bpm=[double]::Parse($row.bpm,[Globalization.CultureInfo]::InvariantCulture)
+        if ($label -ceq 'V3_PREVIEW_PULSE') {
+          if ([Math]::Abs($bpm-128.) -gt 1.28 -or
+              $row.method -cnotmatch '^V3 baseline preview \| view [0-7] \| source [1-9][0-9]*:[1-9][0-9]*$') {
+            throw ('V3 preview failed measured scalar/source check: '+$row.bpm+' '+$row.method)
+          }
+        } elseif ($bpm -ne 0. -or $row.method -cne 'V3 baseline preview') {
+          throw 'Silence/virtual subsong must hold without an engine exception'
+        }
+        Write-Host ("V3_PREVIEW_OBSERVATION_{0}_{1}_{2}: BPM={3}; SUPPRESSED={4}; METHOD={5}" -f $Architecture,$label,$i,$row.bpm,$row.write_suppressed,$row.method)
+      }
+      Write-Host ("SMART_TEMPO_V3_PREVIEW_{0}_{1}=PASS" -f $Architecture,$label)
+    }
     if ($label.StartsWith('SYNTHETIC_')) {
       # Compiled only in CI probe binaries; the engine values are captured
       # after worker join, not scraped through unreliable headless UIA.
@@ -965,6 +1001,29 @@ try {
     # real shared diagnostic menu and blocked Update handler. Run-Case
     # checks media stamps during analysis, after Update and in finally.
     Write-Host ("SMART_TEMPO_SHARED_COMPONENT_UI_NO_WRITE_{0}=PASS;CASES=7;SCOPE=PR45" -f $Architecture)
+    # Separate directories prevent stale ready/result/marker reuse across modes.
+    foreach ($caseId in @('pulse_128','silence','pulse_60')) {
+      $previewRoot=Join-Path (Join-Path $root ('preview-'+$caseId)) 'synthetic-oracle'
+      python ./tools/generate_synthetic_bpm_reference.py --output $previewRoot --case $caseId
+      if ($LASTEXITCODE -ne 0) { throw 'V3 preview synthetic fixture generation failed' }
+      $previewWav=Join-Path $previewRoot ($caseId+'.wav')
+      $previewManifest=Join-Path $previewRoot 'reference.json'
+      $manifest=@((Get-Content -LiteralPath $previewManifest -Raw | ConvertFrom-Json).cases)
+      if ($manifest.Count -ne 1 -or $manifest[0].id -cne $caseId -or
+          (Get-FileHash -LiteralPath $previewWav -Algorithm SHA256).Hash -ine $manifest[0].wav_sha256) {
+        throw 'V3 preview fixture identity mismatch'
+      }
+      if ($caseId -ceq 'pulse_128') {
+        Run-Case $installer $root $previewWav @($previewWav,$previewManifest) 1 'V3_PREVIEW_PULSE' -V3Preview
+      } elseif ($caseId -ceq 'silence') {
+        Run-Case $installer $root $previewWav @($previewWav,$previewManifest) 1 'V3_PREVIEW_SILENCE' -V3Preview
+      } else {
+        $previewCue=Join-Path $previewRoot 'pulse_60_chill.cue'
+        [IO.File]::WriteAllLines($previewCue,@('FILE "pulse_60.wav" WAVE','  TRACK 01 AUDIO','    INDEX 01 00:00:00','  TRACK 02 AUDIO','    INDEX 01 00:05:00'),[Text.Encoding]::ASCII)
+        Run-Case $installer $root $previewCue @($previewWav,$previewCue,$previewManifest) 2 'V3_PREVIEW_CUE' -V3Preview
+      }
+    }
+    Write-Host ("SMART_TEMPO_V3_PRODUCT_PREVIEW_NO_WRITE_{0}=PASS;CASES=3;OBSERVATIONS=4" -f $Architecture)
     Write-Host 'SMART_TEMPO_ORIGINAL_RELEASE_COMPARISON=NOT_RUN'
     return
   }

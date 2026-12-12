@@ -6,6 +6,27 @@ int main(){unsigned n=0;auto check=[&](bool ok,const char* s){if(!ok)throw std::
  reject([]{ShadowSession s(8000,1,0);},"unknown extent rejected");reject([]{ShadowSession s(0,1,10);},"invalid rate rejected");reject([]{ShadowSession s(8000,0,10);},"invalid channels rejected");
  ShadowSession a(8000,1,pcm.size());a.push(0,pcm.data(),pcm.size());auto x=a.finish();check(x.complete&&x.decoded==pcm.size(),"complete decode extent");check(x.views.size()==8,"all perspectives");check(x.decision.source.has_value(),"measured scalar present");
  ShadowSession b(8000,1,pcm.size());for(std::size_t i=0;i<pcm.size();){auto k=std::min<std::size_t>(997,pcm.size()-i);b.push(i,pcm.data()+i,k);i+=k;}auto y=b.finish();check(x.decision.source==y.decision.source&&x.decision.bpm==y.decision.bpm,"chunk invariance exact decision");bool same=true;for(unsigned i=0;i<8;++i){auto& p=x.views[i].global.pulses;auto& q=y.views[i].global.pulses;if(p.size()!=q.size()){same=false;break;}for(std::size_t j=0;j<p.size();++j)same&=p[j].id==q[j].id&&p[j].bpm==q[j].bpm&&p[j].matched==q[j].matched;}check(same,"chunk invariance all source identities");
+ ShadowSession eof(8000,1,ShadowSession::DecoderEofExtent{pcm.size()+1000});
+ for(std::size_t off=0;off<pcm.size();){auto count=std::min<std::size_t>(997,pcm.size()-off);eof.push(off,pcm.data()+off,count);off+=count;}
+ auto actual=eof.finish_decoder_eof();
+ check(actual.complete&&actual.expected==pcm.size()&&actual.decoded==pcm.size(),"decoder EOF uses actual extent, not upper bound");
+ check(actual.decision.source==x.decision.source&&actual.decision.bpm==x.decision.bpm,"decoder EOF exact terminal parity");
+ bool eof_board=true;for(unsigned v=0;v<8;++v){const auto& ap=x.views[v].global.pulses;const auto& bp=actual.views[v].global.pulses;
+  if(ap.size()!=bp.size()){eof_board=false;break;}for(std::size_t j=0;j<ap.size();++j)eof_board&=ap[j].id==bp[j].id&&ap[j].bpm==bp[j].bpm&&ap[j].matched==bp[j].matched;}
+ check(eof_board,"decoder EOF exact all-view source and observed-frame parity");
+ reject([&]{eof.finish_decoder_eof();},"second decoder EOF rejected");
+ ShadowSession no_eof(8000,1,ShadowSession::DecoderEofExtent{pcm.size()+1000});no_eof.push(0,pcm.data(),pcm.size());
+ reject([&]{no_eof.finish();},"unknown extent cannot use known-length finish");
+ reject([&]{no_eof.finish_decoder_eof();},"wrong finish closes session");
+ ShadowSession fixed(8000,1,pcm.size());fixed.push(0,pcm.data(),pcm.size()-1);
+ reject([&]{fixed.finish_decoder_eof();},"known-length capture cannot use decoder EOF bypass");
+ ShadowSession empty(8000,1,ShadowSession::DecoderEofExtent{100});reject([&]{empty.finish_decoder_eof();},"empty decoder EOF rejected");
+ ShadowSession capped(8000,1,ShadowSession::DecoderEofExtent{100});reject([&]{capped.push(0,pcm.data(),101);},"decoder bound not truncated");
+ reject([&]{capped.finish_decoder_eof();},"over-budget decoder never returns partial result");
+ bool cancelled=false;ShadowSession cancelled_eof(8000,1,ShadowSession::DecoderEofExtent{pcm.size()+1000},[&]{if(cancelled)throw std::runtime_error("abort");});
+ cancelled_eof.push(0,pcm.data(),pcm.size());cancelled=true;
+ reject([&]{cancelled_eof.finish_decoder_eof();},"decoder EOF cancellation rejects result");
+ reject([&]{cancelled_eof.finish_decoder_eof();},"cancelled decoder EOF cannot be replayed");
  unsigned observations=0;
  ShadowSession observed(8000,1,pcm.size());observed.push(0,pcm.data(),pcm.size());
  auto z=observed.finish([&](const ShadowResult& value,const FeatureRun& raw,GlobalMeasurements& measured,const Checkpoint& checkpoint){

@@ -51,4 +51,31 @@ inline bool record(const std::vector<double>& bpm,
   }
   return true;
 }
+// Separate preview receipt: never written to the original comparator CSV.
+template<class Methods>
+inline bool record_v3_preview(const std::vector<double>& bpm,
+                              const std::vector<uint8_t>& suppressed,
+                              const Methods& method) {
+  if (read_env(L"GITHUB_ACTIONS") != L"true" ||
+      read_env(L"SMART_TEMPO_CI_PREVIEW") != L"1" ||
+      bpm.empty() || bpm.size()>2 || suppressed.size()!=bpm.size() ||
+      method.size()!=bpm.size()) return false;
+  const auto root=read_env(L"RUNNER_TEMP"), fixture=read_env(L"SMART_TEMPO_CI_FIXTURE");
+  if (!smart_tempo::ci_fixture::permitted(fixture,root)) return false;
+  const std::wstring report=fixture+L".v3-preview.csv";
+  std::string csv="index,bpm,write_suppressed,method\n";
+  for(std::size_t i=0;i<bpm.size();++i){
+    if(!std::isfinite(bpm[i])||bpm[i]<0.||suppressed[i]!=1) return false;
+    const std::string name=method[i].get_ptr();
+    if(name.size()>128||name.empty()||name.find_first_not_of(
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 |:")!=std::string::npos) return false;
+    csv+=std::to_string(i)+","+std::to_string(bpm[i])+",1,"+name+"\n";
+  }
+  HANDLE handle=CreateFileW(report.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+  if(handle==INVALID_HANDLE_VALUE)return false;
+  DWORD count=0;const BOOL wrote=WriteFile(handle,csv.data(),static_cast<DWORD>(csv.size()),&count,nullptr);
+  CloseHandle(handle);
+  if(!wrote||count!=csv.size()){DeleteFileW(report.c_str());return false;}
+  return true;
+}
 }  // namespace smart_tempo::ci_oracle

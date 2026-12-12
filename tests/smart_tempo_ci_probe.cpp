@@ -11,6 +11,7 @@
 #include "../src/foo_smart_tempo/ibpm_analyzer.h"
 #include "../src/foo_smart_tempo/mir_candidate_pipeline.h"
 #include "ci_pipeline_trace.h"
+#include "ci_fixture_allowlist.h"
 #include "foobar2000/SDK/foobar2000.h"
 #include "foobar2000/SDK/menu_helpers.h"
 #include "foobar2000/SDK/playlist_loader.h"
@@ -28,6 +29,7 @@
 namespace {
 UINT_PTR g_ci_timer = 0;
 std::wstring g_ci_fixture;
+bool g_ci_preview=false;
 
 // Diagnostic markers contain only fixed CI status labels, are written solely
 // in validated RUNNER_TEMP, and never mean that a native contract passed.
@@ -1695,6 +1697,23 @@ void CALLBACK run_ci_probe(HWND, UINT, UINT_PTR timer, DWORD) {
     g_ci_timer = 0;
 
     try {
+        if (g_ci_preview) {
+            // Same genuine registered menu; no historical fabricated selector
+            // probes on this separate product-preview invocation.
+            const pfc::stringcvt::string_utf8_from_wide path(g_ci_fixture.c_str());
+            metadb_handle_list tracks;
+            playlist_loader::g_path_to_handles_simple(path.get_ptr(),tracks,fb2k::noAbort);
+            if (tracks.get_count()==0 || tracks.get_count()>2) {
+                write_ci_status(L".native-probe-failed","PREVIEW_HANDLES");return;
+            }
+            if (metadb_io::get()->load_info_multi(tracks,metadb_io::load_info_force,
+                  core_api::get_main_window(),false)!=metadb_io::load_info_success) {
+                write_ci_status(L".native-probe-failed","PREVIEW_METADATA_READ");return;
+            }
+            if (!menu_helpers::run_command_context(guid_v3_preview_bpm,pfc::guid_null,tracks))
+                write_ci_status(L".native-probe-failed","PREVIEW_MENU_DISPATCH");
+            return;
+        }
         if (!write_native_supplemental_marker()) {
             write_ci_status(L".native-probe-failed", "SUPPLEMENTAL");
             FB2K_console_formatter() << "SMART_TEMPO_CI_NATIVE_SUPPLEMENTAL=FAIL";
@@ -1782,6 +1801,11 @@ public:
         if (_wcsnicmp(fixture.c_str(), tempRoot.c_str(), tempRoot.size()) != 0)
             return;
 
+        std::wstring preview;
+        if (read_env(L"SMART_TEMPO_CI_PREVIEW",preview)) {
+            if (preview!=L"1" || !smart_tempo::ci_fixture::permitted(fixture,tempRoot)) return;
+            g_ci_preview=true;
+        }
         g_ci_fixture = std::move(fixture);
         g_ci_timer = ::SetTimer(nullptr, 0, 750, &run_ci_probe);
         if (g_ci_timer == 0) {

@@ -95,7 +95,8 @@ public:
             p_measured_bpm_candidate_results,
         t_size p_processedTrackCount,
         double p_elapsedSeconds,
-        bool p_batchDryRunMode);
+        bool p_batchDryRunMode,
+        bool p_v3PreviewMode = false);
 
 private:
     LRESULT OnInitDialog(CWindow wndFocus, LPARAM lInitParam);
@@ -179,6 +180,7 @@ private:
     t_size m_processedTrackCount = 0;
     double m_elapsedSeconds = 0.0;
     bool m_batchDryRunMode = false;
+    bool m_v3PreviewMode = false;
     std::vector<int> m_columnWidths;
     std::vector<int> m_columnContentWidthCache;
     std::vector<int> m_visibleColumns;
