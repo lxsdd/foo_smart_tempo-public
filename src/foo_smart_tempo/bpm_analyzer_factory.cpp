@@ -5,7 +5,6 @@
 #include "../../tests/v3_shadow/fixture_path_policy.hpp"
 #include <chrono>
 #include <thread>
-#include <string_view>
 
 namespace {
 // Deliberately separate from the default, writable analyzer. Preview uses
@@ -39,14 +38,23 @@ public:
         if(track->get_subsong_index()!=0)
             return reject("virtual_subsong","V3 preview currently requires a single-subsong audio file");
         const char* path=track->get_path();
-        // SDK may supply a canonical file URI or a plain absolute Windows path.
-        // Do not mistake a valid unprefixed local path for an unsupported stream.
-        std::string_view local=path?std::string_view(path):std::string_view{};
-        if(local.substr(0,7)=="file://")local.remove_prefix(7);
-        if(local.size()<4||!((local[0]>='A'&&local[0]<='Z')||
-           (local[0]>='a'&&local[0]<='z'))||local[1]!=':'||
-           (local[2]!='\\'&&local[2]!='/'))
-            return reject("unsupported_path","V3 preview currently requires a local drive file");
+        if(!path||!*path)return reject("missing_path","Missing audio path");
+        // Use the actual SDK filesystem contract, including long Windows paths.
+        // No guessed URI stripping, filename-derived evidence or rewritten target.
+        pfc::string8 canonical,native;
+        filesystem::g_get_canonical_path(path,canonical);
+        if(canonical.is_empty()||
+           !filesystem::getLocalFS()->is_our_path(canonical.get_ptr()))
+            return reject("unsupported_filesystem","V3 preview requires a native file");
+        if(filesystem::g_is_remote_or_unrecognized(canonical.get_ptr()))
+            return reject("remote_filesystem","V3 preview currently requires local media");
+        if(!filesystem::g_get_native_path(canonical.get_ptr(),native,abort)||native.is_empty())
+            return reject("native_path_unavailable","SDK could not resolve the native audio path");
+        const pfc::stringcvt::string_wide_from_utf8 nativeWide(native.get_ptr());
+        const auto attributes=GetFileAttributesW(nativeWide.get_ptr());
+        if(attributes==INVALID_FILE_ATTRIBUTES||(attributes&FILE_ATTRIBUTE_DIRECTORY))
+            return reject("native_file_unavailable","Native audio file is not accessible");
+        // Open the SDK canonical identity, not the user-facing/native display path.
         auto checkpoint=[&]{
             while(pause_&&pause_->load()&&!abort.is_aborting()){
                 if(cv_&&mutex_){std::unique_lock<std::mutex> lock(*mutex_);
@@ -58,7 +66,7 @@ public:
         checkpoint();
         service_ptr_t<file> file_service;service_ptr_t<input_decoder> decoder;
         // Direct SDK decoder, without input_helper's metadb hint hook.
-        input_entry::g_open_for_decoding(decoder,file_service,path,abort,false);
+        input_entry::g_open_for_decoding(decoder,file_service,canonical.get_ptr(),abort,false);
         if(!decoder.is_valid())return reject("decoder_unavailable","Could not open audio decoder");
         if(decoder->get_subsong_count()!=1||decoder->get_subsong(0)!=0)
             return reject("decoder_subsong","V3 preview currently requires one physical decoder subsong");

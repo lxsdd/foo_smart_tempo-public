@@ -326,6 +326,13 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
     foreach ($file in $files) { if ((Stamp $file) -cne $baseline[$file]) { throw 'File changed after blocked Update handler' } }
     if ($V3Preview) {
       if ($rows -ne $minimum) { throw 'V3 preview exact result row count mismatch' }
+      if ($label -cne 'V3_PREVIEW_CUE') {
+        $identity=$inputFile+'.v3-preview-native-identity'
+        if (-not (Test-Path -LiteralPath $identity -PathType Leaf) -or
+            (Get-Content -LiteralPath $identity -Raw) -cne 'PASS') {
+          throw 'Actual native SDK audio carrier identity not established'
+        }
+      }
       $receipt=$inputFile+'.v3-preview.csv'
       if (-not (Test-Path -LiteralPath $receipt -PathType Leaf)) { throw 'Missing actual V3 preview result receipt' }
       if (Test-Path -LiteralPath ($inputFile+'.results.csv')) { throw 'V3 preview contaminated original result observer' }

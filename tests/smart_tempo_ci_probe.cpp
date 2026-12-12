@@ -1706,6 +1706,36 @@ void CALLBACK run_ci_probe(HWND, UINT, UINT_PTR timer, DWORD) {
             if (tracks.get_count()==0 || tracks.get_count()>2) {
                 write_ci_status(L".native-probe-failed","PREVIEW_HANDLES");return;
             }
+            if (g_ci_fixture.size()>=4 &&
+                _wcsicmp(g_ci_fixture.c_str()+g_ci_fixture.size()-4,L".wav")==0) {
+                // Check the *actual* handle carrier admitted by the same SDK
+                // APIs as product preview, without logging any paths.
+                pfc::string8 canonical,native;
+                filesystem::g_get_canonical_path(tracks[0]->get_path(),canonical);
+                if(canonical.is_empty()||
+                   !filesystem::getLocalFS()->is_our_path(canonical.get_ptr())||
+                   filesystem::g_is_remote_or_unrecognized(canonical.get_ptr())||
+                   !filesystem::g_get_native_path(canonical.get_ptr(),native,fb2k::noAbort)){
+                    write_ci_status(L".native-probe-failed","PREVIEW_NATIVE_PATH");return;
+                }
+                const pfc::stringcvt::string_wide_from_utf8 nativeWide(native.get_ptr());
+                const HANDLE expected=CreateFileW(g_ci_fixture.c_str(),FILE_READ_ATTRIBUTES,
+                    FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,
+                    FILE_ATTRIBUTE_NORMAL,nullptr);
+                const HANDLE observed=CreateFileW(nativeWide.get_ptr(),FILE_READ_ATTRIBUTES,
+                    FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,
+                    FILE_ATTRIBUTE_NORMAL,nullptr);
+                BY_HANDLE_FILE_INFORMATION a{},b{};
+                const bool same=expected!=INVALID_HANDLE_VALUE&&observed!=INVALID_HANDLE_VALUE&&
+                    GetFileInformationByHandle(expected,&a)&&GetFileInformationByHandle(observed,&b)&&
+                    a.dwVolumeSerialNumber==b.dwVolumeSerialNumber&&
+                    a.nFileIndexHigh==b.nFileIndexHigh&&a.nFileIndexLow==b.nFileIndexLow&&
+                    (a.nFileIndexHigh||a.nFileIndexLow);
+                if(expected!=INVALID_HANDLE_VALUE)CloseHandle(expected);
+                if(observed!=INVALID_HANDLE_VALUE)CloseHandle(observed);
+                if(!same){write_ci_status(L".native-probe-failed","PREVIEW_NATIVE_IDENTITY");return;}
+                write_ci_status(L".v3-preview-native-identity","PASS");
+            }
             if (metadb_io::get()->load_info_multi(tracks,metadb_io::load_info_force,
                   core_api::get_main_window(),false)!=metadb_io::load_info_success) {
                 write_ci_status(L".native-probe-failed","PREVIEW_METADATA_READ");return;
