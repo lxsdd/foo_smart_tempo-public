@@ -83,11 +83,27 @@ $previewBranch = $worker.Substring($preview, $previewEnd - $preview)
 Require-Literal $previewBranch 'analyzer->analyze(p_item,status,m_abort);' 'Preview passed routing or reference inputs'
 Require-Literal $previewBranch 'm_suppress_write_results[index]=1;' 'Preview result can become writable'
 Require-Literal $worker '} else if (!m_v3PreviewMode) {' 'Preview still removes selected audio with missing cached metadata'
-Require-Literal $factory 'filesystem::g_get_canonical_path(path,canonical);' 'Preview does not use SDK canonical identity'
-Require-Literal $factory 'filesystem::getLocalFS()->is_our_path(canonical.get_ptr())' 'Preview no longer admits only the native filesystem'
-Require-Literal $factory 'filesystem::g_is_remote_or_unrecognized(canonical.get_ptr())' 'Preview no longer rejects remote or unrecognized filesystem'
-Require-Literal $factory 'filesystem::g_get_native_path(canonical.get_ptr(),native,abort)' 'Preview guesses native path instead of using SDK'
-Require-Literal $factory 'input_entry::g_open_for_decoding(decoder,file_service,canonical.get_ptr(),abort,false);' 'Preview decoder is not bound to admitted SDK path'
+$native = Get-Content 'src/foo_smart_tempo/v3_native_input.h' -Raw
+$probe = Get-Content 'tests/smart_tempo_ci_probe.cpp' -Raw
+$start = $probe.IndexOf('if (g_ci_preview) {')
+$end = $probe.IndexOf('if (!write_native_supplemental_marker()', $start)
+if ($start -lt 0 -or $end -le $start) { throw 'Preview dispatch missing' }
+$dispatch = $probe.Substring($start, $end - $start)
+if ($dispatch -match 'g_path_to_handles_simple|load_info_multi|hint_reader|input_helper') {
+    throw 'Preview driver must not submit metadata hints'
+}
+Require-Literal $dispatch 'decoder->get_subsong(i)' 'Preview invented a subsong'
+Require-Literal $dispatch 'selected.admit(track->get_path(), fb2k::noAbort)' 'Preview skipped actual handle admission'
+Require-Literal $dispatch 'selected.matches(g_ci_fixture.c_str())' 'Preview lost physical identity check'
+Require-Literal $dispatch 'menu_helpers::run_command_context(guid_v3_preview_bpm,pfc::guid_null,tracks)' 'Preview bypassed menu'
+Require-Literal $factory 'input.admit(track->get_path(), abort)' 'Preview did not check actual selected handle'
+Require-Literal $factory 'input.open_decoder(abort)' 'Preview bypassed admitted decoder'
+Require-Literal $factory 'if (!input.unchanged())' 'Preview missing EOF identity verification'
+Require-Literal $native 'filesystem::g_get_canonical_path(path,canonical);' 'Preview does not use SDK canonical identity'
+Require-Literal $native 'filesystem::getLocalFS()->is_our_path(canonical.get_ptr())' 'Preview no longer admits only the native filesystem'
+Require-Literal $native 'filesystem::g_is_remote_or_unrecognized(canonical.get_ptr())' 'Preview no longer rejects remote or unrecognized filesystem'
+Require-Literal $native 'filesystem::g_get_native_path(canonical.get_ptr(),native,abort)' 'Preview guesses native path instead of using SDK'
+Require-Literal $native 'input_entry::g_open_for_decoding(decoder,file_service,canonical.get_ptr(),abort,false);' 'Preview decoder is not bound to admitted SDK path'
 Require-Literal $factory 'V3 input | ' 'Preview input rejection not distinguished from acoustic hold'
 Require-Literal $factory 'V3 baseline preview | hold ' 'Preview does not disclose actual terminal hold reason'
 Write-Host 'V3_PREVIEW_NO_WRITE_SOURCE_CONTRACT=PASS'

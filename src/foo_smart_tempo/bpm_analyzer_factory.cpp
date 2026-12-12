@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "bpm_analyzer_factory.h"
+#include "v3_native_input.h"
 #include "modern_bpm_analyzer.h"
 #include "../../tests/v3_shadow/rhythm_shadow.hpp"
 #include "../../tests/v3_shadow/fixture_path_policy.hpp"
@@ -37,24 +38,9 @@ public:
             return reject("invalid_track","Missing audio track");
         if(track->get_subsong_index()!=0)
             return reject("virtual_subsong","V3 preview currently requires a single-subsong audio file");
-        const char* path=track->get_path();
-        if(!path||!*path)return reject("missing_path","Missing audio path");
-        // Use the actual SDK filesystem contract, including long Windows paths.
-        // No guessed URI stripping, filename-derived evidence or rewritten target.
-        pfc::string8 canonical,native;
-        filesystem::g_get_canonical_path(path,canonical);
-        if(canonical.is_empty()||
-           !filesystem::getLocalFS()->is_our_path(canonical.get_ptr()))
-            return reject("unsupported_filesystem","V3 preview requires a native file");
-        if(filesystem::g_is_remote_or_unrecognized(canonical.get_ptr()))
-            return reject("remote_filesystem","V3 preview currently requires local media");
-        if(!filesystem::g_get_native_path(canonical.get_ptr(),native,abort)||native.is_empty())
-            return reject("native_path_unavailable","SDK could not resolve the native audio path");
-        const pfc::stringcvt::string_wide_from_utf8 nativeWide(native.get_ptr());
-        const auto attributes=GetFileAttributesW(nativeWide.get_ptr());
-        if(attributes==INVALID_FILE_ATTRIBUTES||(attributes&FILE_ATTRIBUTE_DIRECTORY))
-            return reject("native_file_unavailable","Native audio file is not accessible");
-        // Open the SDK canonical identity, not the user-facing/native display path.
+        smart_tempo::v3::NativeInput input;
+        if (const auto* failure = input.admit(track->get_path(), abort))
+            return reject(failure, "V3 preview requires an accessible local audio file");
         auto checkpoint=[&]{
             while(pause_&&pause_->load()&&!abort.is_aborting()){
                 if(cv_&&mutex_){std::unique_lock<std::mutex> lock(*mutex_);
@@ -64,9 +50,7 @@ public:
             if(abort.is_aborting())throw std::runtime_error("V3 preview cancelled");
         };
         checkpoint();
-        service_ptr_t<file> file_service;service_ptr_t<input_decoder> decoder;
-        // Direct SDK decoder, without input_helper's metadb hint hook.
-        input_entry::g_open_for_decoding(decoder,file_service,canonical.get_ptr(),abort,false);
+        auto decoder = input.open_decoder(abort);
         if(!decoder.is_valid())return reject("decoder_unavailable","Could not open audio decoder");
         if(decoder->get_subsong_count()!=1||decoder->get_subsong(0)!=0)
             return reject("decoder_subsong","V3 preview currently requires one physical decoder subsong");
@@ -119,6 +103,8 @@ public:
         checkpoint();
         if(!session)return reject("empty_audio","No decoded audio");
         (void)smart_tempo::rhythm_r8b::admit_decoder_subsong(*decoder.get_ptr());
+        if (!input.unchanged())
+            return reject("carrier_changed", "Audio file identity changed during analysis");
         const auto result=session->finish_decoder_eof();
         checkpoint();
         const auto& d=result.decision;

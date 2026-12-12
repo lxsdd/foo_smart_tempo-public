@@ -8,6 +8,7 @@
 #endif
 #include "../src/foo_smart_tempo/stdafx.h"
 #include "../src/foo_smart_tempo/guid.h"
+#include "../src/foo_smart_tempo/v3_native_input.h"
 #include "../src/foo_smart_tempo/ibpm_analyzer.h"
 #include "../src/foo_smart_tempo/mir_candidate_pipeline.h"
 #include "ci_pipeline_trace.h"
@@ -1698,48 +1699,46 @@ void CALLBACK run_ci_probe(HWND, UINT, UINT_PTR timer, DWORD) {
 
     try {
         if (g_ci_preview) {
-            // Same genuine registered menu; no historical fabricated selector
-            // probes on this separate product-preview invocation.
+            // Enumerate the actual decoder, including both CUE subsongs. The
+            // simple playlist callback submits metadb hints even before dispatch.
             const pfc::stringcvt::string_utf8_from_wide path(g_ci_fixture.c_str());
+            smart_tempo::v3::NativeInput fixture;
+            if (const auto* failure = fixture.admit(path.get_ptr(), fb2k::noAbort)) {
+                write_ci_status(L".native-probe-failed", failure); return;
+            }
+            if (!fixture.matches(g_ci_fixture.c_str())) {
+                write_ci_status(L".native-probe-failed", "FIXTURE_IDENTITY"); return;
+            }
+            auto decoder = fixture.open_decoder(fb2k::noAbort);
+            const bool cue = g_ci_fixture.size() >= 4 &&
+                _wcsicmp(g_ci_fixture.c_str()+g_ci_fixture.size()-4, L".cue") == 0;
+            const unsigned count = cue ? 2u : 1u;
+            if (!decoder.is_valid() || decoder->get_subsong_count() != count) {
+                write_ci_status(L".native-probe-failed", "PREVIEW_DECODER_COUNT"); return;
+            }
             metadb_handle_list tracks;
-            playlist_loader::g_path_to_handles_simple(path.get_ptr(),tracks,fb2k::noAbort);
-            if (tracks.get_count()==0 || tracks.get_count()>2) {
-                write_ci_status(L".native-probe-failed","PREVIEW_HANDLES");return;
-            }
-            if (g_ci_fixture.size()>=4 &&
-                _wcsicmp(g_ci_fixture.c_str()+g_ci_fixture.size()-4,L".wav")==0) {
-                // Check the *actual* handle carrier admitted by the same SDK
-                // APIs as product preview, without logging any paths.
-                pfc::string8 canonical,native;
-                filesystem::g_get_canonical_path(tracks[0]->get_path(),canonical);
-                if(canonical.is_empty()||
-                   !filesystem::getLocalFS()->is_our_path(canonical.get_ptr())||
-                   filesystem::g_is_remote_or_unrecognized(canonical.get_ptr())||
-                   !filesystem::g_get_native_path(canonical.get_ptr(),native,fb2k::noAbort)){
-                    write_ci_status(L".native-probe-failed","PREVIEW_NATIVE_PATH");return;
+            for (unsigned i = 0; i < count; ++i) {
+                const auto id = decoder->get_subsong(i);
+                if ((!cue && id != 0) || (i && id == tracks[0]->get_subsong_index())) {
+                    write_ci_status(L".native-probe-failed", "PREVIEW_DECODER_ID"); return;
                 }
-                const pfc::stringcvt::string_wide_from_utf8 nativeWide(native.get_ptr());
-                const HANDLE expected=CreateFileW(g_ci_fixture.c_str(),FILE_READ_ATTRIBUTES,
-                    FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,
-                    FILE_ATTRIBUTE_NORMAL,nullptr);
-                const HANDLE observed=CreateFileW(nativeWide.get_ptr(),FILE_READ_ATTRIBUTES,
-                    FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,
-                    FILE_ATTRIBUTE_NORMAL,nullptr);
-                BY_HANDLE_FILE_INFORMATION a{},b{};
-                const bool same=expected!=INVALID_HANDLE_VALUE&&observed!=INVALID_HANDLE_VALUE&&
-                    GetFileInformationByHandle(expected,&a)&&GetFileInformationByHandle(observed,&b)&&
-                    a.dwVolumeSerialNumber==b.dwVolumeSerialNumber&&
-                    a.nFileIndexHigh==b.nFileIndexHigh&&a.nFileIndexLow==b.nFileIndexLow&&
-                    (a.nFileIndexHigh||a.nFileIndexLow);
-                if(expected!=INVALID_HANDLE_VALUE)CloseHandle(expected);
-                if(observed!=INVALID_HANDLE_VALUE)CloseHandle(observed);
-                if(!same){write_ci_status(L".native-probe-failed","PREVIEW_NATIVE_IDENTITY");return;}
-                write_ci_status(L".v3-preview-native-identity","PASS");
+                auto track = metadb::get()->handle_create(fixture.canonical.get_ptr(), id);
+                if (!track.is_valid() || track->get_subsong_index() != id) {
+                    write_ci_status(L".native-probe-failed", "PREVIEW_HANDLE_ID"); return;
+                }
+                smart_tempo::v3::NativeInput selected;
+                if (const auto* failure = selected.admit(track->get_path(), fb2k::noAbort)) {
+                    const auto marker = std::string("TRACK_") + failure;
+                    write_ci_status(L".native-probe-failed", marker.c_str()); return;
+                }
+                if (!selected.matches(g_ci_fixture.c_str()) ||
+                    metadb::path_compare(selected.canonical.get_ptr(), fixture.canonical.get_ptr())) {
+                    write_ci_status(L".native-probe-failed", "PREVIEW_NATIVE_IDENTITY"); return;
+                }
+                tracks.add_item(track);
             }
-            if (metadb_io::get()->load_info_multi(tracks,metadb_io::load_info_force,
-                  core_api::get_main_window(),false)!=metadb_io::load_info_success) {
-                write_ci_status(L".native-probe-failed","PREVIEW_METADATA_READ");return;
-            }
+            decoder.release();
+            write_ci_status(L".v3-preview-native-identity", "PASS");
             if (!menu_helpers::run_command_context(guid_v3_preview_bpm,pfc::guid_null,tracks))
                 write_ci_status(L".native-probe-failed","PREVIEW_MENU_DISPATCH");
             return;
