@@ -82,6 +82,44 @@ def restart_pcm(first, second, seconds, gap, pos):
     return data
 
 
+def interrupted_pcm(tempo, seconds, mode):
+    """Short isolated development controls with two phrases and offbeats."""
+    from array import array
+    from random import Random
+    if mode not in ("change", "overlap", "noise") or sys.byteorder != "little":
+        raise ValueError("unexpected phrase control")
+    rate = 16000
+    rng = Random(54013)
+    mix = array("d", [0.]) * (rate * seconds)
+    def attack(onset, gain, frequency, duration):
+        start = round(rate * onset)
+        for i in range(min(round(rate * duration), len(mix) - start)):
+            mix[start+i] += gain * math.exp(-6 * i / (rate * duration)) * math.sin(2 * math.pi * frequency * i / rate)
+    t = .205
+    period = 60. / tempo
+    cut = seconds * .45
+    n = 0
+    while t < seconds:
+        at = t + rng.uniform(-.002, .002)
+        attack(at, .61 if n % 4 == 0 else .34, 83, .054)
+        attack(at + period * .5, .11, 1900, .021)
+        t += period
+        n += 1
+        if mode == "change" and t > cut:
+            period = 60. / (tempo + 1.)
+    if mode == "overlap":
+        onset = .265
+        while onset < seconds:
+            attack(onset, .25, 870, .045)
+            onset += period * 4 / 3
+    for i in range(round((cut - 1.6) * rate), round((cut + 1.6) * rate)):
+        mix[i] = 0
+    if mode == "noise":
+        for i in range(len(mix)):
+            mix[i] += rng.uniform(-.003, .003)
+    return array("h", (round(32767 * v) for v in mix)).tobytes()
+
+
 def write_case(folder, pcm, digest, channels, rate, frames):
     if len(pcm) != frames * channels * 2 or hashlib.sha256(pcm).hexdigest() != digest:
         raise ValueError("preview PCM identity")
@@ -148,6 +186,19 @@ def main(root):
     )
     for i, (args, digest) in enumerate(restarts, start + len(continuous) + len(metrical)):
         write_case(root / f"audio-{i}", restart_pcm(*args), digest, 1, 16000, args[2] * 16000)
+
+    # Real menu regressions for a competing rhythm with offbeats, two
+    # small tempo changes, and noisy alternating vs stable pulse controls.
+    phrases = (
+        ((89, 43, "overlap"), "f64cafe095f8fc61aedb77c0ee27dbf437dccea3cdd5c4098a584af40e253aca"),
+        ((116, 43, "change"), "29f7e1f24899f7887f5adb34ccdf6ac05ea3b595bee754dbc10e364df7a2c658"),
+        ((162, 30, "change"), "5e2bb9d8aa64a9dc1a853fa825301299a299ffc22e0d228e36ee6768a25bc347"),
+        ((108, 30, "noise"), "b910f2fe48cf5d81196d2344006e4757242c7711d77f96063b65b698b8f52ac1"),
+        ((76, 30, "noise"), "5f05e84d685384ca4cea73ab8c34ef775591b49b9c1b4fb4ac0fa4957754b82b"),
+    )
+    first = start + len(continuous) + len(metrical) + len(restarts)
+    for i, (args, digest) in enumerate(phrases, first):
+        write_case(root / f"audio-{i}", interrupted_pcm(*args), digest, 1, 16000, args[1] * 16000)
 
 
 if __name__ == "__main__":

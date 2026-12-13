@@ -428,6 +428,7 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     if p.returncode or p.stderr:
         raise RuntimeError(f"{case[0]} analyzer failed: {p.stderr[-500:]!r}")
     output=p.stdout.decode("ascii").splitlines()
+    partial=output.pop(1) if len(output)>1 and output[1].startswith("BASE_PARTIAL ") else None
     preview=output.pop(1) if len(output)>1 and output[1].startswith("PREVIEW ") else None
     frame_clean,frame_rows=composition.split_spectral_frames("\n".join(output)+"\n")
     clean,terminal_rows=split_terminal_grid(frame_clean)
@@ -461,19 +462,25 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     composed=None if role_context_expected else composition.compose(
         receipt,profile,actual,transition_witness,observed,terminal,pause=pause,active=active)
     if late_rows is not None and not role_context_expected:
-        # No pause-only promotion, no spectral trial. Independently replay the
-        # exact product path with its hold-only density veto before scoring.
+        if partial not in ("BASE_PARTIAL 0","BASE_PARTIAL 1") or (
+                partial=="BASE_PARTIAL 1" and receipt[0][0][0] is not None):
+            raise ValueError("missing or inconsistent preview baseline state")
+        # Replay the exact product path before applying any reference labels.
         expected_preview=composition.density_transition(
             receipt[0][0][2],transition_witness,composed["p4p6_grid"],
             rate=matrix.RATE,frames=matrix.FRAMES)["decision"]
         expected_preview=composition.pause_octave_guard(expected_preview,composed)
+        expected_preview=composition.pause_consensus(expected_preview,receipt,pause,composed,
+            partial=="BASE_PARTIAL 1",frames,views,matrix.RATE,matrix.FRAMES)
         expected_preview=composition.preview_conflicts(expected_preview,profile,pause,active,
             receipt[0][0][2],frames,active_rows,matrix.RATE,matrix.FRAMES)
         expected_preview=composition.band_conflict(expected_preview,receipt[0][0][2],frames,
             views,matrix.RATE,matrix.FRAMES,active_rows if active["active_regions"] else None)
+        expected_preview=composition.guard_phrases(expected_preview,receipt[0][0][2],frames,
+            views,matrix.RATE,matrix.FRAMES)
         expected_preview=composition.restart_guard(expected_preview,receipt[0][0][2],views,matrix.RATE)
         composition.verify_preview(preview,expected_preview)
-    elif preview is not None:
+    elif preview is not None or partial is not None:
         raise ValueError("unexpected preview arm")
     density=None
     spectral=None

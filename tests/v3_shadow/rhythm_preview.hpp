@@ -13,10 +13,11 @@ namespace terminal = rhythm_grid_terminal_trial;
 
 enum class Route { base, section, metric_phase, strict_pulse, grid_promote,
                    transition_veto, grid_veto, density_veto, pause_veto, sparse_veto, layers_veto,
-                   band_layers, alternating, restart_change };
+                   band_layers, alternating, restart_change, pause_consensus };
 
 inline const char* name(Route via) {
     switch (via) {
+    case Route::pause_consensus: return "pause_consensus";
     case Route::base: return "base";
     case Route::band_layers: return "cross_band_layers";
     case Route::alternating: return "alternating_bands";
@@ -312,6 +313,213 @@ inline Route band_conflict(const ShadowResult& r, const Pulse& picked, bool acti
     return Route::base;
 }
 
+// Confirm a partial observation with three measured pulse trains. The low
+// band must account for every beat. A second raw pulse must actually mark
+// the intervening subdivisions on both sides of each measured silence.
+// Never extend either train through a gap or use a computed rate as output.
+inline bool subdivided_sections(const std::vector<Event>& raw, const Pulse& beat,
+                                const Pulse& fast, const std::vector<Span>& spans,
+                                unsigned rate, WorkPoll& poll) {
+    if (spans.size() < 2 || beat.matched.empty() || !rate ||
+        !tempo_log_near(fast.bpm, 2 * beat.bpm, .008)) return false;
+    const auto period = 60. * rate / beat.bpm;
+    const auto tolerance = 2. * feature_geometry(rate).hop;
+    const double origin = double(beat.matched.front());
+    std::size_t next = 0, slow = 0, sub = 0;
+    for (const auto& region : spans) {
+        poll.tick();
+        if (next == raw.size() || raw[next].frame < region.begin ||
+            raw[next].frame >= region.end || raw[next].frame - region.begin > period)
+            return false;
+        const auto start = slow;
+        Frame previous = 0;
+        bool first = true, last_beat = false;
+        while (next < raw.size() && raw[next].frame < region.end) {
+            poll.tick();
+            const auto t = raw[next++].frame;
+            if (sub == fast.matched.size() || fast.matched[sub++] != t ||
+                std::abs(std::remainder(double(t) - origin, period / 2)) > tolerance)
+                return false;
+            const bool hit = slow < beat.matched.size() && beat.matched[slow] == t;
+            if (hit) {
+                if (std::abs(std::remainder(double(t) - origin, period)) > tolerance) return false;
+                ++slow;
+            }
+            if (!first && (hit == last_beat || t <= previous ||
+                std::abs(double(t - previous) - period / 2) > tolerance)) return false;
+            first = false;
+            previous = t;
+            last_beat = hit;
+            // An optional finer subdivision must bisect two real attacks.
+            if (next < raw.size() && raw[next].frame < region.end &&
+                sub < fast.matched.size() && raw[next].frame != fast.matched[sub]) {
+                const auto mid = raw[next++].frame;
+                if (fast.matched[sub] >= region.end || mid <= t || mid >= fast.matched[sub] ||
+                    std::abs(double(mid - t) - .5 * double(fast.matched[sub] - t)) > tolerance ||
+                    std::abs(std::remainder(double(mid) - origin, period / 4)) > tolerance)
+                    return false;
+            }
+        }
+        if (slow - start < 8 || region.end - previous > period) return false;
+    }
+    return next == raw.size() && slow == beat.matched.size() && sub == fast.matched.size();
+}
+
+inline bool pause_consensus(const ShadowResult& r, const rhythm_pause_trial::Trial& pause,
+                            const Pulse& beat, const Checkpoint& cp = {}) {
+    WorkPoll poll(cp);
+    poll.check();
+    const auto spans = rhythm_pause_trial::active_spans({0, r.decoded}, pause.gaps, r.rate, cp);
+    if (spans.empty()) return false;
+    const auto& bass = r.views.at(1).global;
+    const auto& raw = r.views.at(4).global;
+    const auto& low = bass.onsets.at(0);
+    if (low.size() != beat.matched.size()) return false;
+    const Pulse* anchor = nullptr;
+    for (const auto& p : bass.pulses) {
+        poll.tick();
+        if (p.matched.size() != low.size() || !tempo_log_near(p.bpm, beat.bpm, .008)) continue;
+        if (anchor) return false;
+        anchor = &measured_source(r, 1, p.id);
+    }
+    if (!anchor) return false;
+    const auto tol = Frame(2 * feature_geometry(r.rate).hop);
+    const auto projected = project_band(*anchor, raw.onsets.at(0), tol, poll);
+    if (projected.size() != low.size()) return false;
+    for (std::size_t i = 0; i < low.size(); ++i) {
+        poll.tick();
+        if (anchor->matched[i] != low[i].frame || projected[i] != beat.matched[i]) return false;
+    }
+    const Pulse* fast = nullptr;
+    for (const auto& p : raw.pulses) {
+        poll.tick();
+        if (!tempo_log_near(p.bpm, 2 * beat.bpm, .008)) continue;
+        if (fast) return false;
+        fast = &measured_source(r, 4, p.id);
+    }
+    return fast && subdivided_sections(raw.onsets.at(0), beat, *fast, spans, r.rate, poll);
+}
+
+// Look for two observed phrases that drift in opposite directions from the
+// selected clock. Each must fit its own direct intervals within two hops.
+// A phase offset across silence alone cannot change either duration.
+template<class TimeAt>
+inline bool opposing_drift(double bpm, unsigned rate, std::size_t count, TimeAt at, WorkPoll& poll) {
+    const auto period = 60. * rate / bpm;
+    const auto tolerance = 2. * feature_geometry(rate).hop;
+    bool short_run = false, long_run = false;
+    std::size_t start = 0;
+    for (std::size_t end = 1; end <= count; ++end) {
+        poll.tick();
+        if (end < count && at(end) - at(end-1) < std::max(2. * rate, 2. * period)) continue;
+        if ((start == 0 && end == count) || end - start < 8) return false;
+        const double duration = double(at(end-1) - at(start));
+        const double slope = duration / (end - start - 1);
+        if (std::abs(slope / period - 1) > .10) return false;
+        for (auto i = start + 1; i < end; ++i) {
+            poll.tick();
+            if (std::abs(double(at(i) - at(start)) - (i - start) * slope) > tolerance) return false;
+        }
+        const auto error = duration - (end - start - 1) * period;
+        short_run |= error < -2 * tolerance;
+        long_run |= error > 2 * tolerance;
+        start = end;
+    }
+    return short_run && long_run;
+}
+
+// With a steady bass and additional subdivisions the two primary pulse
+// trains need not exhaust the raw clock. Require the rival to repeat both
+// in the raw signal and an upper band, with independent attacks on each
+// side. Mere subdivisions of the bass clock cannot qualify.
+inline bool competing_train(const ShadowResult& r, const Pulse& bass, WorkPoll& poll) {
+    if (bass.matched.size() != r.views.at(1).global.onsets.at(0).size() ||
+        !repeated_intervals(bass, r.decoded, r.rate, poll)) return false;
+    const auto half = 30. * r.rate / bass.bpm;
+    const auto tol = Frame(std::min(.025 * r.rate, .20 * half));
+    // Exclude swing: insist on real midpoint onsets for all direct
+    // bass intervals. Use the existing cross-band event radius.
+    const auto& raw = r.views.at(4).global.onsets.at(0);
+    const auto radius = std::min(.045 * r.rate, .20 * half);
+    std::size_t next = 0;
+    for (std::size_t i = 1; i < bass.matched.size(); ++i) {
+        poll.tick();
+        const auto a = bass.matched[i-1], b = bass.matched[i];
+        if (b - a >= Frame(2) * r.rate) continue;
+        const double mid = a + .5 * double(b - a);
+        while (next < raw.size() && raw[next].frame < mid - radius) { ++next; poll.tick(); }
+        if (next == raw.size() || raw[next].frame > mid + radius) return false;
+    }
+    for (const auto& p : r.views.at(4).global.pulses) {
+        poll.tick();
+        if (!compound_ratio(bass.bpm / p.bpm) || !repeated_intervals(p, r.decoded, r.rate, poll)) continue;
+        measured_source(r, 4, p.id);
+        std::size_t distinct[2]{};
+        for (auto t : p.matched) {
+            poll.tick();
+            if (std::abs(std::remainder(double(t) - double(bass.matched.front()), half)) > tol)
+                ++distinct[t >= r.decoded / 2];
+        }
+        if (std::min(distinct[0], distinct[1]) < 3) continue;
+        for (const auto& q : r.views.at(2).global.pulses) {
+            poll.tick();
+            if (!tempo_log_near(p.bpm, q.bpm, .008) || q.matched.size() != p.matched.size()) continue;
+            measured_source(r, 2, q.id);
+            bool same = true;
+            for (std::size_t i = 0; i < p.matched.size(); ++i) {
+                poll.tick();
+                if (std::abs(double(p.matched[i]) - double(q.matched[i])) > tol) { same = false; break; }
+            }
+            if (same) return true;
+        }
+    }
+    return false;
+}
+
+// A noisy quiet region can defeat raw silence detection. If the robust
+// full-band train is split exactly into alternating low and high attacks
+// across an interruption, neither tempo is safe to report as unique.
+inline bool alternating_break(const ShadowResult& r, const Pulse& fast, WorkPoll& poll) {
+    const auto& events = r.views.at(0).global.onsets.at(0);
+    if (fast.matched.size() != events.size() || !repeated_intervals(fast, r.decoded, r.rate, poll))
+        return false;
+    bool gap = false;
+    for (std::size_t i = 1; i < events.size(); ++i) {
+        poll.tick();
+        if (events[i].frame - events[i-1].frame >= Frame(2) * r.rate) gap = true;
+    }
+    if (!gap) return false;
+    const auto tol = Frame(std::min(.025 * r.rate, .10 * 60. * r.rate / fast.bpm));
+    auto project = [&](unsigned view) -> std::vector<Frame> {
+        const auto& board = r.views.at(view).global;
+        for (const auto& p : board.pulses) {
+            poll.tick();
+            if (p.matched.size() != board.onsets.at(0).size() ||
+                !tempo_log_near(2 * p.bpm, fast.bpm, .008) ||
+                !repeated_intervals(p, r.decoded, r.rate, poll)) continue;
+            measured_source(r, view, p.id);
+            return project_band(p, events, tol, poll);
+        }
+        return {};
+    };
+    const auto low = project(1), high = project(3);
+    if (low.empty() || high.empty() || low.size() + high.size() != events.size()) return false;
+    std::size_t i = 0, j = 0;
+    bool last_low = false;
+    Frame last = 0;
+    for (const auto& e : events) {
+        poll.tick();
+        const bool bass = i < low.size() && low[i] == e.frame;
+        if (bass == (j < high.size() && high[j] == e.frame)) return false;
+        // A new phrase need not start on the same band as the first.
+        if (i + j && e.frame - last < Frame(2) * r.rate && bass == last_low) return false;
+        if (bass) ++i; else ++j;
+        last_low = bass;
+        last = e.frame;
+    }
+    return true;
+}
+
 inline Decision compose(const ShadowResult& r, const research::ResearchEvidence& evidence,
                         const terminal::Decision& grid, const rhythm_pause_trial::Trial& pause,
                         const Checkpoint& cp = {}) {
@@ -393,14 +601,47 @@ inline Decision compose(const ShadowResult& r, const research::ResearchEvidence&
         if (grid.veto) out.route = Route::grid_veto;
         else select(Route::grid_promote, 4, *grid.proposed, grid.bpm);
     }
+    // A partial baseline is eligible only when no selection or veto has
+    // fired. The prior pause arm must already have cleared its own local,
+    // layer and transition checks. It cannot authorize a value by itself.
+    if (!out.source && !out.layers && out.route == Route::base && !grid.proposed &&
+        base.status == Track::Status::partial && base.reason == "base_unchanged" &&
+        !strict.unresolved_layers && !evidence.pulse.unresolved_layers && pause.source) {
+        const auto& q = measured_source(r, 4, *pause.source);
+        if (pause.gaps.empty() || !(pause.proposed == pause.source) ||
+            std::string_view(pause.reason) != "unique_role")
+            throw std::logic_error("preview partial pause provenance");
+        if (pause_consensus(r, pause, q, cp))
+            select(Route::pause_consensus, 4, q.id, q.bpm);
+    }
     if (out.source && out.route == Route::base &&
         sparse_octave_conflict(evidence.sections, *out.source, r.rate, cp))
         return {Route::sparse_veto, 0, std::nullopt, 0, std::nullopt};
     if (out.source && simultaneous_roles(r, pause, measured_source(r, out.view, *out.source), cp))
         return {Route::layers_veto, 0, std::nullopt, 0, std::nullopt};
-    if (out.source && out.route == Route::base) {
+    if (out.source && (out.route == Route::base || out.route == Route::pause_consensus)) {
         const auto veto = band_conflict(r, measured_source(r, out.view, *out.source), !pause.roles.empty(), cp);
         if (veto != Route::base) return {veto, 0, std::nullopt, 0, std::nullopt};
+    }
+    if (out.source && (out.route == Route::base || out.route == Route::section)) {
+        WorkPoll poll(cp);
+        const auto& p = measured_source(r, out.view, *out.source);
+        const auto& all = r.views.at(0).global.onsets.at(0);
+        // A section choice can have missed attacks. Check the uninterrupted
+        // full-band observations independently of that candidate's matches.
+        if (opposing_drift(p.bpm, r.rate, p.matched.size(),
+                           [&](std::size_t i) { return p.matched[i]; }, poll) ||
+            opposing_drift(p.bpm, r.rate, all.size(),
+                           [&](std::size_t i) { return all[i].frame; }, poll))
+            return {Route::restart_change, 0, std::nullopt, 0, std::nullopt};
+    }
+    if (out.source && out.route == Route::base) {
+        WorkPoll poll(cp);
+        const auto& p = measured_source(r, out.view, *out.source);
+        if (out.view == 1 && competing_train(r, p, poll))
+            return {Route::band_layers, 0, std::nullopt, 0, std::nullopt};
+        if (out.view == 0 && alternating_break(r, p, poll))
+            return {Route::alternating, 0, std::nullopt, 0, std::nullopt};
     }
     if (out.source && out.route == Route::base && out.view == 0) {
         // A shorter section may not have supplied any matches for the

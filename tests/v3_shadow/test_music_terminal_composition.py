@@ -42,6 +42,78 @@ def active():
 
 
 class PreviewVerification(unittest.TestCase):
+    def test_partial_requires_complete_independent_clocks(self):
+        from music_terminal_composition import pause_consensus
+        key = (1, 8193, 2)
+        board = {key: 120., A: 120., B: 240.}
+        arm = ((None, "base_unchanged", board), None, None, None, False)
+        hold = {"source": None, "bpm": None, "route": "base"}
+        ledger = {"pause_gate": "hold_preserved"}
+        witness = dict(pause(), gaps=[{"begin": 112000, "end": 192000}])
+        sub = [t for t in range(800, 384000, 4000) if not 112000 <= t < 192000]
+        beats = sub[::2]
+        frames = {A: beats, B: sub, key: beats}
+        events = {1: beats, 4: sub}
+        def verify(partial=True, m=frames, e=events, state=hold, evidence=arm):
+            return pause_consensus(state, (evidence, evidence), witness, ledger,
+                                   partial, m, e, 16000, 384000)
+        expected = {"source": list(A), "bpm": 120., "route": "pause_consensus"}
+        self.assertEqual(verify(), expected)
+        self.assertEqual(verify(False), hold)
+        self.assertEqual(verify(evidence=arm[:-1]+(True,)), hold)
+        veto = dict(hold, route="transition_veto")
+        self.assertEqual(verify(state=veto), veto)
+        self.assertEqual(verify(m={**frames, A: beats[:-1]}), hold)
+        self.assertEqual(verify(e={**events, 1: beats[1:]}), hold)
+        self.assertEqual(verify(e={**events, 4: sorted(sub+[2800])}), expected)
+        for t in (900, 3200, 136000):
+            self.assertEqual(verify(e={**events, 4: sorted(sub+[t])}), hold)
+        miss = sub[:3]+sub[4:]
+        self.assertEqual(verify(m={**frames, B: miss}, e={**events, 4: miss}), hold)
+        board[D] = 240.
+        self.assertEqual(verify(m={**frames, D: sub}), hold)
+
+    def test_drift_needs_a_consistent_slope_in_each_phrase(self):
+        from music_terminal_composition import opposing_drift
+        def drift(a, b, delta=0):
+            x = [500 + a*i for i in range(20)] + [250000 + b*i for i in range(20)]
+            x[4] += delta
+            return opposing_drift(x, 8000, 16000)
+        self.assertTrue(drift(7960, 8040))
+        self.assertFalse(drift(8000, 8000))
+        self.assertFalse(drift(7960, 8040, 800))
+        self.assertFalse(drift(7960, 7950))
+
+    def test_band_partition_can_restart_but_never_fill_missing_hits(self):
+        from music_terminal_composition import guard_phrases
+        low, high = (1,8193,2), (3,24577,2)
+        full = [i*4000+800 for i in range(96) if not 27 <= i < 40]
+        bass = [t for t in full if (t-800) % 8000 == 0]
+        top = sorted(set(full)-set(bass))
+        decision = {"route":"base","source":list(C),"bpm":240.}
+        def check(other):
+            return guard_phrases(decision, {C:240.,low:120.,high:120.},
+                                  {C:full,low:bass,high:other}, {0:full,1:bass,3:other},
+                                  16000,384000)
+        self.assertEqual(check(top)["route"], "alternating_bands")
+        self.assertEqual(check(top[1:]), decision)
+        self.assertEqual(check(bass), decision)
+
+    def test_subdivision_must_be_observed_to_distinguish_swing(self):
+        from music_terminal_composition import guard_phrases
+        bass, mid = (1,8193,2), (2,16385,2)
+        x = list(range(800,384000,8000))
+        y = list(range(1800,384000,12000))
+        d = {"route":"base","source":list(bass),"bpm":120.}
+        def check(delta, second=y):
+            raw = sorted(set(x+y+[t+delta for t in x]))
+            return guard_phrases(d, {bass:120.,A:80.,mid:80.},
+                                 {bass:x,A:y,mid:second}, {0:raw,1:x,2:second,4:raw},
+                                 16000,384000)
+        self.assertEqual(check(4000)["route"], "cross_band_layers")
+        self.assertEqual(check(5333), d)
+        self.assertEqual(check(4000,y[:-1]), d)
+
     def test_restart_requires_two_distinct_measured_clocks(self):
         from music_terminal_composition import restart_guard
         key = (0, 1, 2)

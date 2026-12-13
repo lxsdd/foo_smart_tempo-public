@@ -1388,6 +1388,7 @@ pfc::string8 bpm_result_dialog::get_method(size_t index) const
         if (m_v3PreviewMode) {
             const std::string_view method(m_method_results[index].get_ptr());
             if (method.starts_with("V3 preview | metric_phase |")) return pfc::string8("Beat alignment");
+            if (method.starts_with("V3 preview | pause_consensus |")) return pfc::string8("Beat confirmed across pause");
             if (method.starts_with("V3 preview | strict_pulse |")) return pfc::string8("Pulse support");
             if (method.starts_with("V3 preview | section |")) return pfc::string8("Section agreement");
             if (method.starts_with("V3 preview | grid_promote |")) return pfc::string8("Beat grid");

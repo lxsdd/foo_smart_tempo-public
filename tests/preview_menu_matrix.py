@@ -85,7 +85,7 @@ def inputs(root, shard, create):
     return rows
 
 
-SCALAR = re.compile(r"V3 (?:baseline preview|preview \| (?:metric_phase|section|strict_pulse|grid_promote))"
+SCALAR = re.compile(r"V3 (?:baseline preview|preview \| (?:metric_phase|section|strict_pulse|grid_promote|pause_consensus))"
                     r" \| view ([0-7]) \| source ([1-9][0-9]*):([1-9][0-9]*)")
 HOLD = re.compile(r"V3 (?:baseline preview \| hold (?:ambiguous|partial|insufficient|variable)"
                   r" \| reason (?:base_unchanged|recovery_conflict|spectral_cover_grid_conflict|"
@@ -113,6 +113,8 @@ def decision(row, slot):
     source = SCALAR.fullmatch(method)
     if not source or not 30 <= bpm <= 360 or int(source[2]) != 1 + 8192*int(source[1]):
         raise ValueError("missing or unrelated measured source")
+    if method.startswith("V3 preview | pause_consensus |") and source[1] != "4":
+        raise ValueError("pause consensus must retain its raw source")
     return bpm
 
 

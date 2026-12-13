@@ -198,6 +198,36 @@ int main(){unsigned n=0;
  check(preview::repeated_intervals(gap,span.end,rate,band_poll),"integer gap keeps observed phase");
  auto displaced=gap;for(auto& t:displaced.matched)if(t>rate*12)t+=2000;
  check(!preview::repeated_intervals(displaced,span.end,rate,band_poll),"post-gap phase change blocks band veto");
+ // Two regions with real alternating attacks. The gap itself is never
+ // counted as support for either the pulse or the subdivision.
+ std::vector<Event> phrase_events;
+ for(auto t:interrupted_fast.matched)phrase_events.push_back({t,1.,{}});
+ const std::vector<Span> regions{{0,rate*7},{rate*12,span.end}};
+ const auto confirmed=[&](const auto& raw,const auto& beat,const auto& sub){
+  return preview::subdivided_sections(raw,beat,sub,regions,rate,band_poll);
+ };
+ check(confirmed(phrase_events,interrupted_slow,interrupted_fast),"corroborated phrases preserve a measured beat");
+ auto fewer=interrupted_fast;fewer.matched.erase(fewer.matched.begin()+3);
+ auto incomplete=phrase_events;incomplete.erase(incomplete.begin()+3);
+ check(!confirmed(incomplete,interrupted_slow,fewer),"one unobserved midpoint blocks pause recovery");
+ auto shifted_phrase=interrupted_slow;shifted_phrase.matched.pop_back();
+ check(!confirmed(phrase_events,shifted_phrase,interrupted_fast),"cannot omit final beat witness");
+ auto extra=phrase_events;extra.insert(extra.begin()+1,{2800,1.,{}});
+ check(confirmed(extra,interrupted_slow,interrupted_fast),"a finer subdivision can also be measured");
+ extra[1].frame+=400;
+ check(!confirmed(extra,interrupted_slow,interrupted_fast),"unrelated intervening attack blocks recovery");
+ extra=phrase_events;extra.insert(extra.begin()+28,{rate*9,1.,{}});
+ check(!confirmed(extra,interrupted_slow,interrupted_fast),"a gap cannot hide a raw attack");
+ auto drift_test=[&](const Pulse& p){
+  return preview::opposing_drift(p.bpm,rate,p.matched.size(),[&](std::size_t i){return p.matched[i];},band_poll);
+ };
+ auto drifting=interrupted_slow;
+ for(std::size_t i=0;i<drifting.matched.size();++i)
+  drifting.matched[i]=i<14?800+i*7970:rate*12+800+(i-14)*8030;
+ check(drift_test(drifting),"small opposite timing errors accumulate across phrases");
+ check(!drift_test(displaced),"phase reset without drift stays eligible");
+ drifting.matched[5]+=500;
+ check(!drift_test(drifting),"a displaced attack cannot prove sustained drift");
  std::vector<Frame> three,two;
  for(Frame i=0;i<96;++i){
   if(i%2==0)three.push_back(i);

@@ -189,10 +189,15 @@ $script:previewChecks=@(
   @(0.0, 'V3 preview | hold restart_tempo_change'),
   @(97.0, 'V3 baseline preview | view 0 | source 1:2'),
   @(0.0, 'V3 preview | hold restart_tempo_change'),
-  @(179.0, 'V3 baseline preview | view 0 | source 1:2')
+  @(179.0, 'V3 baseline preview | view 0 | source 1:2'),
+  @(0.0, 'V3 preview | hold cross_band_layers'),
+  @(0.0, 'V3 preview | hold restart_tempo_change'),
+  @(0.0, 'V3 preview | hold restart_tempo_change'),
+  @(0.0, 'V3 preview | hold alternating_bands'),
+  @(76.0, 'V3 preview | metric_phase | view 4 | source 32769:3')
 )
 function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]$files,[int]$minimum,[string]$label,[switch]$RequireLowPulseCoverage,[switch]$RequireNoLowContinuousCoverage,[switch]$RequireLowUpperPreemptsContinuousCoverage,[switch]$RequireLowContinuousUnreachedCoverage,[switch]$RequireLowContinuousJitteredUnreachedCoverage,[switch]$RequireDecodedPolicySourceIdentity,[switch]$RequireSupplementalPolicyReadmission,[switch]$RequireNoSupplementalPolicyReadmission,[switch]$RequireRawSelectorCoverage,[switch]$RequireNoRawSelectorCoverage,[switch]$RequireRawReadmission,[switch]$V3Preview) {
-  $musicCase=$label -cmatch '^V3_AUDIO_([0-9]|[12][0-9]|3[01])$'
+  $musicCase=$label -cmatch '^V3_AUDIO_([0-9]|[12][0-9]|3[0-6])$'
   $matrixCase=$label -cmatch '^V3_BALANCED_[0-9]$'
   if ($matrixCase -and (-not $V3Preview -or $minimum -ne 40 -or $files.Count -ne 40 -or $files[0] -cne $inputFile)) {
     throw 'Invalid balanced preview selection'
@@ -1096,7 +1101,7 @@ try {
     # octave transitions, then a native octave conflict across a pause.
     # Also exercise two-channel 44.1/48 kHz media under a Unicode directory.
     python -B ./tests/v3_shadow/render_preview_cases.py $root
-    if ($LASTEXITCODE -ne 0 -or $script:previewChecks.Count -ne 32) { throw 'Preview music input contract failed' }
+    if ($LASTEXITCODE -ne 0 -or $script:previewChecks.Count -ne 37) { throw 'Preview music input contract failed' }
     for ($i=0;$i -lt $script:previewChecks.Count;$i++) {
       $folder=Join-Path $root ('audio-'+$i)
       if ($i -in @(9,10)) { $folder=Join-Path $folder ('St'+[char]0x00fc+'ck 1') }
@@ -1115,7 +1120,7 @@ try {
     }
     python -B ./tests/preview_menu_matrix.py audit $root $Architecture
     if ($LASTEXITCODE -ne 0) { throw 'Balanced menu result binding failed' }
-    Write-Host ("SMART_TEMPO_V3_PRODUCT_PREVIEW_NO_WRITE_{0}=PASS;CASES=35;OBSERVATIONS=36" -f $Architecture)
+    Write-Host ("SMART_TEMPO_V3_PRODUCT_PREVIEW_NO_WRITE_{0}=PASS;CASES=40;OBSERVATIONS=41" -f $Architecture)
     Write-Host 'SMART_TEMPO_ORIGINAL_RELEASE_COMPARISON=NOT_RUN'
     return
   }

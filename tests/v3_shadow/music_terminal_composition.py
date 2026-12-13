@@ -240,29 +240,166 @@ def preview_conflicts(decision, profile, pause, active, board, matches, active_r
     return decision
 
 
+def pause_consensus(decision, receipt, pause, composed, partial, matches, events, rate, extent):
+    """Independently replay the three-clock check on the captured frames."""
+    from bisect import bisect_left, bisect_right
+    base, _, _, layers, unresolved = receipt[1]
+    bpm, reason, board = base
+    if (not partial or bpm is not None or reason != "base_unchanged" or layers or unresolved or
+            decision["source"] is not None or decision["route"] != "base" or
+            composed["pause_gate"] != "hold_preserved"):
+        return decision
+    key = _source(board, pause["source"])
+    if (key[0] != 4 or pause["source"] != pause["proposed"] or not pause["gaps"] or
+            pause["reason"] != "unique_role"):
+        raise ValueError("partial pause source")
+    beat = matches[key]
+    bass = events[1]
+    raw = events[4]
+    period = 60. * rate / board[key]
+    tol = 2 * max(1, rate // 200)
+    anchors = [k for k in board if k[0] == 1 and matches[k] == bass and
+               abs(math.log(board[k] / board[key])) <= .008]
+    faster = [k for k in board if k[0] == 4 and abs(math.log(board[k] / (2 * board[key]))) <= .008]
+    if not beat or len(beat) != len(bass) or len(anchors) != 1 or len(faster) != 1:
+        return decision
+    if any(raw[bisect_left(raw, t - tol):bisect_right(raw, t + tol)] != [u]
+           for t, u in zip(bass, beat)):
+        return decision
+    fast = matches[faster[0]]
+    def near_phase(times, step):
+        return all(abs(t - beat[0] - round((t - beat[0]) / step) * step) <= tol for t in times)
+    if not (near_phase(beat, period) and near_phase(fast, period / 2) and near_phase(raw, period / 4)):
+        return decision
+    starts = [0] + [g["end"] for g in pause["gaps"]]
+    ends = [g["begin"] for g in pause["gaps"]] + [extent]
+    count = 0
+    for start, end in zip(starts, ends):
+        def region(times):
+            return times[bisect_left(times, start):bisect_left(times, end)]
+        train, sub, hits = map(region, (beat, fast, raw))
+        if (len(train) < 8 or not sub or sub[0] != hits[0] or sub[-1] != hits[-1] or
+                sub[0] - start > period or end - sub[-1] > period or
+                train not in (sub[::2], sub[1::2])):
+            return decision
+        count += len(hits)
+        for left, right in zip(sub, sub[1:]):
+            middle = hits[bisect_right(hits, left):bisect_left(hits, right)]
+            if (abs(right - left - period / 2) > tol or len(middle) > 1 or
+                    middle and abs(middle[0] - (left + right) / 2) > tol):
+                return decision
+    if count != len(raw):
+        return decision
+    return _decision(board, key, "pause_consensus")
+
+
+def opposing_drift(times, period, rate):
+    """A phase reset is harmless. Opposite sustained rate errors are not."""
+    ends = [i for i in range(1, len(times)) if times[i] - times[i-1] >= max(2 * rate, 2 * period)]
+    if not ends:
+        return False
+    errors = []
+    tol = 2 * max(1, rate // 200)
+    for left, right in zip([0] + ends, ends + [len(times)]):
+        n = right - left - 1
+        if n < 7:
+            return False
+        length = times[right-1] - times[left]
+        if (abs(length / n / period - 1) > .10 or
+                any(abs(t - times[left] - i * (length / n)) > tol
+                    for i, t in enumerate(times[left:right]))):
+            return False
+        errors.append(length - n * period)
+    return min(errors) < -2 * tol and max(errors) > 2 * tol
+
+
+def regular_intervals(times, bpm, rate, extent):
+    if len(times) < 8:
+        return False
+    period = rate * 60. / bpm
+    direct = [0, 0]
+    for x, y in zip(times, times[1:]):
+        n = (y - x) / period
+        if abs(n - 1.) <= .10:
+            if (x < extent // 2) == (y < extent // 2):
+                direct[int(y >= extent // 2)] += 1
+        elif y - x < 2 * rate or abs(n - round(n)) > .10:
+            return False
+    return min(direct) >= 3
+
+def guard_phrases(decision, board, matches, events, rate, extent):
+    """Cross-check a baseline pulse against the complete band clocks."""
+    from bisect import bisect_left, bisect_right
+    if decision["source"] is None or decision["route"] not in ("base", "section"):
+        return decision
+    key = _source(board, decision["source"])
+    selected = matches[key]
+    period = 60. * rate / board[key]
+    if opposing_drift(selected, period, rate) or opposing_drift(events[0], period, rate):
+        return _decision(board, None, "restart_tempo_change")
+    if decision["route"] != "base":
+        return decision
+    if (key[0] not in (0, 1) or selected != events[key[0]] or
+            not regular_intervals(selected, board[key], rate, extent)):
+        return decision
+    tol = int(min(.025 * rate, .10 * period))
+    if key[0] == 0:
+        if all(b - a < 2 * rate for a, b in zip(selected, selected[1:])):
+            return decision
+        def phase(view):
+            for k, bpm in board.items():
+                if (k[0] != view or abs(math.log(2 * bpm / board[key])) > .008 or
+                        matches[k] != events[view] or not regular_intervals(matches[k], bpm, rate, extent)):
+                    continue
+                groups = [selected[bisect_left(selected, t - tol):bisect_right(selected, t + tol)]
+                          for t in matches[k]]
+                if all(len(g) == 1 for g in groups):
+                    return {g[0] for g in groups}
+                break
+            return set()
+        low, high = phase(1), phase(3)
+        if (low and high and low.isdisjoint(high) and low | high == set(selected) and
+                all((a in low) != (b in low) for a, b in zip(selected, selected[1:]) if b - a < 2 * rate)):
+            return _decision(board, None, "alternating_bands")
+        return decision
+
+    # A swung offbeat is not an independent pulse. Every direct bass
+    # interval needs a measured subdivision at its midpoint.
+    for a, b in zip(selected, selected[1:]):
+        if b - a >= 2 * rate:
+            continue
+        mid = (a + b) / 2
+        radius = min(.045 * rate, .10 * period)
+        if bisect_left(events[4], mid - radius) == bisect_right(events[4], mid + radius):
+            return decision
+    ratios = [n / d for n in range(3, 6) for d in range(2, n) if math.gcd(n, d) == 1]
+    for k, bpm in board.items():
+        if (k[0] != 4 or not any(abs(math.log(board[key] / bpm / r)) <= .015 for r in ratios)
+                or not regular_intervals(matches[k], bpm, rate, extent)):
+            continue
+        outside = [t for t in matches[k] if abs(math.remainder(t - selected[0], period / 2)) > tol]
+        count = sum(t < extent // 2 for t in outside)
+        if min(count, len(outside) - count) < 3:
+            continue
+        for other, value in board.items():
+            if (other[0] == 2 and abs(math.log(bpm / value)) <= .008 and
+                    len(matches[k]) == len(matches[other]) and
+                    all(abs(x-y) <= tol for x, y in zip(matches[k], matches[other]))):
+                return _decision(board, None, "cross_band_layers")
+    return decision
+
+
 def band_conflict(decision, board, matches, events, rate, extent, active_rows):
     """Replay the two disjoint-band checks from the complete measured frame ledger."""
     from music_pause_conflict import spectral_replay
-    if decision["source"] is None or decision["route"] != "base":
+    if decision["source"] is None or decision["route"] not in ("base", "pause_consensus"):
         return decision
     key = _source(board, decision["source"])
     if decision["bpm"] != board[key] or set(matches) != set(board):
         raise ValueError("preview source or band inventory")
     clock = events[4]
     def regular(k):
-        times = matches[k]
-        if len(times) < 8:
-            return False
-        period = rate * 60. / board[k]
-        direct = [0, 0]
-        for x, y in zip(times, times[1:]):
-            n = (y - x) / period
-            if abs(n - 1.) <= .10:
-                if (x < extent // 2) == (y < extent // 2):
-                    direct[int(y >= extent // 2)] += 1
-            elif y - x < 2 * rate or abs(n - round(n)) > .10:
-                return False
-        return min(direct) >= 3
+        return regular_intervals(matches[k], board[k], rate, extent)
 
     def project(k, tolerance):
         # Reject absent or ambiguous matches and any reused raw onset.

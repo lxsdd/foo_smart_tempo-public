@@ -395,7 +395,7 @@ def evaluate_controls(binary,analyze_pcm,jobs,projected,*,arm="R01",baseline=Non
         # decision against the guarded grid, counting either layer as unsafe.
         totals = Counter()
         decisions = []
-        for prior_row, capture in zip(comp_rows, spectral_rows):
+        for prior_row, capture, witness in zip(comp_rows, spectral_rows, rows):
             decision = capture["verified_preview"]
             before = prior_row["grid"]
             if decision["source"] is None:
@@ -405,7 +405,13 @@ def evaluate_controls(binary,analyze_pcm,jobs,projected,*,arm="R01",baseline=Non
             else:
                 after = "correct" if decision["outcome"] == "correct" else "wrong"
             prior_grid = capture["terminal_composition"]["p4p6_grid"]
-            if ((before == "correct" and after != "correct") or
+            if decision["route"] == "pause_consensus":
+                if (before != "hold" or prior_grid["route"] != "base" or after != "correct" or
+                        witness["id"] != prior_row["id"] or witness["pcm"] != prior_row["pcm"] or
+                        witness["reason"] != "unique_role" or witness["source"] != decision["source"] or
+                        prior_row["pause_gate"] != "hold_preserved"):
+                    raise ValueError("compound pause consensus lacked an exact held source")
+            elif ((before == "correct" and after != "correct") or
                     (decision["source"] is not None and
                      (decision["source"], decision["bpm"]) != (prior_grid["source"], prior_grid["bpm"]))):
                 raise ValueError("compound preview lost a correct decision or substituted a source")

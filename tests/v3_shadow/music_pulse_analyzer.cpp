@@ -63,6 +63,7 @@ int main(){try{
 #if defined(ST3_TRIAL_LATE) && !defined(ST3_TRIAL_ROLE_CONTEXT)
  // R01 uses the exact product composition on this capture. Replay every
  // choice against the independent source-bound Python decision before scoring.
+ std::cout<<"BASE_PARTIAL "<<(d.status==Track::Status::partial?1:0)<<'\n';
  const auto preview=smart_tempo::rhythm_preview::compose(r,evidence,terminal_grid,pause);
  std::cout<<"PREVIEW "<<smart_tempo::rhythm_preview::name(preview.route);
  if(preview.source)std::cout<<' '<<preview.view<<' '<<preview.source->analysis<<' '<<preview.source->serial<<' '<<preview.bpm;

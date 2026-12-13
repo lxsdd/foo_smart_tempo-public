@@ -30,7 +30,10 @@ class PilotContract(unittest.TestCase):
         row = dict(index="17", bpm="122.000000", write_suppressed="1",
                    method="V3 preview | metric_phase | view 4 | source 32769:3")
         self.assertEqual(menu.decision(row, 17), 122.)
-        for change in (dict(index="16"), dict(write_suppressed="0"), dict(bpm="nan"),
+        self.assertEqual(menu.decision(dict(row,
+            method="V3 preview | pause_consensus | view 4 | source 32769:3"), 17), 122.)
+        for change in (dict(method="V3 preview | pause_consensus | view 1 | source 8193:3"),
+                       dict(index="16"), dict(write_suppressed="0"), dict(bpm="nan"),
                        dict(method="V3 baseline preview | view 1 | source 1:3"),
                        dict(bpm="0.000000"), dict(method="V3 preview | hold alternating_bands"),
                        dict(bpm="0.000000", method="V3 input | invalid_track"),
