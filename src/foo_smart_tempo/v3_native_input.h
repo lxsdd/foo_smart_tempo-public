@@ -36,6 +36,38 @@ class NativeInput {
             physical_.c_str(), -1, TRUE) == CSTR_EQUAL;
     }
 
+    // The host can return a filesystem_v3 URI which is not a file:// URI.
+    // Identify its provider from the running executable's local Windows
+    // path, never from an arbitrary input scheme. No file is opened here.
+    static const char* host_native(const char* path, pfc::string8& native, abort_callback& abort) {
+        std::wstring module(32768, L'\0');
+        const DWORD length = ::GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
+        if (!length || length >= module.size()) return "HOST_MODULE";
+        module.resize(length);
+        if (!local_drive(module)) return "MODULE_DRIVE";
+        const pfc::stringcvt::string_utf8_from_wide anchor(module.c_str());
+        pfc::string8 host, check;
+        filesystem::g_get_canonical_path(anchor.get_ptr(), host);
+        if (host.is_empty()) return "HOST_PATH";
+        const auto trusted = filesystem::tryGet(host.get_ptr());
+        if (!trusted.is_valid() || trusted->is_remote(host.get_ptr()) ||
+            !filesystem::g_get_native_path(host.get_ptr(), check, abort) ||
+            std::strcmp(check.get_ptr(), anchor.get_ptr()) != 0) return "MODULE_ROUNDTRIP";
+
+        // Only the independently identified local host service can map the
+        // selection. Archive, remote and unrecognized providers cannot enter.
+        if (!trusted->is_our_path(path)) return "NOT_NATIVE";
+        const auto selected = filesystem::tryGet(path);
+        if (!selected.is_valid() || selected.get_ptr() != trusted.get_ptr() ||
+            selected->is_remote(path)) return "HOST_PROVIDER";
+        foobar2000_io::filesystem_v3::ptr api;
+        if (!(api &= selected)) return "HOST_INTERFACE";
+        const auto mapped = api->getNativePath(path, abort);
+        if (!mapped.is_valid() || !mapped->c_str()[0]) return "HOST_MAPPING";
+        native = mapped->c_str();
+        return nullptr;
+    }
+
     static bool identify(HANDLE file, BY_HANDLE_FILE_INFORMATION& id) {
         return file != INVALID_HANDLE_VALUE && ::GetFileType(file) == FILE_TYPE_DISK &&
             ::GetFileInformationByHandle(file, &id) &&
@@ -62,7 +94,10 @@ public:
         // canonicalization can hand it to another provider (SDK filesystem.h).
         // Admit the physical file first, as in the native qualification adapter.
         pfc::string8 native;
-        if (!foobar2000_io::extract_native_path(path, native)) return "NOT_NATIVE";
+        const bool direct = foobar2000_io::extract_native_path(path, native);
+        if (!direct) {
+            if (const auto* failure = host_native(path, native, abort)) return failure;
+        }
         if (native.is_empty()) return "EMPTY_NATIVE";
         const pfc::stringcvt::string_wide_from_utf8 wide(native.get_ptr());
         if (!local_drive(wide.get_ptr())) return "NOT_LOCAL_DRIVE";
@@ -73,6 +108,13 @@ public:
         if (handle_ == INVALID_HANDLE_VALUE) return "NATIVE_OPEN";
         if (!identify(handle_, id_)) return "NATIVE_IDENTITY";
         if (!same_final_path()) return "FINAL_PATH";
+        if (!direct) {
+            // Verify an exact inverse on the held physical path. Never use
+            // this URI to open the decoder or accept a provider alias.
+            pfc::string8 inverse;
+            filesystem::g_get_canonical_path(native.get_ptr(), inverse);
+            if (std::strcmp(inverse.get_ptr(), path) != 0) return "HOST_ROUNDTRIP";
+        }
 
         // Bind only the verified path, including non-ASCII names. Reject
         // a competing filesystem, a redirect or a lossy SDK round trip.

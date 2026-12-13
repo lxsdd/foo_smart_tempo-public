@@ -181,6 +181,65 @@ def pause_octave_guard(decision, composed):
     return decision
 
 
+def interrupted_grid(profile, rate):
+    """Use only the admitted incumbent and its octave competitors."""
+    chosen = next(c for c in profile["candidates"] if c["source"] == profile["incumbent"])
+    def score(c, b):
+        expected = (b[1] - b[0]) * c["bpm"] / (60. * rate)
+        return b[6] / b[5] * min(1., b[6] / (expected * b[7]))
+    base = chosen["bins"]
+    if len(base) < 3 or not all(a[4] == a[2] and a[2] >= 3 for a in base):
+        return False
+    for other in profile["candidates"]:
+        if other is chosen:
+            continue
+        rival = other["bins"]
+        if len(rival) != len(base):
+            raise ValueError("inconsistent preview bin inventory")
+        if min(rival[0][4], rival[-1][4]) < 3:
+            continue
+        if not all(b[4] and score(chosen, a) < .92 * score(other, b)
+                   for a, b in zip(base, rival)):
+            continue
+        if any(base[i][8] - base[i-1][9] >= 2 * rate and min(rival[i][4], rival[i-1][4]) < 3
+               for i in range(1, len(base))):
+            return True
+    return False
+
+
+def preview_conflicts(decision, profile, pause, active, board, matches, active_rows, rate, extent):
+    """Reconstruct hold-only decisions before any matrix labels are available."""
+    from music_pause_conflict import spectral_replay
+    if decision["source"] is None:
+        return decision
+    key = _source(board, decision["source"])
+    if decision["route"] == "base" and interrupted_grid(profile, rate):
+        return _decision(board, None, "sparse_octave_conflict")
+    if not active["active_regions"]:
+        return decision
+    spectra = {int(f[1]): list(map(float, f[2:])) for line in active_rows
+               if (f := line.split())[0] == "ACTIVE_EVENT"}
+    if (active["pcm_flux_replay"] != "PASS_RELATIVE_TO_EMITTED_RAW_EVENTS" or
+            len(spectra) != active["pcm_flux_events"] or not pause["gaps"]):
+        raise ValueError("missing measured preview spectrum")
+    local = [_source(board, r["source"]) for r in pause["roles"] if r["gate"] == "eligible" and r["local"]]
+    ratios = [n / d for n in range(3, 6) for d in range(2, n) if math.gcd(n, d) == 1]
+    for a in local:
+        if _spectral_alignment(board, matches, key, a, rate) is None:
+            continue
+        for b in local:
+            ratio = max(board[a], board[b]) / min(board[a], board[b])
+            if not any(abs(math.log(ratio / r)) < .015 for r in ratios):
+                continue
+            x, y = set(matches[a]), set(matches[b])
+            if ((x | y) != spectra.keys() or len(x - y) < .35 * len(x) or
+                    len(y - x) < .35 * len(y)):
+                continue
+            if spectral_replay({"frames": x}, {"frames": y}, (0, extent), spectra) == (True, True):
+                return _decision(board, None, "simultaneous_roles")
+    return decision
+
+
 def verify_preview(line, decision):
     """Require the C++ preview to match the independent replay before scoring."""
     fields = line.split() if line else []

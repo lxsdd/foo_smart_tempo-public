@@ -3,7 +3,7 @@ import copy
 import contextlib
 import io
 import unittest
-from music_terminal_composition import verify_preview, score_preview, pause_octave_guard
+from music_terminal_composition import verify_preview, score_preview, pause_octave_guard, preview_conflicts
 from music_terminal_composition import (compose, summarize, density_transition, summarize_density,
                                         spectral_layer_veto, split_spectral_frames, admit_spectral_frames)
 
@@ -42,6 +42,31 @@ def active():
 
 
 class PreviewVerification(unittest.TestCase):
+    def test_simultaneous_roles_require_complete_union_and_local_spectral_support(self):
+        board = {A: 120., B: 80., C: 120.}
+        # Verify the bound decision, including opposite-half spectral replay.
+        selected = {"source": list(C), "bpm": 120., "route": "section"}
+        roles = [{"source": list(k), "gate": "eligible", "local": True} for k in (A, B)]
+        matches = {A: list(range(0, 48000, 2000)), B: list(range(0, 48000, 3000))}
+        matches[C] = matches[A]
+        clock = sorted(set(matches[A]) | set(matches[B]))
+        def test(*, extra=False, flat=False):
+            events = sorted(clock + ([1750] if extra else []))
+            lines = [f"ACTIVE_EVENT {t} " + ("1 0 0 0 0 0" if flat or t in matches[A] else "0 1 0 0 0 0")
+                     for t in events]
+            return preview_conflicts(selected, None, {"gaps": [1], "roles": roles},
+                                     {"active_regions": 2, "pcm_flux_events": len(events),
+                                      "pcm_flux_replay": "PASS_RELATIVE_TO_EMITTED_RAW_EVENTS"},
+                                     board, matches, lines, 4000, 48000)
+        self.assertEqual(test(), {"source": None, "bpm": None, "route": "simultaneous_roles"})
+        self.assertEqual(test(extra=True), selected)
+        self.assertEqual(test(flat=True), selected)
+        roles[1]["local"] = False
+        self.assertEqual(test(), selected)
+        roles[1]["local"] = True
+        matches[C] = [t+500 for t in matches[A]]
+        self.assertEqual(test(), selected)
+
     def test_pause_only_vetoes_corroborated_octave(self):
         incumbent = {"source": A, "bpm": 120., "route": "base"}
         hold = {"source": None, "bpm": None, "route": "base"}

@@ -8,6 +8,7 @@ import wave
 
 import music_matrix as original
 import music_prospective_matrix as prospective
+from music_pause_conflict import mute
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from generate_synthetic_bpm_reference import event_times
@@ -27,6 +28,16 @@ pins = (
 stereo = (
     (44100, 128, "e4c895421059910d1514c16d09bbac30f273010c58feb7dae9e12e8641e2ff9b"),
     (48000, 175, "f8dd15dd500a12afd7fa5e4a9ed5a75c22fb9c9124f566c6112a2720ad926b52"),
+)
+
+
+# Stress controls use the exact pre-existing mute transforms, including a
+# regular offbeat control on which the old spectral rule was too broad.
+gaps = (
+    (original, 502, False, "153f0572e6420b484b4c9e493fa03907f0b0b95aaed02af0d6b9003f5e00b7e0"),
+    (original, 631, True, "fae1473bd7156dccb43f2c1ead961dedb47aff1beffdfe8fb50d1854c95eb7f5"),
+    (prospective, 250, True, "b94a2b05f27fbb2ae8777f6636ce028643959d98df21a6251083e03749fd33b4"),
+    (original, 50, True, "7fc09eca30a63da185e4797f3880daddc00f2537b31878c259cf6b8551ba7078"),
 )
 
 
@@ -62,6 +73,12 @@ def main(root):
     for i, (rate, tempo, digest) in enumerate(stereo, len(pins)):
         folder = root / f"audio-{i}" / "Stück 1"
         write_case(folder, stereo_pcm(rate, tempo), digest, 2, rate, 37 * rate)
+    for i, (matrix, number, muted, digest) in enumerate(gaps, len(pins) + len(stereo)):
+        case = matrix.cases()[number]
+        pcm = matrix.render(case)
+        if muted:
+            pcm = mute(pcm, case[3])
+        write_case(root / f"audio-{i}", pcm, digest, 1, 16000, 384000)
 
 
 if __name__ == "__main__":

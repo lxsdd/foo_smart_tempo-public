@@ -391,4 +391,31 @@ def evaluate_controls(binary,analyze_pcm,jobs,projected,*,arm="R01",baseline=Non
         if [(s["case_id"],s["pcm_sha256"]) for s in spectral_rows]!=[(r["id"],r["pcm"]) for r in rows]:
             raise ValueError("compound spectral inventory")
         summarize_spectral(spectral_rows,"compound")
+        # Keep every experimental ledger separate. Score the verified menu
+        # decision against the guarded grid, counting either layer as unsafe.
+        totals = Counter()
+        decisions = []
+        for prior_row, capture in zip(comp_rows, spectral_rows):
+            decision = capture["verified_preview"]
+            before = prior_row["grid"]
+            if decision["source"] is None:
+                after = "hold"
+            elif prior_row["family"] != "straight":
+                after = "unsafe_scalar"
+            else:
+                after = "correct" if decision["outcome"] == "correct" else "wrong"
+            prior_grid = capture["terminal_composition"]["p4p6_grid"]
+            if ((before == "correct" and after != "correct") or
+                    (decision["source"] is not None and
+                     (decision["source"], decision["bpm"]) != (prior_grid["source"], prior_grid["bpm"]))):
+                raise ValueError("compound preview lost a correct decision or substituted a source")
+            totals["before_" + before] += 1
+            totals["after_" + after] += 1
+            decisions.append([prior_row["id"], prior_row["pcm"], decision])
+        if totals["after_unsafe_scalar"] >= totals["before_unsafe_scalar"]:
+            raise ValueError("no demonstrated safety gain on compound controls")
+        print(json.dumps({"schema": "v3_preview_compound_v1", "cases": len(decisions),
+                          "counts": totals, "scope": "PORTABLE_SYNTHETIC",
+                          "decision_sha256": hashlib.sha256(json.dumps(decisions, sort_keys=True,
+                              allow_nan=False).encode("ascii")).hexdigest()}, sort_keys=True), flush=True)
     return rows if return_rows else report

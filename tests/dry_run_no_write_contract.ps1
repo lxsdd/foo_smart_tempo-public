@@ -103,7 +103,17 @@ Require-Literal $dispatch 'menu_helpers::run_command_context(guid_v3_preview_bpm
 Require-Literal $factory 'input.admit(track->get_path(), abort)' 'Preview did not check actual selected handle'
 Require-Literal $factory 'input.open_decoder(abort)' 'Preview bypassed admitted decoder'
 Require-Literal $factory 'if (!input.unchanged())' 'Preview missing EOF identity verification'
-if ($native.Contains('g_get_canonical_path(')) { throw 'Global canonicalizer can change the selected provider' }
+if ($native -match 'g_get_canonical_path\(\s*path\s*,|g_get_display_path|archive_aware') {
+    throw 'Preview must not remap an arbitrary selection or accept display/archive paths'
+}
+Require-Literal $native 'filesystem::g_get_canonical_path(anchor.get_ptr(), host)' 'Host provider lacks independent anchor'
+Require-Literal $native 'std::strcmp(check.get_ptr(), anchor.get_ptr()) != 0' 'Host provider lost native round trip'
+Require-Literal $native 'selected.get_ptr() != trusted.get_ptr()' 'Untrusted URI provider'
+Require-Literal $native 'selected->is_remote(path)' 'Remote host selection allowed'
+Require-Literal $native 'api->getNativePath(path, abort)' 'Host mapping lacks native SDK service'
+Require-Literal $native 'std::strcmp(inverse.get_ptr(), path) != 0' 'Host alias admission'
+Require-Literal $dispatch 'verified.admit(global.get_ptr(), fb2k::noAbort)' 'Host-selected URI no longer exercised'
+Require-Literal $dispatch 'handle_create(selection, id)' 'Host-selected handle missing'
 Require-Literal $native 'foobar2000_io::extract_native_path(path, native)' 'Preview admitted a non-native selection'
 Require-Literal $native 'if (!local_drive(wide.get_ptr()))' 'Preview admitted a remote drive or device'
 Require-Literal $native 'if (!same_final_path())' 'Preview skipped final physical path check'

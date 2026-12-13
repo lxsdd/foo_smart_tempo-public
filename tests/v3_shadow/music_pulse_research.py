@@ -463,6 +463,8 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
             receipt[0][0][2],transition_witness,composed["p4p6_grid"],
             rate=matrix.RATE,frames=matrix.FRAMES)["decision"]
         expected_preview=composition.pause_octave_guard(expected_preview,composed)
+        expected_preview=composition.preview_conflicts(expected_preview,profile,pause,active,
+            receipt[0][0][2],frames,active_rows,matrix.RATE,matrix.FRAMES)
         composition.verify_preview(preview,expected_preview)
     elif preview is not None:
         raise ValueError("unexpected preview arm")

@@ -134,12 +134,24 @@ public:
                 diag_.error_reason = explanation.get_ptr();
                 return 0.;
             }
-            if (d.route == preview::Route::transition_veto || d.route == preview::Route::grid_veto ||
-                d.route == preview::Route::density_veto || d.route == preview::Route::pause_veto) {
+            if (d.route != preview::Route::base) {
                 diag_.method = (std::string("V3 preview | hold ") + preview::name(d.route)).c_str();
-                diag_.error_reason = d.route == preview::Route::pause_veto ?
-                    "Pulse before and after the pause conflicts with the full-track tempo." :
-                    "Sections disagree on the pulse. Check for a tempo change.";
+                switch (d.route) {
+                case preview::Route::pause_veto:
+                case preview::Route::sparse_veto:
+                    diag_.error_reason = "Pulse around a break conflicts with the full-track tempo.";
+                    break;
+                case preview::Route::layers_veto:
+                    diag_.error_reason = "Two rhythm layers persist across a pause. No single BPM.";
+                    break;
+                case preview::Route::transition_veto:
+                case preview::Route::density_veto:
+                case preview::Route::grid_veto:
+                    diag_.error_reason = "Sections disagree on the pulse. Check for a tempo change.";
+                    break;
+                default:
+                    throw std::logic_error("V3 decision missing its measured source");
+                }
                 return 0.;
             }
             const auto& base = result.decision;

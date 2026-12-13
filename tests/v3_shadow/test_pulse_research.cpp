@@ -154,6 +154,31 @@ int main(){unsigned n=0;
  check(density({4,6,12,12,24,24,3}),"sustained density change inside longer audio");
  check(!density({12,12,24})&&!density({12,12,24,12})&&!density({24,24,0,12,12}),"short fill or silent gap cannot prove transition");
  check(!density({12,12,24,24},false)&&!density({12,12,12,12}),"require octave rival and changed density");
+ // The same slower pulse dominates around a long break, but two
+ // matches in the interrupted bin cannot release a replacement.
+ std::vector<WeightedEvent> around;
+ auto interrupted_fast=fast,interrupted_slow=slow;
+ interrupted_fast.matched.clear();interrupted_slow.matched.clear();
+ for(std::size_t i=0;i<events.size();++i){
+  auto t=events[i].frame;
+  if(t>=7*rate&&t<12*rate)continue;
+  around.push_back(events[i]);interrupted_fast.matched.push_back(t);
+  if(i%2==0)interrupted_slow.matched.push_back(t);
+ }
+ std::vector<SectionCandidate> interrupted{
+  {fast.id,fast.bpm,section_profile(interrupted_fast,around,span,rate)},
+  {slow.id,slow.bpm,section_profile(interrupted_slow,around,span,rate)}};
+ check(!section_preference(interrupted,fast.id,rate)&&preview::sparse_octave_conflict(interrupted,fast.id,rate),
+       "persistent octave conflict around a break can only veto");
+ check(!preview::sparse_octave_conflict(sparse,fast.id,rate)&&!preview::sparse_octave_conflict(choices,fast.id,rate),
+       "sparse support alone or continuous audio does not establish a gap");
+ auto other=interrupted;other[1].bins.back().matched_energy*=.25;
+ check(!preview::sparse_octave_conflict(other,fast.id,rate),"contrary evidence after break blocks octave veto");
+ other=interrupted;other[0].bins[1].weighted_matched--;
+ check(!preview::sparse_octave_conflict(other,fast.id,rate),"need complete observed anchor clock");
+ cancelled=false;
+ try{(void)preview::sparse_octave_conflict(interrupted,fast.id,rate,[]{throw Cancelled{};});}catch(const Cancelled&){cancelled=true;}
+ check(cancelled,"cancellable sparse section review");
  namespace terminal=smart_tempo::rhythm_grid_terminal_trial;
  check(!terminal::section_veto(choices,slow.id,rate),"terminal grid keeps corroborated slower source");
  check(terminal::section_veto(choices,fast.id,rate),"terminal grid vetoes stronger octave rival");

@@ -11,7 +11,7 @@ namespace research = rhythm_pulse_research;
 namespace terminal = rhythm_grid_terminal_trial;
 
 enum class Route { base, section, metric_phase, strict_pulse, grid_promote,
-                   transition_veto, grid_veto, density_veto, pause_veto };
+                   transition_veto, grid_veto, density_veto, pause_veto, sparse_veto, layers_veto };
 
 inline const char* name(Route via) {
     switch (via) {
@@ -22,6 +22,8 @@ inline const char* name(Route via) {
     case Route::grid_promote: return "grid_promote";
     case Route::transition_veto: return "transition_veto";
     case Route::grid_veto: return "grid_veto";
+    case Route::sparse_veto: return "sparse_octave_conflict";
+    case Route::layers_veto: return "simultaneous_roles";
     case Route::pause_veto: return "pause_octave_conflict";
     case Route::density_veto: return "density_transition_veto";
     }
@@ -100,6 +102,88 @@ inline bool density_switch(const std::vector<research::SectionCandidate>& profil
         }
         previous_high = high;
         if (++run >= 2 && preceded_by_stable) return true;
+    }
+    return false;
+}
+
+// If the measured grid spans every onset, a long interval between two
+// adjacent bins can be observed without assuming that missing beats exist.
+// A sparse rival bin cannot win section_preference. It can only prevent
+// acceptance if the same rival dominates on both sides and throughout.
+inline bool sparse_octave_conflict(const std::vector<research::SectionCandidate>& profile,
+                                   Identity selected_id, unsigned rate, const Checkpoint& cp = {}) {
+    WorkPoll poll(cp);
+    poll.check();
+    auto current = std::find_if(profile.begin(), profile.end(),
+        [&](const auto& c) { return c.source == selected_id; });
+    if (current == profile.end() || !rate) throw std::logic_error("preview missing section source");
+    const auto& bins = current->bins;
+    if (bins.size() < 3) return false;
+    for (const auto& rival : profile) {
+        poll.tick();
+        if (!octave_rival(current->bpm, rival.bpm)) continue;
+        if (rival.bins.size() != bins.size()) throw std::logic_error("preview rival extent");
+        if (rival.bins.front().weighted_matched < 3 || rival.bins.back().weighted_matched < 3)
+            continue;
+        bool interrupted = false, consistent = true;
+        for (std::size_t i = 0; i < bins.size(); ++i) {
+            poll.tick();
+            const auto& a = bins[i];
+            const auto& b = rival.bins[i];
+            if (a.observed < 3 || a.observed != a.weighted_matched || !b.weighted_matched ||
+                a.total <= 0 || a.peak <= 0) { consistent = false; break; }
+            const auto score = [&](const auto& bin, double bpm) {
+                return research::energy_cell_score(bin.total, bin.matched_energy, bin.peak,
+                                                    bin.span.end - bin.span.begin, bpm, rate);
+            };
+            if (!(score(a, current->bpm) < .92 * score(b, rival.bpm))) { consistent = false; break; }
+            if (i && a.first > bins[i-1].last && a.first - bins[i-1].last >= 2 * Frame(rate) &&
+                std::min(b.weighted_matched, rival.bins[i-1].weighted_matched) < 3)
+                interrupted = true;
+        }
+        if (consistent && interrupted) return true;
+    }
+    return false;
+}
+
+// Only roles locally corroborated in every active region qualify. A
+// subdivision of one regular grid leaves unrelated offbeats unexplained.
+// Require complete coverage of the raw onset clock and distinguishable
+// exclusive spectra in opposite halves. No pulse is promoted by this check.
+inline bool simultaneous_roles(const ShadowResult& r, const rhythm_pause_trial::Trial& pause,
+                               const Pulse& picked, const Checkpoint& cp = {}) {
+    if (pause.gaps.empty() || pause.roles.size() < 2) return false;
+    WorkPoll poll(cp);
+    poll.check();
+    const auto& events = r.views.at(4).global.onsets.at(0);
+    const auto local = [](const auto& role) {
+        return role.local && std::string_view(role.gate) == "eligible";
+    };
+    for (const auto& left : pause.roles) {
+        poll.tick();
+        if (!local(left) || !tempo_log_near(left.bpm, picked.bpm, .008)) continue;
+        const auto& a = measured_source(r, 4, left.source);
+        if (a.id.analysis == picked.id.analysis && !(a.id == picked.id)) continue;
+        const auto tol = Frame(std::min(.025 * r.rate, .10 * 60. * r.rate / std::max(a.bpm, picked.bpm)));
+        if (matching(picked.matched, a.matched, tol, cp) < .85 * std::max(a.matched.size(), picked.matched.size()))
+            continue;
+        for (const auto& right : pause.roles) {
+            poll.tick();
+            if (!local(right) || right.source == a.id) continue;
+            const auto& b = measured_source(r, 4, right.source);
+            const double ratio = std::max(a.bpm, b.bpm) / std::min(a.bpm, b.bpm);
+            bool related = false;
+            for (int n = 3; n <= 5; ++n) for (int d = 2; d < n; ++d)
+                if (std::gcd(n, d) == 1 && tempo_log_near(ratio, double(n) / d, .015)) related = true;
+            if (!related) continue;
+            const auto shared = rhythm_r3::detail::exact_shared(a.matched, b.matched, poll);
+            if (a.matched.size() - shared + b.matched.size() != events.size() ||
+                a.matched.size() - shared < .35 * a.matched.size() ||
+                b.matched.size() - shared < .35 * b.matched.size()) continue;
+            const auto separation = rhythm_layers::layer_separation(
+                a.matched, b.matched, events, 0, r.decoded, cp);
+            if (separation.measured && separation.distinct) return true;
+        }
     }
     return false;
 }
@@ -185,6 +269,11 @@ inline Decision compose(const ShadowResult& r, const research::ResearchEvidence&
         if (grid.veto) out.route = Route::grid_veto;
         else select(Route::grid_promote, 4, *grid.proposed, grid.bpm);
     }
+    if (out.source && out.route == Route::base &&
+        sparse_octave_conflict(evidence.sections, *out.source, r.rate, cp))
+        return {Route::sparse_veto, 0, std::nullopt, 0, std::nullopt};
+    if (out.source && simultaneous_roles(r, pause, measured_source(r, out.view, *out.source), cp))
+        return {Route::layers_veto, 0, std::nullopt, 0, std::nullopt};
     return out;
 }
 

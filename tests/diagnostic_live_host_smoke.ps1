@@ -168,10 +168,14 @@ $script:previewChecks=@(
   @(0.0, 'V3 preview | hold density_transition_veto'),
   @(0.0, 'V3 preview | hold pause_octave_conflict'),
   @(128.0, 'V3 baseline preview | view 0 | source 1:2'),
-  @(175.0, 'V3 baseline preview | view 0 | source 1:2')
+  @(175.0, 'V3 baseline preview | view 0 | source 1:2'),
+  @(0.0, 'V3 preview | hold sparse_octave_conflict'),
+  @(0.0, 'V3 preview | hold simultaneous_roles'),
+  @(0.0, 'V3 preview | hold simultaneous_roles'),
+  @(122.0, 'V3 preview | metric_phase | view 4 | source 32769:3')
 )
 function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]$files,[int]$minimum,[string]$label,[switch]$RequireLowPulseCoverage,[switch]$RequireNoLowContinuousCoverage,[switch]$RequireLowUpperPreemptsContinuousCoverage,[switch]$RequireLowContinuousUnreachedCoverage,[switch]$RequireLowContinuousJitteredUnreachedCoverage,[switch]$RequireDecodedPolicySourceIdentity,[switch]$RequireSupplementalPolicyReadmission,[switch]$RequireNoSupplementalPolicyReadmission,[switch]$RequireRawSelectorCoverage,[switch]$RequireNoRawSelectorCoverage,[switch]$RequireRawReadmission,[switch]$V3Preview) {
-  $musicCase=$label -cmatch '^V3_AUDIO_([0-9]|10)$'
+  $musicCase=$label -cmatch '^V3_AUDIO_([0-9]|1[0-4])$'
   if ($V3Preview -and (-not $V3HostSafety -or
       (-not $musicCase -and $label -cnotin @('V3_PREVIEW_PULSE','V3_PREVIEW_SILENCE','V3_PREVIEW_CUE')))) {
     throw 'Preview only permitted on exact PR45 public synthetic host scope'
@@ -1068,14 +1072,14 @@ try {
     # octave transitions, then a native octave conflict across a pause.
     # Also exercise two-channel 44.1/48 kHz media under a Unicode directory.
     python -B ./tests/v3_shadow/render_preview_cases.py $root
-    if ($LASTEXITCODE -ne 0 -or $script:previewChecks.Count -ne 11) { throw 'Preview music input contract failed' }
+    if ($LASTEXITCODE -ne 0 -or $script:previewChecks.Count -ne 15) { throw 'Preview music input contract failed' }
     for ($i=0;$i -lt $script:previewChecks.Count;$i++) {
       $folder=Join-Path $root ('audio-'+$i)
-      if ($i -ge 9) { $folder=Join-Path $folder ('St'+[char]0x00fc+'ck 1') }
+      if ($i -in @(9,10)) { $folder=Join-Path $folder ('St'+[char]0x00fc+'ck 1') }
       $wav=Join-Path $folder 'synthetic-oracle\preview-input.wav'
       Run-Case $installer $root $wav @($wav) 1 ('V3_AUDIO_'+$i) -V3Preview
     }
-    Write-Host ("SMART_TEMPO_V3_PRODUCT_PREVIEW_NO_WRITE_{0}=PASS;CASES=14;OBSERVATIONS=15" -f $Architecture)
+    Write-Host ("SMART_TEMPO_V3_PRODUCT_PREVIEW_NO_WRITE_{0}=PASS;CASES=18;OBSERVATIONS=19" -f $Architecture)
     Write-Host 'SMART_TEMPO_ORIGINAL_RELEASE_COMPARISON=NOT_RUN'
     return
   }
