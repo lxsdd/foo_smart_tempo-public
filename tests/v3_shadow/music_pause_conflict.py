@@ -412,6 +412,8 @@ def evaluate_controls(binary,analyze_pcm,jobs,projected,*,arm="R01",baseline=Non
             totals["before_" + before] += 1
             totals["after_" + after] += 1
             decisions.append([prior_row["id"], prior_row["pcm"], decision])
+        if totals["after_unsafe_scalar"] or totals["after_wrong"]:
+            raise ValueError("compound preview accepted a conflicting pulse or wrong tempo")
         if totals["after_unsafe_scalar"] >= totals["before_unsafe_scalar"]:
             raise ValueError("no demonstrated safety gain on compound controls")
         print(json.dumps({"schema": "v3_preview_compound_v1", "cases": len(decisions),

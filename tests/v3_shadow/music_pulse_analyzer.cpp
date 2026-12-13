@@ -70,9 +70,13 @@ int main(){try{
   std::cout<<"CANDIDATE "<<v.index<<' '<<p.id.analysis<<' '<<p.id.serial<<' '<<p.bpm<<'\n';
  }
 #ifdef ST3_TRIAL_LATE
- // Bind active spectral conflicts to the actual selected view's observed
- // pulse frames. Emit the complete board only for an active capture.
- if(active_conflict.active)for(const auto& v:r.views){
+ // The preview also compares simultaneous clocks without a pause.
+ // Preserve the R03 active-only scope and the original active ledger.
+ bool need_frames=active_conflict.active;
+#ifndef ST3_TRIAL_ROLE_CONTEXT
+ need_frames=need_frames||bool(d.source);
+#endif
+ if(need_frames)for(const auto& v:r.views){
   const auto& events=v.global.onsets.at(0);
   std::cout<<"SPECTRAL_VIEW "<<v.index<<' '<<events.size();
   for(const auto& e:events)std::cout<<' '<<e.frame;

@@ -9,6 +9,7 @@ import wave
 import music_matrix as original
 import music_prospective_matrix as prospective
 from music_pause_conflict import mute
+from music_role_controls import ACCENT_CASES, accent_pcm
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from generate_synthetic_bpm_reference import event_times
@@ -38,6 +39,8 @@ gaps = (
     (original, 631, True, "fae1473bd7156dccb43f2c1ead961dedb47aff1beffdfe8fb50d1854c95eb7f5"),
     (prospective, 250, True, "b94a2b05f27fbb2ae8777f6636ce028643959d98df21a6251083e03749fd33b4"),
     (original, 50, True, "7fc09eca30a63da185e4797f3880daddc00f2537b31878c259cf6b8551ba7078"),
+    (original, 611, True, "ae29c44b70675e9777a6a89e8966c95ab952b92e05a81c8168bb0ef8e72ecc21"),
+    (original, 731, True, "1910b658c1158bbe5adc8395fc702e15772420ad1824430ec68a4ccda4303824"),
 )
 
 
@@ -78,6 +81,19 @@ def main(root):
         pcm = matrix.render(case)
         if muted:
             pcm = mute(pcm, case[3])
+        write_case(root / f"audio-{i}", pcm, digest, 1, 16000, 384000)
+
+    # Existing role controls. Preserve the true fast pulse alongside
+    # the alternating weak subdivision and phase-shifted layer.
+    roles = (
+        (original.render(original.cases()[600], secondary_offset=.035),
+         "fc827e36251ed87065b265c5c3f0657034b9e48f8114ebf9a203e775104e0d86"),
+        (accent_pcm(*ACCENT_CASES[4][1:]),
+         "70423460d0dfee1e4172c18d3399acc4e9c704624ea96ae41976094f6ba5698d"),
+        (accent_pcm(*ACCENT_CASES[7][1:]),
+         "25108e05971e239c4de9f86a8fb6e609ac76775d7170e6bff610344a34149601"),
+    )
+    for i, (pcm, digest) in enumerate(roles, len(pins) + len(stereo) + len(gaps)):
         write_case(root / f"audio-{i}", pcm, digest, 1, 16000, 384000)
 
 

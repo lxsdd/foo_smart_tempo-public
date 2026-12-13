@@ -3,7 +3,7 @@ import copy
 import contextlib
 import io
 import unittest
-from music_terminal_composition import verify_preview, score_preview, pause_octave_guard, preview_conflicts
+from music_terminal_composition import band_conflict, verify_preview, score_preview, pause_octave_guard, preview_conflicts
 from music_terminal_composition import (compose, summarize, density_transition, summarize_density,
                                         spectral_layer_veto, split_spectral_frames, admit_spectral_frames)
 
@@ -42,6 +42,45 @@ def active():
 
 
 class PreviewVerification(unittest.TestCase):
+    def test_interlocking_bands_require_exact_coverage_and_source(self):
+        low, mid = (1, 8193, 2), (2, 16385, 3)
+        board = {C: 120., low: 120., mid: 80.}
+        decision = dict(source=list(C), bpm=120., route="base")
+        x, y = list(range(0, 384000, 8000)), list(range(0, 384000, 12000))
+        matches = {C: x, low: x, mid: [t + 560 for t in y]}
+        views = {1: x, 4: sorted(set(x + y))}
+        def replay():
+            return band_conflict(decision, board, matches, views, 16000, 384000, None)
+        self.assertEqual(replay(), dict(source=None, bpm=None, route="cross_band_layers"))
+        for t in (160, 3000):
+            views[4].insert(1, t)
+            self.assertEqual(replay(), decision)
+            views[4].pop(1)
+        matches[C] = [t + 480 for t in x]
+        self.assertEqual(replay(), decision)
+        matches[C] = x
+        decision["bpm"] = 121.
+        with self.assertRaises(ValueError):
+            replay()
+
+    def test_alternating_requires_disjoint_spectral_phases(self):
+        low = (1, 8193, 2)
+        board = {C: 200., low: 100., A: 100.}
+        clock = list(range(0, 384000, 4800))
+        matches = {C: clock, low: clock[::2], A: clock[1::2]}
+        views = {1: clock[::2], 4: clock}
+        decision = dict(source=list(C), bpm=200., route="base")
+        lines = [f"ACTIVE_EVENT {t} " + ("1 0 0 0 0 0" if i % 2 else "0 1 0 0 0 0")
+                 for i, t in enumerate(clock)]
+        def replay(rows):
+            return band_conflict(decision, board, matches, views, 16000, 384000, rows)
+        self.assertEqual(replay(lines), dict(source=None, bpm=None, route="alternating_bands"))
+        self.assertEqual(replay(None), decision)
+        self.assertEqual(replay([f"ACTIVE_EVENT {t} 1 0 0 0 0 0" for t in clock]), decision)
+        matches[A] = matches[low]
+        self.assertEqual(replay(lines), decision)
+
+
     def test_simultaneous_roles_require_complete_union_and_local_spectral_support(self):
         board = {A: 120., B: 80., C: 120.}
         # Verify the bound decision, including opposite-half spectral replay.
@@ -404,6 +443,14 @@ class SpectralLayerTests(unittest.TestCase):
         self.assertEqual(extracted,rows)
         admit=lambda r,a=raw: admit_spectral_frames(r,BOARD,self.evidence(),a,frames=384000)
         self.assertEqual(admit(rows),matches)
+        views = {}
+        def unbroken(clock):
+            return admit_spectral_frames(rows, BOARD, {"active_regions": 0}, ["ACTIVE_HEADER"],
+                                         frames=384000, preview_clock=clock, views=views)
+        with self.assertRaises(ValueError): unbroken(events[4][1:])
+        self.assertEqual(views, {})
+        self.assertEqual(unbroken(events[4]), matches)
+        self.assertEqual(views[4], events[4])
         for bad in (rows[:-1],[],rows+[rows[-1]]):
             with self.assertRaises(ValueError): admit(bad)
         with self.assertRaises(ValueError): admit(rows,raw[1:])

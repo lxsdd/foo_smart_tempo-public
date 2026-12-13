@@ -11,11 +11,14 @@ namespace research = rhythm_pulse_research;
 namespace terminal = rhythm_grid_terminal_trial;
 
 enum class Route { base, section, metric_phase, strict_pulse, grid_promote,
-                   transition_veto, grid_veto, density_veto, pause_veto, sparse_veto, layers_veto };
+                   transition_veto, grid_veto, density_veto, pause_veto, sparse_veto, layers_veto,
+                   band_layers, alternating };
 
 inline const char* name(Route via) {
     switch (via) {
     case Route::base: return "base";
+    case Route::band_layers: return "cross_band_layers";
+    case Route::alternating: return "alternating_bands";
     case Route::section: return "section";
     case Route::metric_phase: return "metric_phase";
     case Route::strict_pulse: return "strict_pulse";
@@ -146,6 +149,12 @@ inline bool sparse_octave_conflict(const std::vector<research::SectionCandidate>
     return false;
 }
 
+inline bool compound_ratio(double ratio) {
+    for (int n = 3; n <= 5; ++n) for (int d = 2; d < n; ++d)
+        if (std::gcd(n, d) == 1 && tempo_log_near(ratio, double(n) / d, .015)) return true;
+    return false;
+}
+
 // Only roles locally corroborated in every active region qualify. A
 // subdivision of one regular grid leaves unrelated offbeats unexplained.
 // Require complete coverage of the raw onset clock and distinguishable
@@ -172,10 +181,7 @@ inline bool simultaneous_roles(const ShadowResult& r, const rhythm_pause_trial::
             if (!local(right) || right.source == a.id) continue;
             const auto& b = measured_source(r, 4, right.source);
             const double ratio = std::max(a.bpm, b.bpm) / std::min(a.bpm, b.bpm);
-            bool related = false;
-            for (int n = 3; n <= 5; ++n) for (int d = 2; d < n; ++d)
-                if (std::gcd(n, d) == 1 && tempo_log_near(ratio, double(n) / d, .015)) related = true;
-            if (!related) continue;
+            if (!compound_ratio(ratio)) continue;
             const auto shared = rhythm_r3::detail::exact_shared(a.matched, b.matched, poll);
             if (a.matched.size() - shared + b.matched.size() != events.size() ||
                 a.matched.size() - shared < .35 * a.matched.size() ||
@@ -186,6 +192,122 @@ inline bool simultaneous_roles(const ShadowResult& r, const rhythm_pause_trial::
         }
     }
     return false;
+}
+
+// Compare the actual matched clocks in non-overlapping spectral bands.
+// Only complete direct intervals count as evidence. A long interruption
+// contributes no beats and must leave the measured phase intact.
+inline bool repeated_intervals(const Pulse& p, Frame end, unsigned rate, WorkPoll& poll) {
+    if (p.matched.size() < 8) return false;
+    const auto period = 60. * rate / p.bpm;
+    std::size_t direct[2]{};
+    for (std::size_t i = 1; i < p.matched.size(); ++i) {
+        poll.tick();
+        const auto x = p.matched[i - 1], y = p.matched[i];
+        const auto cycles = (y - x) / period;
+        if (std::abs(cycles - 1.) <= .10) {
+            if ((x < end / 2) == (y < end / 2)) ++direct[y >= end / 2];
+        } else if (y - x < Frame(rate) * 2 || std::abs(cycles - std::round(cycles)) > .10)
+            return false;
+    }
+    return direct[0] >= 3 && direct[1] >= 3;
+}
+
+// Require one unambiguous raw onset per band observation. Never coalesce
+// two observations or interpolate a missing event from a grid position.
+inline std::vector<Frame> project_band(const Pulse& p, const std::vector<Event>& events,
+                                       Frame tol, WorkPoll& poll) {
+    std::vector<Frame> out;
+    out.reserve(p.matched.size());
+    std::size_t i = 0;
+    for (const auto t : p.matched) {
+        poll.tick();
+        while (i < events.size() && events[i].frame < t && t - events[i].frame > tol) {
+            ++i;
+            poll.tick();
+        }
+        if (i == events.size()) return {};
+        const auto x = events[i].frame;
+        if ((x > t && x - t > tol) || (!out.empty() && out.back() == x)) return {};
+        if (i + 1 < events.size()) {
+            const auto next = events[i + 1].frame;
+            if (next <= t || next - t <= tol) return {};
+        }
+        out.push_back(x);
+    }
+    return out;
+}
+
+// On each side of the midpoint require repeated coincidences AND
+// independent attacks from both bands. A simple subdivision fails this.
+inline bool interlocking(const std::vector<Frame>& x, const std::vector<Frame>& y,
+                         Frame end, std::size_t observed, WorkPoll& poll) {
+    std::size_t count[2][3]{}, i = 0, j = 0;
+    while (i < x.size() || j < y.size()) {
+        poll.tick();
+        if (j == y.size() || (i < x.size() && x[i] < y[j])) ++count[x[i++] >= end / 2][0];
+        else if (i == x.size() || y[j] < x[i]) ++count[y[j++] >= end / 2][1];
+        else {
+            ++count[x[i++] >= end / 2][2];
+            ++j;
+        }
+    }
+    for (const auto& half : count) for (auto n : half) if (n < 3) return false;
+    const auto shared = count[0][2] + count[1][2];
+    return x.size() - shared + y.size() == observed &&
+           x.size() - shared >= .35 * x.size() && y.size() - shared >= .35 * y.size();
+}
+
+inline Route band_conflict(const ShadowResult& r, const Pulse& picked, bool active,
+                           const Checkpoint& cp = {}) {
+    WorkPoll poll(cp);
+    poll.check();
+    const auto& events = r.views.at(4).global.onsets.at(0);
+    const auto& bass = r.views.at(1).global;
+    const auto tol = Frame(std::min(.025 * r.rate, .10 * 60. * r.rate / picked.bpm));
+    const auto selected_frames = project_band(picked, events, tol, poll);
+    if (selected_frames.empty()) return Route::base;
+    for (const auto& low : bass.pulses) {
+        poll.tick();
+        if (low.matched.size() != bass.onsets.at(0).size()) continue;
+        measured_source(r, 1, low.id);
+        if (!repeated_intervals(low, r.decoded, r.rate, poll)) continue;
+        const auto x = project_band(low, events, tol, poll);
+        if (x.empty()) continue;
+        if (x == selected_frames && tempo_log_near(picked.bpm, low.bpm, .008) &&
+            (picked.id.analysis != low.id.analysis || picked.id == low.id)) {
+            const auto limit = Frame(std::min(.025 * r.rate, .10 * 60. * r.rate / std::max(picked.bpm, low.bpm)));
+            if (matching(picked.matched, low.matched, limit, cp) < .85 * x.size()) continue;
+            // Relative band attacks can occupy different frames inside a
+            // single observed 45 ms event window. Keep source alignment strict.
+            const auto radius = Frame(std::min(.045 * r.rate, .10 * 60. * r.rate / low.bpm));
+            for (unsigned view : {2u, 3u}) for (const auto& other : r.views.at(view).global.pulses) {
+                poll.tick();
+                if (!compound_ratio(low.bpm / other.bpm)) continue;
+                measured_source(r, view, other.id);
+                if (repeated_intervals(other, r.decoded, r.rate, poll) &&
+                    interlocking(x, project_band(other, events, radius, poll), r.decoded, events.size(), poll))
+                    return Route::band_layers;
+            }
+        }
+        // The raw half-time candidate can be locked to the weak phase.
+        // Require an exact partition, then classify exclusive spectra on
+        // opposite halves. Neither phase is authorised to replace the BPM.
+        if (!active || selected_frames.size() != events.size() ||
+            !tempo_log_near(picked.bpm, 2 * low.bpm, .008) ||
+            !repeated_intervals(picked, r.decoded, r.rate, poll)) continue;
+        for (const auto& other : r.views.at(4).global.pulses) {
+            poll.tick();
+            if (!tempo_log_near(other.bpm, low.bpm, .008) ||
+                x.size() + other.matched.size() != events.size()) continue;
+            measured_source(r, 4, other.id);
+            if (!repeated_intervals(other, r.decoded, r.rate, poll) ||
+                rhythm_r3::detail::exact_shared(x, other.matched, poll)) continue;
+            const auto sep = rhythm_layers::layer_separation(x, other.matched, events, 0, r.decoded, cp);
+            if (sep.measured && sep.distinct) return Route::alternating;
+        }
+    }
+    return Route::base;
 }
 
 inline Decision compose(const ShadowResult& r, const research::ResearchEvidence& evidence,
@@ -274,6 +396,10 @@ inline Decision compose(const ShadowResult& r, const research::ResearchEvidence&
         return {Route::sparse_veto, 0, std::nullopt, 0, std::nullopt};
     if (out.source && simultaneous_roles(r, pause, measured_source(r, out.view, *out.source), cp))
         return {Route::layers_veto, 0, std::nullopt, 0, std::nullopt};
+    if (out.source && out.route == Route::base) {
+        const auto veto = band_conflict(r, measured_source(r, out.view, *out.source), !pause.roles.empty(), cp);
+        if (veto != Route::base) return {veto, 0, std::nullopt, 0, std::nullopt};
+    }
     return out;
 }
 

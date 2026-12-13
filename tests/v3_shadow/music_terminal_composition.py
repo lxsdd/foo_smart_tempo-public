@@ -240,6 +240,78 @@ def preview_conflicts(decision, profile, pause, active, board, matches, active_r
     return decision
 
 
+def band_conflict(decision, board, matches, events, rate, extent, active_rows):
+    """Replay the two disjoint-band checks from the complete measured frame ledger."""
+    from music_pause_conflict import spectral_replay
+    if decision["source"] is None or decision["route"] != "base":
+        return decision
+    key = _source(board, decision["source"])
+    if decision["bpm"] != board[key] or set(matches) != set(board):
+        raise ValueError("preview source or band inventory")
+    clock = events[4]
+    def regular(k):
+        times = matches[k]
+        if len(times) < 8:
+            return False
+        period = rate * 60. / board[k]
+        direct = [0, 0]
+        for x, y in zip(times, times[1:]):
+            n = (y - x) / period
+            if abs(n - 1.) <= .10:
+                if (x < extent // 2) == (y < extent // 2):
+                    direct[int(y >= extent // 2)] += 1
+            elif y - x < 2 * rate or abs(n - round(n)) > .10:
+                return False
+        return min(direct) >= 3
+
+    def project(k, tolerance):
+        # Reject absent or ambiguous matches and any reused raw onset.
+        from bisect import bisect_left, bisect_right
+        projected = set()
+        for t in matches[k]:
+            i = bisect_left(clock, t - tolerance)
+            if bisect_right(clock, t + tolerance) != i + 1 or clock[i] in projected:
+                return set()
+            projected.add(clock[i])
+        return projected
+
+    def sustained(exclusive):
+        n = sum(t < extent // 2 for t in exclusive)
+        return min(n, len(exclusive) - n) >= 3
+
+    ratios = [n / d for n in range(3, 6) for d in range(2, n) if math.gcd(n, d) == 1]
+    tol = int(min(.025 * rate, .10 * rate * 60. / board[key]))
+    selected = project(key, tol)
+    if not selected:
+        return decision
+    for low in (k for k in board if k[0] == 1 and matches[k] == events[1]):
+        if not regular(low):
+            continue
+        x = project(low, tol)
+        if not x:
+            continue
+        if selected == x and _spectral_alignment(board, matches, key, low, rate) is not None:
+            for other in (k for k in board if k[0] in (2, 3)):
+                if not any(abs(math.log(board[low] / board[other] / r)) <= .015 for r in ratios):
+                    continue
+                y = project(other, int(min(.045 * rate, .10 * rate * 60. / board[low])))
+                if (len(x | y) == len(clock) and len(x - y) >= .35 * len(x) and len(y - x) >= .35 * len(y)
+                        and sustained(x - y) and sustained(y - x) and sustained(x & y) and regular(other)):
+                    return _decision(board, None, "cross_band_layers")
+        if (len(selected) != len(clock) or abs(math.log(board[key] / (2 * board[low]))) > .008
+                or not regular(key) or not active_rows):
+            continue
+        for other in (k for k in board if k[0] == 4 and abs(math.log(board[k] / board[low])) <= .008):
+            y = set(matches[other])
+            if x & y or len(x | y) != len(clock) or not regular(other):
+                continue
+            spectra = {int(f[1]):list(map(float, f[2:])) for line in active_rows
+                       if (f := line.split())[0] == "ACTIVE_EVENT"}
+            if spectra and spectral_replay({"frames": x}, {"frames": y}, (0, extent), spectra) == (True, True):
+                return _decision(board, None, "alternating_bands")
+    return decision
+
+
 def verify_preview(line, decision):
     """Require the C++ preview to match the independent replay before scoring."""
     fields = line.split() if line else []
@@ -507,14 +579,14 @@ def split_spectral_frames(text):
     return "\n".join(lines[:first] + lines[end:]), lines[first:end]
 
 
-def admit_spectral_frames(rows, board, active, active_rows, *, frames):
+def admit_spectral_frames(rows, board, active, active_rows, *, frames, preview_clock=None, views=None):
     """Admit all emitted event/match inventories and independently cross-bind
     the raw view to the already replayed active-region source ledger.
     This checks emitted geometry; it does not re-extract the other seven views.
     """
     if type(frames) is not int or frames <= 0:
         raise ValueError("spectral capture extent")
-    if active is None or not active["active_regions"]:
+    if active is None or (not active["active_regions"] and preview_clock is None):
         if rows:
             raise ValueError("spectral frames without active capture")
         return {}
@@ -552,6 +624,12 @@ def admit_spectral_frames(rows, board, active, active_rows, *, frames):
             matches[key] = match
     if pos != len(rows) or set(matches) != set(board):
         raise ValueError("spectral extra frame rows")
+    if preview_clock is not None and events[4] != preview_clock:
+        raise ValueError("preview raw event clock mismatch")
+    if not active["active_regions"]:
+        if views is not None:
+            views.update(events)
+        return matches
     raw_events = [int(f.split()[1]) for f in active_rows if f.startswith("ACTIVE_EVENT ")]
     raw_matches = {}
     for line in active_rows:
@@ -564,6 +642,8 @@ def admit_spectral_frames(rows, board, active, active_rows, *, frames):
     if (raw_events != events[4] or
             raw_matches != {k: v for k, v in matches.items() if k[0] == 4}):
         raise ValueError("spectral raw frame binding")
+    if views is not None:
+        views.update(events)
     return matches
 
 

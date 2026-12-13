@@ -141,6 +141,12 @@ public:
                 case preview::Route::sparse_veto:
                     diag_.error_reason = "Pulse around a break conflicts with the full-track tempo.";
                     break;
+                case preview::Route::band_layers:
+                    diag_.error_reason = "Different frequency bands carry overlapping pulses. No single BPM.";
+                    break;
+                case preview::Route::alternating:
+                    diag_.error_reason = "Alternating accents support both normal and double time. Check the beat.";
+                    break;
                 case preview::Route::layers_veto:
                     diag_.error_reason = "Two rhythm layers persist across a pause. No single BPM.";
                     break;

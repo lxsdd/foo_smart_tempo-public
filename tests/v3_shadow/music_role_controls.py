@@ -77,7 +77,7 @@ def evaluate(binary,analyze_pcm,jobs,guarded):
         raise ValueError("role controls extent")
     def run(item):
         cid,case,pcm,kind,refs=item
-        row,_,_,transition,_,_=analyze_pcm(binary,pcm,case)
+        row,_,_,transition,_,capture=analyze_pcm(binary,pcm,case)
         digest=hashlib.sha256(pcm).hexdigest()
         if row["pcm_sha256"]!=digest or transition["pcm_sha256"]!=digest:
             raise ValueError("role control PCM provenance")
@@ -93,10 +93,24 @@ def evaluate(binary,analyze_pcm,jobs,guarded):
         pair="no_pair"
         if layer is not None:
             pair="correct_pair" if kind=="pair_reference" and any(all(abs(a-b)<=matrix.TOLERANCE for a,b in zip(layer,r)) for r in (refs,refs[::-1])) else "unexpected_pair"
-        return dict(id=cid,kind=kind,pcm=digest,p4p6=category(transition["after"]),
+        report=dict(id=cid,kind=kind,pcm=digest,p4p6=category(transition["after"]),
                     result=category(result),bpm=result["bpm"],pair=pair,pair_sources=row["strict_layer_sources"],guard=guard)
+        if guarded:
+            return report, None
+        decision=capture["verified_preview"]
+        outcome=category({"bpm":decision["bpm"],"result":decision["outcome"]})
+        if outcome in ("wrong", "unsafe_scalar") or (report["p4p6"]=="correct" and outcome!="correct"):
+            raise ValueError("role preview unsafe scalar, wrong octave or lost correct decision")
+        return report, (cid, digest, kind, outcome, decision)
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        return list(pool.map(run,planned))
+        results=list(pool.map(run,planned))
+    if not guarded:
+        preview=[v for _,v in results]
+        counts=Counter(kind+"_"+outcome for _,_,kind,outcome,_ in preview)
+        print(json.dumps(dict(schema="v3_preview_roles_v1", cases=len(preview), counts=counts,
+              decision_sha256=hashlib.sha256(json.dumps(preview,sort_keys=True,allow_nan=False).encode("ascii")).hexdigest(),
+              scope="PORTABLE_SYNTHETIC"),sort_keys=True),flush=True)
+    return [r for r,_ in results]
 
 
 def summarize(before,after):
