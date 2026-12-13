@@ -44,10 +44,19 @@ gaps = (
 )
 
 
-def stereo_pcm(rate, tempo):
-    data = bytearray(rate * 37 * 4)
+# Same anonymous stereo source as above, extended to song length so a
+# coarse lag error can accumulate at both input sample rates.
+continuous = (
+    (44100, 123, "2c0e302cab6bf8116348cbdd59bea6125746447d27c5e66affac9b95044fc2f1"),
+    (48000, 136, "cc5da9ff98627d7c4a2f5e2c3764e0ec43501edf5fa37b693433b4d8ae20f621"),
+    (44100, 157, "9ca3d7fb4239eae27326d49fd5322e577dd41b0fce8df5503e03f7a960d1cc93"),
+)
+
+
+def stereo_pcm(rate, tempo, seconds=37):
+    data = bytearray(rate * seconds * 4)
     width = round(.0075 * rate)
-    for t in event_times(tempo, "regular", 37):
+    for t in event_times(tempo, "regular", seconds):
         start = round(t * rate)
         for i in range(width):
             value = int(19000 * (1 - i / width) * math.sin(2 * math.pi * 910 * i / rate))
@@ -94,6 +103,21 @@ def main(root):
          "25108e05971e239c4de9f86a8fb6e609ac76775d7170e6bff610344a34149601"),
     )
     for i, (pcm, digest) in enumerate(roles, len(pins) + len(stereo) + len(gaps)):
+        write_case(root / f"audio-{i}", pcm, digest, 1, 16000, 384000)
+
+    start = len(pins) + len(stereo) + len(gaps) + len(roles)
+    for i, (rate, tempo, digest) in enumerate(continuous, start):
+        write_case(root / f"audio-{i}", stereo_pcm(rate, tempo, 181), digest, 2, rate, 181 * rate)
+
+    # The denser candidate alone doubles the section control. Exercise
+    # final musical selection and exact source IDs at the real menu.
+    metrical = (
+        (77, "bc48435b04c70148290e398891f9927e76c10051c7fe7483eff4ff1884d14f4d"),
+        (372, "7e1b8bcfbf8f741185650df87e250a88307d068f9e0ddff0824612072d750575"),
+        (498, "3b794e52ced5e4e67b3bbf83eeb6847065a54f6d72b2a990b604e4e78b6b5d2d"),
+    )
+    for i, (number, digest) in enumerate(metrical, start + len(continuous)):
+        pcm = original.render(original.cases()[number])
         write_case(root / f"audio-{i}", pcm, digest, 1, 16000, 384000)
 
 

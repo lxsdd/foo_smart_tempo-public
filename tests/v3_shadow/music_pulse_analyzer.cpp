@@ -1,4 +1,9 @@
 // Public synthetic development only: fixed PCM16LE stdin, no labels or path.
+// Use the product support kernel for the phase comparison and its
+// matched research controls. Other consumers retain the original R01 fit.
+#ifdef ST3_TRIAL_PHASE
+#define ST3_PREVIEW_REFINED_CLOCK 1
+#endif
 #include "rhythm_pulse_research_receipt.hpp"
 #include "rhythm_grid_research.hpp"
 #include "rhythm_grid_terminal_trial.hpp"

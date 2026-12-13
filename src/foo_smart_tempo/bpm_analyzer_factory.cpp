@@ -4,8 +4,12 @@
 #include "modern_bpm_analyzer.h"
 // Use the full observed-anchor phase fit qualified on the two native hosts.
 // This translation unit is the only V3 engine consumer in the component.
+// Only the read-only preview consumes refined support with section
+// and metric-phase decisions. Never use the intermediate grid as a tag.
 #define ST3_TRIAL_PHASE 1
+#define ST3_PREVIEW_REFINED_CLOCK 1
 #include "../../tests/v3_shadow/rhythm_preview.hpp"
+#undef ST3_PREVIEW_REFINED_CLOCK
 #undef ST3_TRIAL_PHASE
 #include "../../tests/v3_shadow/fixture_path_policy.hpp"
 #include <chrono>

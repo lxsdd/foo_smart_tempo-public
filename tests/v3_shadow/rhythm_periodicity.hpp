@@ -41,9 +41,14 @@ inline void append_run(ResearchResult& out,Span decoded,feature_detail::FeatureI
    if(matched.size()<3)continue;
    // Refine from actual matched event time and integer cell index, not BPM labels.
    double sx=0,sy=0,sxx=0,sxy=0;for(auto m:matched){poll.tick();double y=double(m-matched.front());double x=std::round(y/period);sx+=x;sy+=y;sxx+=x*x;sxy+=x*y;}double n=matched.size(),d=n*sxx-sx*sx;double refined=d>0?(n*sxy-sx*sy)/d:period;if(!std::isfinite(refined)||refined<min_lag||refined>max_lag||std::abs(refined/period-1)>.03)refined=period;
+#if defined(ST3_TRIAL_PHASE) && defined(ST3_PREVIEW_REFINED_CLOCK)
+   // Opt-in only. A complete subdivision grid can still be double time.
+   if(refined!=period)frontend_trial::confirm_refined_clock(ev,refined,best,matched,poll);
+#endif
    if(!event_weight){double sum=0;for(const auto& v:ev){poll.tick();sum+=v.strength;}event_weight=sum;}
    double cells=1+std::round(double(matched.back()-matched.front())/refined);
-   out.pulses.push_back({{analysis_id,++serial},parent,60.*rate/refined,smooth[k]/top,best/(*event_weight),std::min(1.0,n/cells),std::move(matched)});
+   const double event_support=std::min(1.0,double(matched.size())/cells);
+   out.pulses.push_back({{analysis_id,++serial},parent,60.*rate/refined,smooth[k]/top,best/(*event_weight),event_support,std::move(matched)});
   }
 }
 // Callers must have admitted the original parent/layout and contiguous run.

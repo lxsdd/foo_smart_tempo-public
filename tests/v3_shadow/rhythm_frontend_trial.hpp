@@ -58,6 +58,38 @@ inline PhaseFit fit_phase(const Events& ev,double period,WorkPoll& poll){
  const double score=phase_score(ev,period,phase[winner],poll);poll.check();
  return {score,phase[winner]};
 }
+// The lag histogram can drift by several cells on long recordings.
+// After the existing time fit, recover support only if the entire observed
+// onset sequence is a single unbroken clock. The measured period, source, phase
+// anchor domain and detector are unchanged. No beat is interpolated.
+template<class Events, class Frames>
+inline bool confirm_refined_clock(const Events& ev, double period, double& score,
+                                   Frames& matched, WorkPoll& poll) {
+ poll.check();
+ if(ev.empty()||matched.size()<3||matched.size()>=ev.size())return false;
+ if(!std::isfinite(period)||period<=0)throw std::invalid_argument("refined pulse clock");
+ const auto first=ev.front().frame;
+ for(std::size_t i=1;i<ev.size();++i){
+  poll.tick();
+  if(ev[i].frame<=ev[i-1].frame||
+     std::abs(double(ev[i].frame-first)-double(i)*period)>.12*period)return false;
+ }
+ // Reuse the complete observed-anchor fit and reject any unsupported
+ // boundary cell even when the aggregate score would improve.
+ const auto fit=fit_phase(ev,period,poll);
+ if(fit.score<=score)return false;
+ const auto shift=fit.phase-std::round(fit.phase/period)*period;
+ for(std::size_t i=0;i<ev.size();++i){
+  poll.tick();
+  if(std::abs(double(ev[i].frame-first)-shift-double(i)*period)>.12*period)return false;
+ }
+ Frames full;
+ full.reserve(ev.size());
+ for(const auto& e:ev){poll.tick();full.push_back(e.frame);}
+ matched.swap(full);
+ score=fit.score;
+ return true;
+}
 // Candidate R02: median of disjoint complete six-second support maxima.
 // Use the original reference for short supports or an absent median band.
 // Clipping the normalized contribution at one keeps a single large impulse

@@ -367,10 +367,16 @@ def summarize_preview(corpus, rows):
         decision = row["verified_preview"]
         routes[decision["route"]] += 1
         ledger.append([row["case_id"], row["pcm_sha256"], decision])
+    # A denser fitted grid can make intermediate fusion more octave-prone.
+    # Require the final read-only decision to preserve the qualified coverage
+    # floor of 36d158d on each fixed corpus and admit no wrong scalar.
+    if after["wrong"] or after["correct"] < {"original": 484, "prospective": 147}[corpus]:
+        raise ValueError("preview wrong scalar or reduced qualified coverage")
     if after["correct"] <= before["correct"] or after["wrong"] >= before["wrong"]:
         raise ValueError("no demonstrated paired preview improvement")
     digest = hashlib.sha256(json.dumps(ledger, sort_keys=True, allow_nan=False).encode("ascii"))
     print(json.dumps({"schema": "v3_preview_paired_v1", "arm": "R01", "corpus": corpus,
+                      "support": "confirmed_refined_clock",
                       "fusion": before, "preview": after, "routes": routes,
                       "cases": len(rows), "decision_sha256": digest.hexdigest(),
                       "scope": "PORTABLE_SYNTHETIC", "original_release_comparison": "NOT_RUN"},
