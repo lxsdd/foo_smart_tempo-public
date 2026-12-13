@@ -73,7 +73,11 @@ Require-Literal $worker 'm_batchDryRunMode && !m_v3PreviewMode' 'Preview could p
 Require-Literal $results 'm_batchDryRunMode(p_batchDryRunMode || p_v3PreviewMode)' 'Result dialog did not force preview no-write'
 Require-Literal $factory 'diag_.suppress_write=true;' 'Preview analyzer can emit a writable diagnostic'
 Require-Literal $factory 'if(!decoder->run(chunk,abort))break;' 'Preview missing actual decoder EOF'
-Require-Literal $factory 'session->finish_decoder_eof()' 'Preview bypasses decoder extent contract'
+Require-EarlyDiagnosticGuard $results 'SaveListLayout' 'if (m_v3PreviewMode) return;'
+Require-EarlyDiagnosticGuard $results 'SaveWindowPlacement' 'if (m_v3PreviewMode) return;'
+Require-Literal $factory 'preview::evaluate(r, raw, measured, cp)' 'Preview omitted same-capture decision'
+Require-Literal $factory 'preview::measured_source(result, d.view, *d.source)' 'Preview lost source provenance'
+Require-Literal $factory 'session->finish_decoder_eof(' 'Preview bypasses decoder extent contract'
 Require-Literal $factory 'return std::make_unique<ModernBpmAnalyzer>(' 'Default analyzer changed'
 Require-Literal $factory 'source->bpm!=d.bpm' 'Preview missing exact measured source check'
 $preview = $worker.IndexOf('if (m_v3PreviewMode) {', $worker.IndexOf('const metadb_handle_ptr p_item = m_tracks[index];'))

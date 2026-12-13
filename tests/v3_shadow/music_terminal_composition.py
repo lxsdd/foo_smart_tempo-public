@@ -172,6 +172,80 @@ def compose(receipt, profile, actual, transition_witness, observed, grid,
     return result
 
 
+def pause_octave_guard(decision, composed):
+    """Use only the source already admitted by the original gap and local-role checks."""
+    if decision["source"] is not None and composed["pause_gate"] == "correct_existing_scalar":
+        ratio = composed["pause_correction"]["bpm"] / decision["bpm"]
+        if min(abs(math.log(ratio / 2)), abs(math.log(ratio * 2))) <= .008:
+            return {"source": None, "bpm": None, "route": "pause_octave_conflict"}
+    return decision
+
+
+def verify_preview(line, decision):
+    """Require the C++ preview to match the independent replay before scoring."""
+    fields = line.split() if line else []
+    if fields[:2] != ["PREVIEW", decision["route"]]:
+        raise ValueError("preview route mismatch")
+    if decision["source"] is None:
+        if decision["bpm"] is not None or fields[2:] != ["HOLD"]:
+            raise ValueError("preview hold mismatch")
+    elif (len(fields) != 6 or fields[2:5] != list(map(str, decision["source"])) or
+          float(fields[5]) != decision["bpm"]):
+        raise ValueError("preview measured candidate mismatch")
+
+
+def score_preview(row):
+    """Gate one already verified R01 result against its own fusion decision."""
+    pair = row.get("terminal_pair_reference", row["pair_reference"])
+    def classify(d):
+        if pair:
+            if d["bpm"] is not None:
+                raise ValueError("preview released simultaneous layers")
+            return "pair_hold"
+        result = d["outcome"]
+        if result == "non_scalar_accept":
+            return "non_scalar_accept"
+        if result in ("non_scalar_hold", "correct"):
+            return result
+        if result.startswith(("held_", "wrong_")):
+            return result.split("_")[0]
+        raise ValueError("unknown preview outcome")
+    baseline = row["terminal_composition"]["baseline"]
+    preview = row["verified_preview"]
+    before, after = classify(baseline), classify(preview)
+    if after == "non_scalar_accept" or (before == "correct" and after != "correct"):
+        raise ValueError("preview unsafe scalar or lost correct decision")
+    if after == "wrong" and (before != "wrong" or baseline["source"] != preview["source"]):
+        raise ValueError("new wrong preview candidate")
+    return before, after
+
+
+def summarize_preview(corpus, rows):
+    """Follow the complete composition admission, preserving its separate report."""
+    from collections import Counter
+    import hashlib
+    import json
+    if len(rows) != {"original": 1000, "prospective": 300}[corpus]:
+        raise ValueError("incomplete preview cohort")
+    before, after, routes = Counter(), Counter(), Counter()
+    ledger = []
+    for row in rows:
+        a, b = score_preview(row)
+        before[a] += 1
+        after[b] += 1
+        decision = row["verified_preview"]
+        routes[decision["route"]] += 1
+        ledger.append([row["case_id"], row["pcm_sha256"], decision])
+    if after["correct"] <= before["correct"] or after["wrong"] >= before["wrong"]:
+        raise ValueError("no demonstrated paired preview improvement")
+    digest = hashlib.sha256(json.dumps(ledger, sort_keys=True, allow_nan=False).encode("ascii"))
+    print(json.dumps({"schema": "v3_preview_paired_v1", "arm": "R01", "corpus": corpus,
+                      "fusion": before, "preview": after, "routes": routes,
+                      "cases": len(rows), "decision_sha256": digest.hexdigest(),
+                      "scope": "PORTABLE_SYNTHETIC", "original_release_comparison": "NOT_RUN"},
+                     sort_keys=True), flush=True)
+
+
 def summarize(arm, corpus, rows):
     """Score only after independent admission; never use labels in compose()."""
     from collections import Counter, defaultdict

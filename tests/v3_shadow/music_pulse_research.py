@@ -427,7 +427,9 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     p=subprocess.run([str(binary)],input=pcm,capture_output=True,timeout=90)
     if p.returncode or p.stderr:
         raise RuntimeError(f"{case[0]} analyzer failed: {p.stderr[-500:]!r}")
-    frame_clean,frame_rows=composition.split_spectral_frames(p.stdout.decode("ascii"))
+    output=p.stdout.decode("ascii").splitlines()
+    preview=output.pop(1) if len(output)>1 and output[1].startswith("PREVIEW ") else None
+    frame_clean,frame_rows=composition.split_spectral_frames("\n".join(output)+"\n")
     clean,terminal_rows=split_terminal_grid(frame_clean)
     text,role_rows=roles.split(clean)
     if (role_rows is not None)!=role_context_expected:
@@ -454,6 +456,16 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     # Label-free composition happens before any matrix outcome evaluation.
     composed=None if role_context_expected else composition.compose(
         receipt,profile,actual,transition_witness,observed,terminal,pause=pause,active=active)
+    if late_rows is not None and not role_context_expected:
+        # No pause-only promotion, no spectral trial. Independently replay the
+        # exact product path with its hold-only density veto before scoring.
+        expected_preview=composition.density_transition(
+            receipt[0][0][2],transition_witness,composed["p4p6_grid"],
+            rate=matrix.RATE,frames=matrix.FRAMES)["decision"]
+        expected_preview=composition.pause_octave_guard(expected_preview,composed)
+        composition.verify_preview(preview,expected_preview)
+    elif preview is not None:
+        raise ValueError("unexpected preview arm")
     density=None
     spectral=None
     if composed is not None:
@@ -477,6 +489,9 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     result=conflicts.evaluate(case,receipt,trial,transition)
     base=receipt[0][0]
     outcome=matrix.outcome(case,(terminal["bpm"],"grid_terminal_trial" if terminal["route"]=="promote" else base[1],base[2]))
+    if preview is not None:
+        result["verified_preview"]={**expected_preview,"outcome":matrix.outcome(case,(
+            expected_preview["bpm"],expected_preview["route"],base[2]))["result"]}
     result["terminal_grid"]={**terminal,"before":row["baseline"]["result"],"after":outcome["result"]}
     if composed is not None:
         for name in ("baseline","p4p6","p4p6_grid","pause_correction"):

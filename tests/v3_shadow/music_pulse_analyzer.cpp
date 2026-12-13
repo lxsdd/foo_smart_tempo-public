@@ -2,6 +2,7 @@
 #include "rhythm_pulse_research_receipt.hpp"
 #include "rhythm_grid_research.hpp"
 #include "rhythm_grid_terminal_trial.hpp"
+#include "rhythm_preview.hpp"
 #ifdef ST3_TRIAL_LATE
 #include "rhythm_late_selection.hpp"
 #include "rhythm_pause_trial.hpp"
@@ -54,6 +55,15 @@ int main(){try{
   if(!p||!(p->id==*d.source)||p->bpm!=d.bpm)throw std::logic_error("terminal provenance");
   std::cout<<"SELECT "<<d.view<<' '<<d.source->analysis<<' '<<d.source->serial<<' '<<d.bpm<<' '<<d.reason<<'\n';
  }else{if(d.bpm!=0)throw std::logic_error("held scalar");std::cout<<"HOLD "<<d.reason<<'\n';}
+#if defined(ST3_TRIAL_LATE) && !defined(ST3_TRIAL_ROLE_CONTEXT)
+ // R01 uses the exact product composition on this capture. Replay every
+ // choice against the independent source-bound Python decision before scoring.
+ const auto preview=smart_tempo::rhythm_preview::compose(r,evidence,terminal_grid,pause);
+ std::cout<<"PREVIEW "<<smart_tempo::rhythm_preview::name(preview.route);
+ if(preview.source)std::cout<<' '<<preview.view<<' '<<preview.source->analysis<<' '<<preview.source->serial<<' '<<preview.bpm;
+ else std::cout<<" HOLD";
+ std::cout<<'\n';
+#endif
  std::set<std::pair<std::uint64_t,std::uint64_t>> ids;
  for(const auto& v:r.views)for(const auto& p:v.global.pulses){
   if(!std::isfinite(p.bpm)||!ids.emplace(p.id.analysis,p.id.serial).second)throw std::logic_error("candidate provenance");

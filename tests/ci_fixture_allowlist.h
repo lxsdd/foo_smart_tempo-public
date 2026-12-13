@@ -14,6 +14,7 @@ inline bool permitted(const std::wstring& fixture,
       _wcsnicmp(fixture.c_str(), root.c_str(), root.size()) != 0)
     return false;
   constexpr const wchar_t* suffixes[] = {
+      L"\\synthetic-oracle\\preview-input.wav",
       L"\\synthetic-oracle\\pulse_60.wav",
       L"\\synthetic-oracle\\pulse_128.wav",
       L"\\synthetic-oracle\\raw_route_multitempo.wav",

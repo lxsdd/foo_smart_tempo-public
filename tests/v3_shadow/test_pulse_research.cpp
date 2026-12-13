@@ -1,6 +1,7 @@
 #include "rhythm_pulse_research.hpp"
 #include "rhythm_single_grid_role.hpp"
 #include "rhythm_grid_terminal_trial.hpp"
+#include "rhythm_preview.hpp"
 #include <iostream>
 using namespace smart_tempo::rhythm_pulse_research;
 int main(){unsigned n=0;
@@ -135,6 +136,24 @@ int main(){unsigned n=0;
  check(!roles::changes({.8,.8,.4,0},{.4,.4,.8,.8}),"missing quarter is not a transition");
  rejected=false;try{(void)role_profiles(broken);}catch(const std::invalid_argument&){rejected=true;}
  check(rejected,"nonfinite observed role evidence rejected");
+ namespace preview=smart_tempo::rhythm_preview;
+ // Density changes use measured bins only. A partial/gapped run cannot
+ // connect two unrelated halves, and no competing octave means no veto.
+ auto density=[&](std::initializer_list<unsigned> counts,bool rival=true){
+  std::vector<SectionCandidate> profile{{slow.id,slow.bpm,{}}};
+  Frame begin=0;
+  for(unsigned n:counts){
+   SectionPulse bin{};bin.span={begin,begin+rate*6};begin=bin.span.end;
+   bin.observed=n;bin.matched=bin.weighted_matched=std::min(n,12u);
+   profile[0].bins.push_back(bin);
+  }
+  if(rival)profile.push_back({fast.id,fast.bpm,{}});
+  return preview::density_switch(profile,slow.id,slow.bpm,rate);
+ };
+ check(density({12,12,24,24})&&density({24,24,12,12}),"two sustained regimes veto the single pulse in either direction");
+ check(density({4,6,12,12,24,24,3}),"sustained density change inside longer audio");
+ check(!density({12,12,24})&&!density({12,12,24,12})&&!density({24,24,0,12,12}),"short fill or silent gap cannot prove transition");
+ check(!density({12,12,24,24},false)&&!density({12,12,12,12}),"require octave rival and changed density");
  namespace terminal=smart_tempo::rhythm_grid_terminal_trial;
  check(!terminal::section_veto(choices,slow.id,rate),"terminal grid keeps corroborated slower source");
  check(terminal::section_veto(choices,fast.id,rate),"terminal grid vetoes stronger octave rival");

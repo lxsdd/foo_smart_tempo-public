@@ -119,7 +119,7 @@ bool bpm_contextmenu_item::get_item_description(unsigned p_index, pfc::string_ba
 			p_out = "Analyze multiple tracks without tag writes, playlist edits or candidate selection updates.";
 			break;
 		case mnuV3Preview:
-			p_out = "Preview the V3 baseline on selected local audio files; no tag or playlist updates.";
+			p_out = "Measure tempo from local audio. Review uncertain or layered pulses without changing tags or playlists.";
 			break;
 		case mnuMeasuredCandidates:
 			p_out = "Analyze one selected track and open its measured BPM candidates for inspection.";

@@ -10,6 +10,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -1274,7 +1275,7 @@ bpm_result_dialog::bpm_result_dialog(
             m_measuredCandidateAnalysisAttempted[index] = 1;
         }
     }
-    m_showConfidenceColumn = true;
+    m_showConfidenceColumn = !m_v3PreviewMode;
     BuildVisibleColumns();
     BuildTextCache();
 }
@@ -1316,7 +1317,7 @@ void bpm_result_dialog::BuildVisibleColumns()
     m_visibleColumns.clear();
     m_visibleColumns.push_back(ColumnArtist);
     m_visibleColumns.push_back(ColumnTitle);
-    m_visibleColumns.push_back(ColumnGenre);
+    if (!m_v3PreviewMode) m_visibleColumns.push_back(ColumnGenre);
     m_visibleColumns.push_back(ColumnBpm);
     if (m_showConfidenceColumn) {
         m_visibleColumns.push_back(ColumnConfidence);
@@ -1382,9 +1383,22 @@ pfc::string8 bpm_result_dialog::get_genre(size_t index) const
 pfc::string8 bpm_result_dialog::get_method(size_t index) const
 {
     if (index < m_method_results.size() && !m_method_results[index].is_empty()) {
+        // Keep the full source ID in diagnostics. The list shows how the
+        // pulse was chosen, with review details in the adjacent column.
+        if (m_v3PreviewMode) {
+            const std::string_view method(m_method_results[index].get_ptr());
+            if (method.starts_with("V3 preview | metric_phase |")) return pfc::string8("Beat alignment");
+            if (method.starts_with("V3 preview | strict_pulse |")) return pfc::string8("Pulse support");
+            if (method.starts_with("V3 preview | section |")) return pfc::string8("Section agreement");
+            if (method.starts_with("V3 preview | grid_promote |")) return pfc::string8("Beat grid");
+            if (method.starts_with("V3 preview | layers ")) return pfc::string8("Two pulses");
+            if (method.starts_with("V3 input |")) return pfc::string8("Input unavailable");
+            if (method.starts_with("V3 baseline preview | view ")) return pfc::string8("Full track");
+            return pfc::string8("Review");
+        }
         return m_method_results[index];
     }
-    return pfc::string8("Hodgkinson/MIR");
+    return pfc::string8(m_v3PreviewMode ? "Unavailable" : "Hodgkinson/MIR");
 }
 
 pfc::string8 bpm_result_dialog::get_error(size_t index) const
@@ -1522,7 +1536,9 @@ LRESULT bpm_result_dialog::OnInitDialog(CWindow wndFocus, LPARAM lInitParam)
 
     int colIdx = 0;
     for (int modelColumn : m_visibleColumns) {
-        result_list.InsertColumn(colIdx, kColumnHeaders[(size_t)modelColumn],
+        const auto* heading = m_v3PreviewMode && modelColumn == ColumnError ?
+            L"Review reason" : kColumnHeaders[(size_t)modelColumn];
+        result_list.InsertColumn(colIdx, heading,
                                  LVCFMT_LEFT,
                                  scale_for_window_dpi(m_hWnd, kBaseColumnWidths[(size_t)modelColumn]));
         ++colIdx;
@@ -2304,6 +2320,13 @@ void bpm_result_dialog::InitTooltips()
     m_tooltip.SetDelayTime(TTDT_INITIAL, 350);
     m_tooltip.Activate(TRUE);
 
+    if (m_v3PreviewMode) {
+        AddTooltip(ID_BPM_RESULT_LIST,
+            _T("BPM is measured from audio. Review means no single tempo was chosen. Method shows how the pulse was chosen."));
+        AddTooltip(ID_RESULT_BPM_TAG, _T("Preview does not write tags or edit playlists."));
+        AddTooltip(IDCANCEL, _T("Close preview."));
+        return;
+    }
     AddTooltip(ID_BPM_RESULT_LIST,
         _T("Result columns: Artist, Title, Genre, BPM, Confidence, Method, Error. Review marks an intentionally unwritten result. Confidence is a relative stability estimate from candidate consensus across analysis windows (higher = more stable)."));
     AddTooltip(ID_RESULT_BPM_TAG, _T("Shows which tag field will be written when you click Update files."));
@@ -2321,7 +2344,7 @@ void bpm_result_dialog::UpdateBpmTagLabel()
 {
     if (m_batchDryRunMode) {
         uSetDlgItemText(m_hWnd, ID_RESULT_BPM_TAG,
-                        m_v3PreviewMode ? "V3 BASELINE PREVIEW: no tag writes, no playlist edits; confidence not calibrated." :
+                        m_v3PreviewMode ? "Read-only preview. Review means no single BPM was selected." :
                                           "DIAGNOSTIC MODE: tag writes and playlist edits disabled.");
         return;
     }
@@ -2498,6 +2521,7 @@ void bpm_result_dialog::LoadListLayout()
 
 void bpm_result_dialog::SaveListLayout()
 {
+    if (m_v3PreviewMode) return;
     CListViewCtrl result_list(GetDlgItem(ID_BPM_RESULT_LIST));
     if (!result_list.IsWindow()) return;
     const int visibleCount = VisibleColumnCount();
@@ -2602,6 +2626,7 @@ void bpm_result_dialog::LoadWindowPlacement()
 
 void bpm_result_dialog::SaveWindowPlacement()
 {
+    if (m_v3PreviewMode) return;
     WINDOWPLACEMENT wp = {};
     wp.length = sizeof(wp);
 

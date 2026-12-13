@@ -2,14 +2,18 @@
 #include "bpm_analyzer_factory.h"
 #include "v3_native_input.h"
 #include "modern_bpm_analyzer.h"
-#include "../../tests/v3_shadow/rhythm_shadow.hpp"
+// Use the full observed-anchor phase fit qualified on the two native hosts.
+// This translation unit is the only V3 engine consumer in the component.
+#define ST3_TRIAL_PHASE 1
+#include "../../tests/v3_shadow/rhythm_preview.hpp"
+#undef ST3_TRIAL_PHASE
 #include "../../tests/v3_shadow/fixture_path_policy.hpp"
 #include <chrono>
 #include <thread>
 
 namespace {
 // Deliberately separate from the default, writable analyzer. Preview uses
-// the same baseline engine as the isolated native capture.
+// one complete decoder capture, with no tag or routing inputs.
 class V3ReadOnlyAnalyzer final : public IBpmAnalyzer {
     std::atomic<uint64_t>* progress_;
     std::atomic<bool>* pause_;
@@ -105,36 +109,61 @@ public:
         (void)smart_tempo::rhythm_r8b::admit_decoder_subsong(*decoder.get_ptr());
         if (!input.unchanged())
             return reject("carrier_changed", "Audio file identity changed during analysis");
-        const auto result=session->finish_decoder_eof();
+        namespace preview = smart_tempo::rhythm_preview;
+        std::optional<preview::Decision> decision;
+        const auto result=session->finish_decoder_eof(
+            [&](const ShadowResult& r, const FeatureRun& raw, GlobalMeasurements& measured,
+                const Checkpoint& cp) {
+                decision = preview::evaluate(r, raw, measured, cp);
+            });
         checkpoint();
-        const auto& d=result.decision;
-        if(!result.complete||result.decoded!=frames||result.expected!=frames)
+        if (!decision || !result.complete || result.decoded!=frames || result.expected!=frames)
             return reject("incomplete_capture","Incomplete V3 analysis");
-        if(!d.source){
-            if(d.bpm!=0)throw std::logic_error("V3 held result has scalar");
-            const char* status=nullptr;
-            switch(d.status){
+        const auto& d = *decision;
+        if (!d.source) {
+            if (d.bpm != 0) throw std::logic_error("V3 held result has scalar");
+            if (d.layers) {
+                const auto& pair = *d.layers;
+                const auto method = std::string("V3 preview | layers ") +
+                    std::to_string(pair.a.analysis) + ":" + std::to_string(pair.a.serial) + " " +
+                    std::to_string(pair.b.analysis) + ":" + std::to_string(pair.b.serial);
+                diag_.method = method.c_str();
+                pfc::string_formatter explanation;
+                explanation << "Two simultaneous pulses at " << pfc::format_float(pair.bpm_a, 0, 2)
+                            << " and " << pfc::format_float(pair.bpm_b, 0, 2) << " BPM";
+                diag_.error_reason = explanation.get_ptr();
+                return 0.;
+            }
+            if (d.route == preview::Route::transition_veto || d.route == preview::Route::grid_veto ||
+                d.route == preview::Route::density_veto || d.route == preview::Route::pause_veto) {
+                diag_.method = (std::string("V3 preview | hold ") + preview::name(d.route)).c_str();
+                diag_.error_reason = d.route == preview::Route::pause_veto ?
+                    "Pulse before and after the pause conflicts with the full-track tempo." :
+                    "Sections disagree on the pulse. Check for a tempo change.";
+                return 0.;
+            }
+            const auto& base = result.decision;
+            const char* status = nullptr;
+            switch (base.status) {
                 case Track::Status::insufficient:status="insufficient";break;
                 case Track::Status::ambiguous:status="ambiguous";break;
                 case Track::Status::partial:status="partial";break;
                 case Track::Status::variable:status="variable";break;
                 default:throw std::logic_error("V3 hold without valid terminal status");
             }
-            const auto method=std::string("V3 baseline preview | hold ")+status+" | reason "+d.reason;
+            const auto method=std::string("V3 baseline preview | hold ")+status+" | reason "+base.reason;
             diag_.method=method.c_str();
-            diag_.error_reason=d.status==Track::Status::variable?
-                "Changing tempo; no single BPM":"No sufficiently supported single pulse; review required";
+            diag_.error_reason=base.status==Track::Status::variable?
+                "Changing tempo. No single BPM." : "No sufficiently supported single pulse. Review required.";
             return 0.;
         }
-        if(d.status!=Track::Status::stable||d.view>=result.views.size())
-            throw std::logic_error("V3 terminal state mismatch");
-        const auto* source=selected(result.views.at(d.view));
-        if(!source||!(source->id==*d.source)||source->bpm!=d.bpm||
-           !std::isfinite(d.bpm)||d.bpm<=0.)
+        const auto* source = &preview::measured_source(result, d.view, *d.source);
+        if (!(source->id==*d.source) || source->bpm!=d.bpm)
             throw std::logic_error("V3 terminal candidate provenance");
         diag_.is_uncertain=false;
         diag_.decision_class="read_only_measured_candidate";
-        const std::string method="V3 baseline preview | view "+std::to_string(d.view)+
+        const std::string method=(d.route == preview::Route::base ? std::string("V3 baseline preview") :
+            std::string("V3 preview | ") + preview::name(d.route)) + " | view "+std::to_string(d.view)+
             " | source "+std::to_string(source->id.analysis)+":"+std::to_string(source->id.serial);
         diag_.method=method.c_str();
         // No calibrated confidence or implicit production promotion.

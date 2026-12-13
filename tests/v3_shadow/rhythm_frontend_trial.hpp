@@ -1,6 +1,6 @@
 #pragma once
 // Isolated V3 comparison kernels. No label, prior, source creation or policy
-// change. Enabled only in standalone research executables and their tests.
+// change to the writable analyzer. R01 also runs in the read-only preview.
 #include "rhythm_work.hpp"
 #include <algorithm>
 #include <cmath>

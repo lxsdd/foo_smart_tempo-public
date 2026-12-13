@@ -155,8 +155,25 @@ $script:pilotScoreKeys=@('EVALUATED','REFERENCE_RHYTHMIC','ACCEPTED_RHYTHMIC',
   'HELD_RHYTHMIC','ACCEPTED_WITHIN_0_05_BPM','ACCEPTED_WITHIN_0_20_BPM',
   'ACCEPTED_OUTSIDE_0_20_BPM','NEGATIVE_TOTAL','NEGATIVE_FALSEACCEPTS',
   'HALF_DOUBLE_ALIAS','CORRECT_ABSTENTION')
+# Expected results live only in this post-decode host driver. File and host
+# directory names carry no tempo, role, title or case identity.
+$script:previewChecks=@(
+  @(72.0, 'V3 preview | metric_phase | view 4 | source 32769:3'),
+  @(82.0, 'V3 preview | grid_promote | view 4 | source 32769:5'),
+  @(82.0, 'V3 preview | strict_pulse | view 4 | source 32769:5'),
+  @(72.0, 'V3 preview | section | view 0 | source 1:3'),
+  @(0.0, 'V3 preview | layers 32769:3 32769:4'),
+  @(0.0, 'V3 baseline preview | hold variable | reason base_unchanged'),
+  @(0.0, 'V3 preview | hold density_transition_veto'),
+  @(0.0, 'V3 preview | hold density_transition_veto'),
+  @(0.0, 'V3 preview | hold pause_octave_conflict'),
+  @(128.0, 'V3 baseline preview | view 0 | source 1:2'),
+  @(175.0, 'V3 baseline preview | view 0 | source 1:2')
+)
 function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]$files,[int]$minimum,[string]$label,[switch]$RequireLowPulseCoverage,[switch]$RequireNoLowContinuousCoverage,[switch]$RequireLowUpperPreemptsContinuousCoverage,[switch]$RequireLowContinuousUnreachedCoverage,[switch]$RequireLowContinuousJitteredUnreachedCoverage,[switch]$RequireDecodedPolicySourceIdentity,[switch]$RequireSupplementalPolicyReadmission,[switch]$RequireNoSupplementalPolicyReadmission,[switch]$RequireRawSelectorCoverage,[switch]$RequireNoRawSelectorCoverage,[switch]$RequireRawReadmission,[switch]$V3Preview) {
-  if ($V3Preview -and (-not $V3HostSafety -or $label -cnotin @('V3_PREVIEW_PULSE','V3_PREVIEW_SILENCE','V3_PREVIEW_CUE'))) {
+  $musicCase=$label -cmatch '^V3_AUDIO_([0-9]|10)$'
+  if ($V3Preview -and (-not $V3HostSafety -or
+      (-not $musicCase -and $label -cnotin @('V3_PREVIEW_PULSE','V3_PREVIEW_SILENCE','V3_PREVIEW_CUE')))) {
     throw 'Preview only permitted on exact PR45 public synthetic host scope'
   }
   if ($RequireSupplementalPolicyReadmission -and
@@ -331,6 +348,9 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
         throw 'Missing sanitized SDK resolver observation'
       }
       Write-Host ("V3_SDK_GLOBAL_MAPPING_{0}_{1}={2}" -f $Architecture,$label,$mapping)
+      $selection=Get-Content -LiteralPath ($inputFile+'.v3-preview-selection') -Raw
+      $expectedSelection=if ($musicCase) { 'HOST' } else { 'LOCAL_URI' }
+      if ($selection -cne $expectedSelection) { throw 'Unexpected SDK selection route' }
       $identity=$inputFile+'.v3-preview-native-identity'
       if (-not (Test-Path -LiteralPath $identity -PathType Leaf) -or
           (Get-Content -LiteralPath $identity -Raw) -cne 'PASS') {
@@ -348,7 +368,13 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
           throw 'Invalid actual V3 preview result or write suppression'
         }
         $bpm=[double]::Parse($row.bpm,[Globalization.CultureInfo]::InvariantCulture)
-        if ($label -ceq 'V3_PREVIEW_PULSE') {
+        if ($musicCase) {
+          $check=$script:previewChecks[([int]$label.Substring(9))]
+          $tolerance=if ($check[0] -eq 0.0) { 0.0 } else { 0.2 }
+          if ($row.method -cne $check[1] -or [Math]::Abs($bpm-$check[0]) -gt $tolerance) {
+            throw ('V3 menu decision or exact source mismatch for '+$label+' '+$row.bpm+' '+$row.method)
+          }
+        } elseif ($label -ceq 'V3_PREVIEW_PULSE') {
           if ([Math]::Abs($bpm-128.) -gt 1.28 -or
               $row.method -cnotmatch '^V3 baseline preview \| view [0-7] \| source [1-9][0-9]*:[1-9][0-9]*$') {
             throw ('V3 preview failed measured scalar/source check: '+$row.bpm+' '+$row.method)
@@ -1037,7 +1063,19 @@ try {
         Run-Case $installer $root $previewCue @($previewWav,$previewCue,$previewManifest) 2 'V3_PREVIEW_CUE' -V3Preview
       }
     }
-    Write-Host ("SMART_TEMPO_V3_PRODUCT_PREVIEW_NO_WRITE_{0}=PASS;CASES=3;OBSERVATIONS=4" -f $Architecture)
+    # Reuse frozen PCM. The first six hashes were also observed by the
+    # independent R01 native run 49019426028. Next are two prospective
+    # octave transitions, then a native octave conflict across a pause.
+    # Also exercise two-channel 44.1/48 kHz media under a Unicode directory.
+    python -B ./tests/v3_shadow/render_preview_cases.py $root
+    if ($LASTEXITCODE -ne 0 -or $script:previewChecks.Count -ne 11) { throw 'Preview music input contract failed' }
+    for ($i=0;$i -lt $script:previewChecks.Count;$i++) {
+      $folder=Join-Path $root ('audio-'+$i)
+      if ($i -ge 9) { $folder=Join-Path $folder ('St'+[char]0x00fc+'ck 1') }
+      $wav=Join-Path $folder 'synthetic-oracle\preview-input.wav'
+      Run-Case $installer $root $wav @($wav) 1 ('V3_AUDIO_'+$i) -V3Preview
+    }
+    Write-Host ("SMART_TEMPO_V3_PRODUCT_PREVIEW_NO_WRITE_{0}=PASS;CASES=14;OBSERVATIONS=15" -f $Architecture)
     Write-Host 'SMART_TEMPO_ORIGINAL_RELEASE_COMPARISON=NOT_RUN'
     return
   }

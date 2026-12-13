@@ -3,6 +3,7 @@ import copy
 import contextlib
 import io
 import unittest
+from music_terminal_composition import verify_preview, score_preview, pause_octave_guard
 from music_terminal_composition import (compose, summarize, density_transition, summarize_density,
                                         spectral_layer_veto, split_spectral_frames, admit_spectral_frames)
 
@@ -38,6 +39,58 @@ def pause(source=A):
 def active():
     return {"active_regions":2,"pcm_flux_replay":"PASS_RELATIVE_TO_EMITTED_RAW_EVENTS","pcm_flux_events":100,
             "strict":False,"pulse":False,"fusion":0,"uncovered":0}
+
+
+class PreviewVerification(unittest.TestCase):
+    def test_pause_only_vetoes_corroborated_octave(self):
+        incumbent = {"source": A, "bpm": 120., "route": "base"}
+        hold = {"source": None, "bpm": None, "route": "base"}
+        ledger = {"pause_gate": "correct_existing_scalar", "pause_correction": {"bpm": 60.}}
+        for bpm in (60., 240.):
+            ledger["pause_correction"]["bpm"] = bpm
+            self.assertEqual(pause_octave_guard(incumbent, ledger),
+                             dict(hold, route="pause_octave_conflict"))
+            self.assertEqual(pause_octave_guard(hold, ledger), hold)
+            self.assertEqual(pause_octave_guard(incumbent, {"pause_gate": "hold_preserved"}), incumbent)
+        for bpm in (120., 80., 180.):
+            ledger["pause_correction"]["bpm"] = bpm
+            self.assertEqual(pause_octave_guard(incumbent, ledger), incumbent)
+
+    def test_paired_preview_rejects_casewise_regressions(self):
+        def row(outcome, source, after, new_source, pair=False):
+            def decision(result, key):
+                return {"outcome": result, "source": key, "bpm": 120. if key else None}
+            return {"pair_reference": pair,
+                    "terminal_composition": {"baseline": decision(outcome, source)},
+                    "verified_preview": decision(after, new_source)}
+        wrong = "wrong_candidate_present"
+        held = "held_candidate_present"
+        self.assertEqual(score_preview(row(wrong, A, wrong, A)), ("wrong", "wrong"))
+        self.assertEqual(score_preview(row(held, None, "correct", D)), ("held", "correct"))
+        for case in (row(wrong, A, wrong, D), row(held, None, wrong, A),
+                     row("correct", A, held, None), row(held, None, "correct", A, True),
+                     row("non_scalar_hold", None, "non_scalar_accept", D)):
+            with self.assertRaises(ValueError):
+                score_preview(case)
+
+
+    def test_exact_route_and_identity_even_at_equal_tempo(self):
+        target = {"source": list(A), "bpm": BOARD[A], "route": "grid_promote"}
+        verify_preview("PREVIEW grid_promote 4 32769 1 72", target)
+        for bad in (None, "PREVIEW grid_promote HOLD", "PREVIEW base 4 32769 1 72",
+                    "PREVIEW grid_promote 4 32769 3 72", "PREVIEW grid_promote 0 1 1 72",
+                    "PREVIEW grid_promote 4 32769 1 72.001",
+                    "PREVIEW grid_promote 4 32769 1 nan"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                verify_preview(bad, target)
+
+    def test_veto_cannot_become_scalar(self):
+        held = {"source": None, "bpm": None, "route": "transition_veto"}
+        verify_preview("PREVIEW transition_veto HOLD", held)
+        for bad in ("PREVIEW base HOLD", "PREVIEW transition_veto 4 32769 1 72",
+                    "PREVIEW transition_veto HOLD 0"):
+            with self.assertRaises(ValueError):
+                verify_preview(bad, held)
 
 
 class CompositionTests(unittest.TestCase):

@@ -15,7 +15,8 @@ class PilotContract(unittest.TestCase):
         header = self.read("tests/ci_fixture_allowlist.h")
         for case in CASES + PROSPECTIVE:
             self.assertEqual(header.count(case + ".wav"), 1)
-        self.assertEqual(header.count(".wav"), len(CASES) + len(PROSPECTIVE) + 5)
+        self.assertEqual(header.count("preview-input.wav"), 1)
+        self.assertEqual(header.count(".wav"), len(CASES) + len(PROSPECTIVE) + 6)
         self.assertEqual(header.count("raw_route_multitempo.wav"), 1)
         self.assertEqual(header.count("pulse_60_chill.cue"), 1)
         self.assertEqual(header.count(".cue"), 10)
