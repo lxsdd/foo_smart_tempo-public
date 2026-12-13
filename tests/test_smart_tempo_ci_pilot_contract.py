@@ -34,11 +34,46 @@ class PilotContract(unittest.TestCase):
                        dict(method="V3 baseline preview | view 1 | source 1:3"),
                        dict(bpm="0.000000"), dict(method="V3 preview | hold alternating_bands"),
                        dict(bpm="0.000000", method="V3 input | invalid_track"),
-                       dict(bpm="0.000000", method="V3 preview | layers 32769:2 32769:2")):
+                       dict(bpm="0.000000", method="V3 preview | hold invalid_track"),
+                       dict(bpm="0.000000", method="V3 baseline preview | hold partial | reason unknown"),
+                       dict(bpm="0.000000", method="V3 preview | layers 32769:2 32769:2 | bpm 120.00 80.00"),
+                       dict(bpm="0.000000", method="V3 preview | layers 32769:2 32769:3 | bpm 120.00 120.00"),
+                       dict(bpm="0.000000", method="V3 preview | layers 32769:2 32769:3 | bpm 120.00 800.00"),
+                       dict(bpm="0.000000", method="V3 preview | layers 32769:2 32769:3")):
             with self.assertRaises(ValueError):
                 menu.decision({**row, **change}, 17)
         self.assertIsNone(menu.decision(dict(row, bpm="0.000000",
-            method="V3 preview | layers 32769:2 32769:3"), 17))
+            method="V3 preview | layers 32769:2 32769:3 | bpm 120.00 80.00"), 17))
+        self.assertIsNone(menu.decision(dict(row, bpm="0.000000",
+            method="V3 baseline preview | hold ambiguous | reason recovery_conflict"), 17))
+
+    def test_public_scoring_requires_correct_role_and_both_tempi(self):
+        # Unit-test records only. No engine execution or host evidence.
+        import preview_menu_matrix as menu
+        rows = []
+        for shard in range(10):
+            for slot, case in enumerate(menu.plan(shard)):
+                refs = menu.matrix.reference(case)
+                bpm = refs[0] if len(refs) == 1 else None
+                method = ("V3 preview | layers 32769:2 32769:3 | bpm "
+                          f"{refs[1]:.2f} {refs[0]:.2f}" if len(refs) == 2 else
+                          "V3 baseline preview | view 0 | source 1:2" if bpm else
+                          "V3 baseline preview | hold variable | reason base_unchanged")
+                rows.append([shard, slot, case[0], None, bpm, method])
+        self.assertEqual(menu.score_public(rows),
+                         dict(correct=240, held=0, both_layers=80, no_tempo=80))
+        for index, field, value in ((0, 4, rows[0][4] + .21), (0, 1, 1),
+                                    (24, 5, "V3 preview | layers 32769:2 32769:3 | bpm 61.00 72.00"),
+                                    (24, 5, rows[32][5]), (24, 4, 72.), (32, 4, 120.)):
+            bad = [row.copy() for row in rows]
+            bad[index][field] = value
+            with self.assertRaises(ValueError):
+                menu.score_public(bad)
+        for row in rows:
+            if row[4] is not None:
+                row[4:] = [None, rows[32][5]]
+        with self.assertRaises(ValueError):
+            menu.score_public(rows)
 
     def read(self, path):
         return (ROOT / path).read_text(encoding="utf-8")

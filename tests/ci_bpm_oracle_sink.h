@@ -56,11 +56,12 @@ inline bool record(const std::vector<double>& bpm,
 template<class Methods>
 inline bool record_v3_preview(const std::vector<double>& bpm,
                               const std::vector<uint8_t>& suppressed,
-                              const Methods& method, metadb_handle_list_cref tracks) {
+                              const Methods& method, metadb_handle_list_cref tracks,
+                              const Methods& explanations) {
   if (read_env(L"GITHUB_ACTIONS") != L"true" ||
       read_env(L"SMART_TEMPO_CI_PREVIEW") != L"1" ||
       bpm.empty() || tracks.get_count()!=bpm.size() || suppressed.size()!=bpm.size() ||
-      method.size()!=bpm.size()) return false;
+      method.size()!=bpm.size() || explanations.size()!=bpm.size()) return false;
   const auto root=read_env(L"RUNNER_TEMP"), fixture=read_env(L"SMART_TEMPO_CI_FIXTURE");
   if (!smart_tempo::ci_fixture::permitted(fixture,root)) return false;
   const bool batch=smart_tempo::ci_fixture::balanced_first(fixture);
@@ -79,9 +80,25 @@ inline bool record_v3_preview(const std::vector<double>& bpm,
           selected.admit(tracks[i]->get_path(),fb2k::noAbort) ||
           !selected.matches(expected.c_str())) return false;
     }
-    const std::string name=method[i].get_ptr();
+    std::string name=method[i].get_ptr();
     if(name.size()>128||name.empty()||name.find_first_not_of(
       "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 _|:")!=std::string::npos) return false;
+    // Paired decisions carry zero scalar BPM. Check both numbers actually
+    // returned to the dialog, without exporting arbitrary diagnostic text.
+    if (batch && name.starts_with("V3 preview | layers ")) {
+      const std::string note=explanations[i].get_ptr();
+      const std::string lead="Two simultaneous pulses at ", middle=" and ", tail=" BPM";
+      const auto split=note.find(middle,lead.size());
+      if (bpm[i]!=0. || !note.starts_with(lead) || !note.ends_with(tail) ||
+          split==std::string::npos || split+middle.size()>=note.size()-tail.size()) return false;
+      const auto a=note.substr(lead.size(),split-lead.size());
+      const auto b=note.substr(split+middle.size(),note.size()-tail.size()-split-middle.size());
+      for (const auto* value : {&a,&b}) {
+        if (value->empty() || value->size()>6 ||
+            value->find_first_not_of("0123456789.")!=std::string::npos) return false;
+      }
+      name+=" | bpm "+a+" "+b;
+    }
     csv+=std::to_string(i)+","+std::to_string(bpm[i])+",1,"+name+"\n";
   }
   HANDLE handle=CreateFileW(report.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);

@@ -1694,7 +1694,7 @@ LRESULT bpm_auto_analysis_thread::OnWorkerDone(UINT, WPARAM wp, LPARAM) {
   // BEFORE displaying it. Never available in private/production builds.
   if (!m_wasAborted && m_v3PreviewMode) {
     const bool recorded=smart_tempo::ci_oracle::record_v3_preview(
-        m_bpm_results,m_suppress_write_results,m_method_results,m_tracks);
+        m_bpm_results,m_suppress_write_results,m_method_results,m_tracks,m_error_results);
     FB2K_console_formatter() << (recorded ? "V3_PREVIEW_OBSERVER=PASS" : "V3_PREVIEW_OBSERVER=SKIPPED");
   }
   if (!m_wasAborted && m_batchDryRunMode && !m_v3PreviewMode) {

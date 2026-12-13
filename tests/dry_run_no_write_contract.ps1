@@ -98,7 +98,21 @@ if ($dispatch -match 'g_path_to_handles_simple|load_info_multi|hint_reader|input
 }
 Require-Literal $dispatch 'decoder->get_subsong(i)' 'Preview invented a subsong'
 Require-Literal $dispatch 'selected.admit(track->get_path(), fb2k::noAbort)' 'Preview skipped actual handle admission'
-Require-Literal $dispatch 'selected.matches(g_ci_fixture.c_str())' 'Preview lost physical identity check'
+$observer = Get-Content 'tests/ci_bpm_oracle_sink.h' -Raw
+$fixtureGate = Get-Content 'tests/ci_fixture_allowlist.h' -Raw
+Require-Literal $dispatch 'batch = smart_tempo::ci_fixture::balanced_first(g_ci_fixture)' 'Preview selection scope lost'
+Require-Literal $dispatch 'slot < (batch ? 40u : 1u)' 'Preview lost fixed selection extent'
+Require-Literal $dispatch 'carrier = batch ? smart_tempo::ci_fixture::balanced_slot(g_ci_fixture, slot) : g_ci_fixture;' 'Preview lost selected file binding'
+Require-Literal $fixtureGate 'if (!balanced_first(first) || slot >= 40) return {};' 'Pilot accepts arbitrary sibling files'
+Require-Literal $dispatch '!fixture.matches(carrier.c_str())' 'Preview did not check physical fixture identity'
+Require-Literal $dispatch '!verified.matches(carrier.c_str())' 'Preview did not verify host mapping identity'
+Require-Literal $dispatch '!selected.matches(carrier.c_str())' 'Preview lost physical identity check'
+Require-Literal $worker 'm_bpm_results,m_suppress_write_results,m_method_results,m_tracks,m_error_results' 'Preview observer lost the selection or layer values'
+Require-Literal $observer 'tracks.get_count()!=bpm.size()' 'Preview result extent is not bound to the selection'
+Require-Literal $observer 'batch ? bpm.size()!=40 : bpm.size()>2' 'Preview result cardinality escaped its scope'
+Require-Literal $observer 'expected=smart_tempo::ci_fixture::balanced_slot(fixture,i)' 'Preview results lost slot order'
+Require-Literal $observer 'selected.admit(tracks[i]->get_path(),fb2k::noAbort)' 'Preview observer does not admit the selected track'
+Require-Literal $observer '!selected.matches(expected.c_str())' 'Preview observer accepts a different file'
 Require-Literal $dispatch 'menu_helpers::run_command_context(guid_v3_preview_bpm,pfc::guid_null,tracks)' 'Preview bypassed menu'
 Require-Literal $factory 'input.admit(track->get_path(), abort)' 'Preview did not check actual selected handle'
 Require-Literal $factory 'input.open_decoder(abort)' 'Preview bypassed admitted decoder'

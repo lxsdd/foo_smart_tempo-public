@@ -88,8 +88,13 @@ def inputs(root, shard, create):
 SCALAR = re.compile(r"V3 (?:baseline preview|preview \| (?:metric_phase|section|strict_pulse|grid_promote))"
                     r" \| view ([0-7]) \| source ([1-9][0-9]*):([1-9][0-9]*)")
 HOLD = re.compile(r"V3 (?:baseline preview \| hold (?:ambiguous|partial|insufficient|variable)"
-                  r" \| reason [a-z0-9_]+|preview \| hold [a-z0-9_]+)")
-LAYERS = re.compile(r"V3 preview \| layers 32769:([1-9][0-9]*) 32769:([1-9][0-9]*)")
+                  r" \| reason (?:base_unchanged|recovery_conflict|spectral_cover_grid_conflict|"
+                  r"coexisting_noninteger_pulses|unresolved_metric_hierarchy)|preview \| hold "
+                  r"(?:cross_band_layers|alternating_bands|restart_tempo_change|transition_veto|"
+                  r"grid_veto|sparse_octave_conflict|simultaneous_roles|pause_octave_conflict|"
+                  r"density_transition_veto))")
+LAYERS = re.compile(r"V3 preview \| layers 32769:([1-9][0-9]*) 32769:([1-9][0-9]*)"
+                    r" \| bpm ([1-9][0-9]{1,2}\.[0-9]{2}) ([1-9][0-9]{1,2}\.[0-9]{2})")
 
 
 def decision(row, slot):
@@ -100,13 +105,50 @@ def decision(row, slot):
     bpm, method = float(row["bpm"]), row["method"]
     if bpm == 0:
         layers = LAYERS.fullmatch(method)
-        if not (HOLD.fullmatch(method) or (layers and layers[1] != layers[2])):
+        if not (HOLD.fullmatch(method) or
+                (layers and layers[1] != layers[2] and layers[3] != layers[4] and
+                 all(30 <= float(layers[i]) <= 360 for i in (3, 4)))):
             raise ValueError("input refusal, failed analysis or invalid layers")
         return None
     source = SCALAR.fullmatch(method)
     if not source or not 30 <= bpm <= 360 or int(source[2]) != 1 + 8192*int(source[1]):
         raise ValueError("missing or unrelated measured source")
     return bpm
+
+
+def score_public(receipts):
+    """Score only after host exit. Never give either tempo to the component."""
+    plan_rows = [case for shard in range(10) for case in plan(shard)]
+    if len(receipts) != len(plan_rows):
+        raise ValueError("incomplete public comparison")
+    correct = held = paired = no_tempo = 0
+    for i, (record, case) in enumerate(zip(receipts, plan_rows)):
+        shard, slot, cid, _, bpm, method = record
+        if (shard, slot) != divmod(i, COUNT) or cid != case[0]:
+            raise ValueError("public comparison order")
+        refs = sorted(matrix.reference(case))
+        pair = LAYERS.fullmatch(method)
+        if pair:
+            values = sorted(float(pair[j]) for j in (3, 4))
+            if (bpm is not None or len(refs) != 2 or
+                    any(abs(x - y) > matrix.TOLERANCE for x, y in zip(values, refs))):
+                raise ValueError("incorrect simultaneous pulse decision")
+            paired += 1
+        elif bpm is not None:
+            if len(refs) != 1 or abs(bpm - refs[0]) > matrix.TOLERANCE:
+                raise ValueError("wrong or unsafe single tempo")
+            correct += 1
+        elif len(refs) == 1:
+            held += 1
+        elif not refs:
+            no_tempo += 1
+        else:
+            raise ValueError("lost simultaneous pulses")
+    # Freeze the portable preview's minimum coverage on this public subset.
+    # An all-Hold implementation must not pass a no-wrong-tempo check.
+    if correct + held != 240 or correct < 200 or paired != 80 or no_tempo != 80:
+        raise ValueError("public preview coverage regression")
+    return dict(correct=correct, held=held, both_layers=paired, no_tempo=no_tempo)
 
 
 def audit(root, arch):
@@ -127,10 +169,12 @@ def audit(root, arch):
             receipts.append([shard, slot, fixture["case_id"], fixture["pcm16_sha256"], bpm, row["method"]])
     if len(receipts) != 400 or any(len({r[i] for r in receipts}) != 400 for i in (2, 3)):
         raise ValueError("duplicate or missing case or audio")
+    # Retain all measured outputs for diagnosis even if scoring fails.
     for item in receipts:
         print("V3_MENU_CAPTURE_" + arch + "=" + json.dumps(item, separators=(",", ":")))
     fingerprint = digest(json.dumps(receipts, separators=(",", ":")).encode("ascii"))
     print(f"V3_MENU_COMPLETE_{arch}=400;SHA256={fingerprint}")
+    print("V3_MENU_PUBLIC_" + arch + "=" + json.dumps(score_public(receipts), sort_keys=True))
 
 
 if __name__ == "__main__":
