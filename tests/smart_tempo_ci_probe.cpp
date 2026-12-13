@@ -1699,33 +1699,6 @@ void CALLBACK run_ci_probe(HWND, UINT, UINT_PTR timer, DWORD) {
 
     try {
         if (g_ci_preview) {
-            // Enumerate the actual decoder, including both CUE subsongs. The
-            // simple playlist callback submits metadb hints even before dispatch.
-            const pfc::stringcvt::string_utf8_from_wide path(g_ci_fixture.c_str());
-            smart_tempo::v3::NativeInput fixture;
-            if (const auto* failure = fixture.admit(path.get_ptr(), fb2k::noAbort)) {
-                write_ci_status(L".native-probe-failed", failure); return;
-            }
-            if (!fixture.matches(g_ci_fixture.c_str())) {
-                write_ci_status(L".native-probe-failed", "FIXTURE_IDENTITY"); return;
-            }
-            // Check the host's canonical spelling separately. The original
-            // fixtures use the direct SDK URI. The music controls exercise
-            // a handle made from the host spelling of the same physical file.
-            pfc::string8 global, resolved;
-            filesystem::g_get_canonical_path(path.get_ptr(), global);
-            const auto* mapping = "NO_NATIVE";
-            if (!global.is_empty() && filesystem::g_get_native_path(global.get_ptr(), resolved, fb2k::noAbort)
-                    && !resolved.is_empty()) {
-                const pfc::stringcvt::string_wide_from_utf8 wide(resolved.get_ptr());
-                if (std::wcscmp(wide.get_ptr(), g_ci_fixture.c_str()) == 0) {
-                    mapping = filesystem::getLocalFS()->is_our_path(global.get_ptr()) ?
-                        "LOCAL" : "OTHER_PROVIDER";
-                } else {
-                    mapping = "DIFFERENT_PATH";
-                }
-            }
-            write_ci_status(L".v3-global-mapping", mapping);
             // These inputs must be rejected before any external I/O.
             for (const char* disallowed : {"relative.wav", "https://invalid.invalid/track.wav",
                      "unpack://invalid", "file://C:relative.wav", "file://C:\\test.wav:stream",
@@ -1738,48 +1711,82 @@ void CALLBACK run_ci_probe(HWND, UINT, UINT_PTR timer, DWORD) {
                 }
             }
             const bool host_selection = g_ci_fixture.ends_with(L"\\preview-input.wav");
-            const char* selection = fixture.canonical.get_ptr();
-            if (host_selection) {
-                smart_tempo::v3::NativeInput verified;
-                if (const auto* failure = verified.admit(global.get_ptr(), fb2k::noAbort)) {
-                    const auto marker = std::string("HOST_") + failure;
-                    write_ci_status(L".native-probe-failed", marker.c_str()); return;
-                }
-                if (!verified.matches(g_ci_fixture.c_str()) ||
-                    metadb::path_compare(verified.canonical.get_ptr(), selection)) {
-                    write_ci_status(L".native-probe-failed", "HOST_IDENTITY"); return;
-                }
-                selection = global.get_ptr();
-            }
-            auto decoder = fixture.open_decoder(fb2k::noAbort);
-            const bool cue = g_ci_fixture.size() >= 4 &&
-                _wcsicmp(g_ci_fixture.c_str()+g_ci_fixture.size()-4, L".cue") == 0;
-            const unsigned count = cue ? 2u : 1u;
-            if (!decoder.is_valid() || decoder->get_subsong_count() != count) {
-                write_ci_status(L".native-probe-failed", "PREVIEW_DECODER_COUNT"); return;
-            }
+            const bool batch = smart_tempo::ci_fixture::balanced_first(g_ci_fixture);
             metadb_handle_list tracks;
-            for (unsigned i = 0; i < count; ++i) {
-                const auto id = decoder->get_subsong(i);
-                if ((!cue && id != 0) || (i && id == tracks[0]->get_subsong_index())) {
-                    write_ci_status(L".native-probe-failed", "PREVIEW_DECODER_ID"); return;
+            for (unsigned slot = 0; slot < (batch ? 40u : 1u); ++slot) {
+                const auto carrier = batch ? smart_tempo::ci_fixture::balanced_slot(g_ci_fixture, slot) : g_ci_fixture;
+                // Enumerate the actual decoder, including both CUE subsongs. The
+                // simple playlist callback submits metadb hints even before dispatch.
+                const pfc::stringcvt::string_utf8_from_wide path(carrier.c_str());
+                smart_tempo::v3::NativeInput fixture;
+                if (const auto* failure = fixture.admit(path.get_ptr(), fb2k::noAbort)) {
+                    write_ci_status(L".native-probe-failed", failure); return;
                 }
-                auto track = metadb::get()->handle_create(selection, id);
-                if (!track.is_valid() || track->get_subsong_index() != id) {
-                    write_ci_status(L".native-probe-failed", "PREVIEW_HANDLE_ID"); return;
+                if (!fixture.matches(carrier.c_str())) {
+                    write_ci_status(L".native-probe-failed", "FIXTURE_IDENTITY"); return;
                 }
-                smart_tempo::v3::NativeInput selected;
-                if (const auto* failure = selected.admit(track->get_path(), fb2k::noAbort)) {
-                    const auto marker = std::string("TRACK_") + failure;
-                    write_ci_status(L".native-probe-failed", marker.c_str()); return;
+                // Check the host's canonical spelling separately. The original
+                // fixtures use the direct SDK URI. The music controls exercise
+                // a handle made from the host spelling of the same physical file.
+                pfc::string8 global, resolved;
+                filesystem::g_get_canonical_path(path.get_ptr(), global);
+                const auto* mapping = "NO_NATIVE";
+                if (!global.is_empty() && filesystem::g_get_native_path(global.get_ptr(), resolved, fb2k::noAbort)
+                        && !resolved.is_empty()) {
+                    const pfc::stringcvt::string_wide_from_utf8 wide(resolved.get_ptr());
+                    if (std::wcscmp(wide.get_ptr(), carrier.c_str()) == 0) {
+                        mapping = filesystem::getLocalFS()->is_our_path(global.get_ptr()) ?
+                            "LOCAL" : "OTHER_PROVIDER";
+                    } else {
+                        mapping = "DIFFERENT_PATH";
+                    }
                 }
-                if (!selected.matches(g_ci_fixture.c_str()) ||
-                    metadb::path_compare(selected.canonical.get_ptr(), fixture.canonical.get_ptr())) {
-                    write_ci_status(L".native-probe-failed", "PREVIEW_NATIVE_IDENTITY"); return;
+                if (!slot) write_ci_status(L".v3-global-mapping", mapping);
+                const char* selection = fixture.canonical.get_ptr();
+                if (host_selection) {
+                    smart_tempo::v3::NativeInput verified;
+                    if (const auto* failure = verified.admit(global.get_ptr(), fb2k::noAbort)) {
+                        const auto marker = std::string("HOST_") + failure;
+                        write_ci_status(L".native-probe-failed", marker.c_str()); return;
+                    }
+                    if (!verified.matches(carrier.c_str()) ||
+                        metadb::path_compare(verified.canonical.get_ptr(), selection)) {
+                        write_ci_status(L".native-probe-failed", "HOST_IDENTITY"); return;
+                    }
+                    selection = global.get_ptr();
                 }
-                tracks.add_item(track);
+                auto decoder = fixture.open_decoder(fb2k::noAbort);
+                const bool cue = carrier.size() >= 4 &&
+                    _wcsicmp(carrier.c_str()+carrier.size()-4, L".cue") == 0;
+                const unsigned count = cue ? 2u : 1u;
+                if (!decoder.is_valid() || decoder->get_subsong_count() != count) {
+                    write_ci_status(L".native-probe-failed", "PREVIEW_DECODER_COUNT"); return;
+                }
+                for (unsigned i = 0; i < count; ++i) {
+                    const auto id = decoder->get_subsong(i);
+                    if ((!cue && id != 0) || (i && id == tracks[0]->get_subsong_index())) {
+                        write_ci_status(L".native-probe-failed", "PREVIEW_DECODER_ID"); return;
+                    }
+                    auto track = metadb::get()->handle_create(selection, id);
+                    if (!track.is_valid() || track->get_subsong_index() != id) {
+                        write_ci_status(L".native-probe-failed", "PREVIEW_HANDLE_ID"); return;
+                    }
+                    smart_tempo::v3::NativeInput selected;
+                    if (const auto* failure = selected.admit(track->get_path(), fb2k::noAbort)) {
+                        const auto marker = std::string("TRACK_") + failure;
+                        write_ci_status(L".native-probe-failed", marker.c_str()); return;
+                    }
+                    if (!selected.matches(carrier.c_str()) ||
+                        metadb::path_compare(selected.canonical.get_ptr(), fixture.canonical.get_ptr())) {
+                        write_ci_status(L".native-probe-failed", "PREVIEW_NATIVE_IDENTITY"); return;
+                    }
+                    tracks.add_item(track);
+                }
+                decoder.release();
             }
-            decoder.release();
+            if (batch && tracks.get_count() != 40) {
+                write_ci_status(L".native-probe-failed", "PREVIEW_BATCH_EXTENT"); return;
+            }
             write_ci_status(L".v3-preview-selection", host_selection ? "HOST" : "LOCAL_URI");
             write_ci_status(L".v3-preview-native-identity", "PASS");
             if (!menu_helpers::run_command_context(guid_v3_preview_bpm,pfc::guid_null,tracks))

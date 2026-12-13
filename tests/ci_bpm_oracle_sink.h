@@ -7,6 +7,7 @@
 // The observer is compiled out of every personal/distributable component.
 #include <Windows.h>
 #include "ci_fixture_allowlist.h"
+#include "../src/foo_smart_tempo/v3_native_input.h"
 #include <cmath>
 #include <cwchar>
 #include <cstring>
@@ -55,17 +56,29 @@ inline bool record(const std::vector<double>& bpm,
 template<class Methods>
 inline bool record_v3_preview(const std::vector<double>& bpm,
                               const std::vector<uint8_t>& suppressed,
-                              const Methods& method) {
+                              const Methods& method, metadb_handle_list_cref tracks) {
   if (read_env(L"GITHUB_ACTIONS") != L"true" ||
       read_env(L"SMART_TEMPO_CI_PREVIEW") != L"1" ||
-      bpm.empty() || bpm.size()>2 || suppressed.size()!=bpm.size() ||
+      bpm.empty() || tracks.get_count()!=bpm.size() || suppressed.size()!=bpm.size() ||
       method.size()!=bpm.size()) return false;
   const auto root=read_env(L"RUNNER_TEMP"), fixture=read_env(L"SMART_TEMPO_CI_FIXTURE");
   if (!smart_tempo::ci_fixture::permitted(fixture,root)) return false;
+  const bool batch=smart_tempo::ci_fixture::balanced_first(fixture);
+  if (batch ? bpm.size()!=40 : bpm.size()>2) return false;
   const std::wstring report=fixture+L".v3-preview.csv";
   std::string csv="index,bpm,write_suppressed,method\n";
   for(std::size_t i=0;i<bpm.size();++i){
     if(!std::isfinite(bpm[i])||bpm[i]<0.||suppressed[i]!=1) return false;
+    // Re-admit the actual post-worker selection in order. A swapped,
+    // removed or duplicate handle must not inherit another row's result.
+    if (batch) {
+      const auto expected=smart_tempo::ci_fixture::balanced_slot(fixture,i);
+      smart_tempo::v3::NativeInput selected;
+      if (!tracks[i].is_valid() || tracks[i]->get_subsong_index()!=0 ||
+          !smart_tempo::ci_fixture::permitted(expected,root) ||
+          selected.admit(tracks[i]->get_path(),fb2k::noAbort) ||
+          !selected.matches(expected.c_str())) return false;
+    }
     const std::string name=method[i].get_ptr();
     if(name.size()>128||name.empty()||name.find_first_not_of(
       "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 _|:")!=std::string::npos) return false;

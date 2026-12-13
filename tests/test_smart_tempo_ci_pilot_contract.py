@@ -8,6 +8,38 @@ PROSPECTIVE = ("probe_72_regular", "probe_104_offbeat", "probe_132_swing", "prob
 
 
 class PilotContract(unittest.TestCase):
+    def test_balanced_menu_selection_is_complete_and_disjoint(self):
+        import preview_menu_matrix as menu
+        import collections
+        ids = set()
+        self.assertEqual(len(set(menu.PINS)), 10)
+        for shard in range(10):
+            batch = menu.plan(shard)
+            self.assertEqual(len(batch), 40)
+            self.assertEqual(set(collections.Counter(c[1] for c in batch).values()), {4})
+            ids.update(c[0] for c in batch)
+            with self.assertRaises(ValueError):
+                menu.manifest_pin(shard, [{"index": 12}] * 40)
+        self.assertEqual(len(ids), 400)
+        for i in (-1, 10, True):
+            with self.assertRaises(ValueError):
+                menu.plan(i)
+
+    def test_balanced_menu_rejects_reordered_or_unmeasured_results(self):
+        import preview_menu_matrix as menu
+        row = dict(index="17", bpm="122.000000", write_suppressed="1",
+                   method="V3 preview | metric_phase | view 4 | source 32769:3")
+        self.assertEqual(menu.decision(row, 17), 122.)
+        for change in (dict(index="16"), dict(write_suppressed="0"), dict(bpm="nan"),
+                       dict(method="V3 baseline preview | view 1 | source 1:3"),
+                       dict(bpm="0.000000"), dict(method="V3 preview | hold alternating_bands"),
+                       dict(bpm="0.000000", method="V3 input | invalid_track"),
+                       dict(bpm="0.000000", method="V3 preview | layers 32769:2 32769:2")):
+            with self.assertRaises(ValueError):
+                menu.decision({**row, **change}, 17)
+        self.assertIsNone(menu.decision(dict(row, bpm="0.000000",
+            method="V3 preview | layers 32769:2 32769:3"), 17))
+
     def read(self, path):
         return (ROOT / path).read_text(encoding="utf-8")
 

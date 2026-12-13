@@ -1,0 +1,143 @@
+"""Public synthetic menu qualification. No original product results or owner data.
+
+The ten balanced manifests are frozen by the public input run 49112375607.
+Only anonymous single-track WAVs reach the host. Read decisions only after
+the full multi-selection has returned and the write guards have passed.
+"""
+import csv
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+import struct
+import sys
+import wave
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "v3_shadow"))
+import music_matrix as matrix
+
+PINS = (
+    "d4cdb1b007a1153b15805f1f1e71ae6e2a659808ef62edcd9e42785ee4691dcb",
+    "05e9e149c342a351514652c4a6ff418397503f611ae825e5686d6313d9948547",
+    "0795b494f36dfd9f718aec65a4dbcc1ac36ed81ddec1db1f3ddcdb41ec6877e9",
+    "547377133409758649378c2417dfc270215c4a68472bd2b9eac37c1eb6555535",
+    "ba8773ca34a4cfc2f402559b9175beee4b476f6f4f0fbbd641e35cacd656dbc3",
+    "2d184be31dc7b6d7259256fa5763aefcb1399260520f5255e57ae146dada988d",
+    "fb44a47d94b7f195bc583fae608b6c51f5b9342fd2cef95231e6038fd027ce10",
+    "ec10ce6831fc741dbe0bfd306d9fe598482b7e0a98e3bde890247eeedd94a366",
+    "c4fc3e2ca1e8c9450da9830358d10df55884ec959b87d59cc26b9dceb5674cf5",
+    "ddc89b1ebfd52326435429736d343fdf30ccc21850d896c0c1d823c168cddf33",
+)
+COUNT = 40
+
+
+def plan(shard):
+    if type(shard) is not int or not 0 <= shard < 10:
+        raise ValueError("matrix shard")
+    cases = matrix.cases()
+    return [cases[100*f + ((4*shard + j)*37) % 100] for f in range(10) for j in range(4)]
+
+
+def path(root, shard, slot):
+    return root / f"balanced-{shard}" / f"slot-{slot:02d}" / "synthetic-oracle" / "preview-input.wav"
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def manifest_pin(shard, rows):
+    version = 2 if shard < 5 else 3
+    manifest = dict(schema=f"smart_tempo_v3_music_shard_inputs_v{version}",
+                    shard=shard, sample_rate=16000, channels=1, bits_per_sample=16,
+                    frames=384000, fixture_count=COUNT, fixtures=rows)
+    # Reproduce the pinned Windows manifest serialization in memory.
+    data = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").replace("\n", "\r\n")
+    if len(rows) != COUNT or digest(data.encode("ascii")) != PINS[shard]:
+        raise ValueError(f"public input identity mismatch in shard {shard}")
+
+
+def inputs(root, shard, create):
+    rows = []
+    for slot, case in enumerate(plan(shard)):
+        wav = path(root, shard, slot)
+        if create:
+            wav.parent.mkdir(parents=True, exist_ok=False)
+            with wave.open(str(wav), "wb") as w:
+                w.setparams((1, 2, 16000, 384000, "NONE", "not compressed"))
+                w.writeframes(matrix.render(case))
+        data = wav.read_bytes()
+        with wave.open(io.BytesIO(data), "rb") as w:
+            if w.getparams()[:4] != (1, 2, 16000, 384000):
+                raise ValueError("public WAV geometry")
+            pcm = w.readframes(384000)
+        # Bind the actual file bytes, PCM16 and normalized float input separately.
+        samples = memoryview(pcm).cast("h")
+        if sys.byteorder != "little" or len(samples) != 384000:
+            raise ValueError("public PCM extent or byte order")
+        normalized = struct.pack("<384000f", *(s / 32768. for s in samples))
+        index = 12 + COUNT * shard + slot
+        rows.append(dict(index=index, case_id=case[0], file=f"fixture_{index:03d}.wav",
+                         wav_sha256=digest(data), pcm_sha256=digest(normalized),
+                         pcm16_sha256=digest(pcm)))
+    manifest_pin(shard, rows)
+    return rows
+
+
+SCALAR = re.compile(r"V3 (?:baseline preview|preview \| (?:metric_phase|section|strict_pulse|grid_promote))"
+                    r" \| view ([0-7]) \| source ([1-9][0-9]*):([1-9][0-9]*)")
+HOLD = re.compile(r"V3 (?:baseline preview \| hold (?:ambiguous|partial|insufficient|variable)"
+                  r" \| reason [a-z0-9_]+|preview \| hold [a-z0-9_]+)")
+LAYERS = re.compile(r"V3 preview \| layers 32769:([1-9][0-9]*) 32769:([1-9][0-9]*)")
+
+
+def decision(row, slot):
+    if (set(row) != {"index", "bpm", "write_suppressed", "method"} or
+            row["index"] != str(slot) or row["write_suppressed"] != "1" or
+            not re.fullmatch(r"[0-9]+\.[0-9]{6}", row["bpm"])):
+        raise ValueError("result index, number or suppression")
+    bpm, method = float(row["bpm"]), row["method"]
+    if bpm == 0:
+        layers = LAYERS.fullmatch(method)
+        if not (HOLD.fullmatch(method) or (layers and layers[1] != layers[2])):
+            raise ValueError("input refusal, failed analysis or invalid layers")
+        return None
+    source = SCALAR.fullmatch(method)
+    if not source or not 30 <= bpm <= 360 or int(source[2]) != 1 + 8192*int(source[1]):
+        raise ValueError("missing or unrelated measured source")
+    return bpm
+
+
+def audit(root, arch):
+    if arch not in ("Win32", "x64"):
+        raise ValueError("native architecture")
+    receipts = []
+    for shard in range(10):
+        fixtures = inputs(root, shard, False)
+        with open(str(path(root, shard, 0)) + ".v3-preview.csv", newline="", encoding="ascii") as f:
+            reader = csv.DictReader(f)
+            if reader.fieldnames != ["index", "bpm", "write_suppressed", "method"]:
+                raise ValueError("unexpected native result schema")
+            rows = list(reader)
+        if len(rows) != COUNT:
+            raise ValueError("incomplete menu group")
+        for slot, (row, fixture) in enumerate(zip(rows, fixtures)):
+            bpm = decision(row, slot)
+            receipts.append([shard, slot, fixture["case_id"], fixture["pcm16_sha256"], bpm, row["method"]])
+    if len(receipts) != 400 or any(len({r[i] for r in receipts}) != 400 for i in (2, 3)):
+        raise ValueError("duplicate or missing case or audio")
+    for item in receipts:
+        print("V3_MENU_CAPTURE_" + arch + "=" + json.dumps(item, separators=(",", ":")))
+    fingerprint = digest(json.dumps(receipts, separators=(",", ":")).encode("ascii"))
+    print(f"V3_MENU_COMPLETE_{arch}=400;SHA256={fingerprint}")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "prepare":
+        for i in range(10):
+            inputs(Path(sys.argv[2]), i, True)
+    elif len(sys.argv) == 4 and sys.argv[1] == "audit":
+        audit(Path(sys.argv[2]), sys.argv[3])
+    else:
+        raise SystemExit("expected prepare ROOT or audit ROOT ARCH")

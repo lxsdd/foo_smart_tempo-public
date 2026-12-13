@@ -5,6 +5,7 @@
 #include <string>
 
 namespace smart_tempo::ci_fixture {
+inline constexpr wchar_t preview_suffix[] = L"\\synthetic-oracle\\preview-input.wav";
 inline bool permitted(const std::wstring& fixture,
                       const std::wstring& runner_temp) {
   if (fixture.empty() || runner_temp.empty()) return false;
@@ -14,7 +15,7 @@ inline bool permitted(const std::wstring& fixture,
       _wcsnicmp(fixture.c_str(), root.c_str(), root.size()) != 0)
     return false;
   constexpr const wchar_t* suffixes[] = {
-      L"\\synthetic-oracle\\preview-input.wav",
+      preview_suffix,
       L"\\synthetic-oracle\\pulse_60.wav",
       L"\\synthetic-oracle\\pulse_128.wav",
       L"\\synthetic-oracle\\raw_route_multitempo.wav",
@@ -51,5 +52,25 @@ inline bool permitted(const std::wstring& fixture,
       return true;
   }
   return false;
+}
+
+// Only an exact first slot under a single fixed public shard can expand
+// into a multi-selection. Derive every sibling here, never from a playlist.
+inline bool balanced_first(const std::wstring& first) {
+  constexpr wchar_t prefix[] = L"\\balanced-";
+  const auto pos = first.rfind(prefix);
+  if (pos == std::wstring::npos) return false;
+  const auto digit = pos + std::wcslen(prefix);
+  return digit < first.size() && first[digit] >= L'0' && first[digit] <= L'9' &&
+         first.substr(digit + 1) == std::wstring(L"\\slot-00") + preview_suffix;
+}
+
+inline std::wstring balanced_slot(const std::wstring& first, std::size_t slot) {
+  if (!balanced_first(first) || slot >= 40) return {};
+  std::wstring result = first;
+  const auto at = result.size() - std::wcslen(preview_suffix) - 2;
+  result[at] = static_cast<wchar_t>(L'0' + slot / 10);
+  result[at+1] = static_cast<wchar_t>(L'0' + slot % 10);
+  return result;
 }
 }  // namespace smart_tempo::ci_fixture

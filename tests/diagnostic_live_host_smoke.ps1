@@ -193,8 +193,12 @@ $script:previewChecks=@(
 )
 function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]$files,[int]$minimum,[string]$label,[switch]$RequireLowPulseCoverage,[switch]$RequireNoLowContinuousCoverage,[switch]$RequireLowUpperPreemptsContinuousCoverage,[switch]$RequireLowContinuousUnreachedCoverage,[switch]$RequireLowContinuousJitteredUnreachedCoverage,[switch]$RequireDecodedPolicySourceIdentity,[switch]$RequireSupplementalPolicyReadmission,[switch]$RequireNoSupplementalPolicyReadmission,[switch]$RequireRawSelectorCoverage,[switch]$RequireNoRawSelectorCoverage,[switch]$RequireRawReadmission,[switch]$V3Preview) {
   $musicCase=$label -cmatch '^V3_AUDIO_([0-9]|[12][0-9]|3[01])$'
+  $matrixCase=$label -cmatch '^V3_BALANCED_[0-9]$'
+  if ($matrixCase -and (-not $V3Preview -or $minimum -ne 40 -or $files.Count -ne 40 -or $files[0] -cne $inputFile)) {
+    throw 'Invalid balanced preview selection'
+  }
   if ($V3Preview -and (-not $V3HostSafety -or
-      (-not $musicCase -and $label -cnotin @('V3_PREVIEW_PULSE','V3_PREVIEW_SILENCE','V3_PREVIEW_CUE')))) {
+      (-not $musicCase -and -not $matrixCase -and $label -cnotin @('V3_PREVIEW_PULSE','V3_PREVIEW_SILENCE','V3_PREVIEW_CUE')))) {
     throw 'Preview only permitted on exact PR45 public synthetic host scope'
   }
   if ($RequireSupplementalPolicyReadmission -and
@@ -370,7 +374,7 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
       }
       Write-Host ("V3_SDK_GLOBAL_MAPPING_{0}_{1}={2}" -f $Architecture,$label,$mapping)
       $selection=Get-Content -LiteralPath ($inputFile+'.v3-preview-selection') -Raw
-      $expectedSelection=if ($musicCase) { 'HOST' } else { 'LOCAL_URI' }
+      $expectedSelection=if ($musicCase -or $matrixCase) { 'HOST' } else { 'LOCAL_URI' }
       if ($selection -cne $expectedSelection) { throw 'Unexpected SDK selection route' }
       $identity=$inputFile+'.v3-preview-native-identity'
       if (-not (Test-Path -LiteralPath $identity -PathType Leaf) -or
@@ -389,6 +393,9 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
           throw 'Invalid actual V3 preview result or write suppression'
         }
         $bpm=[double]::Parse($row.bpm,[Globalization.CultureInfo]::InvariantCulture)
+        # The separate matrix reader checks all method/ID/hold fields
+        # and rehashes the complete set of carriers after every host exits.
+        if ($matrixCase) { continue }
         if ($musicCase) {
           $check=$script:previewChecks[([int]$label.Substring(9))]
           $tolerance=if ($check[0] -eq 0.0) { 0.0 } else { 0.2 }
@@ -1096,6 +1103,18 @@ try {
       $wav=Join-Path $folder 'synthetic-oracle\preview-input.wav'
       Run-Case $installer $root $wav @($wav) 1 ('V3_AUDIO_'+$i) -V3Preview
     }
+    # Existing public matrix and menu command, ten independent selections.
+    # No reference data, expected labels or filenames enter the analyzer.
+    python -B ./tests/preview_menu_matrix.py prepare $root
+    if ($LASTEXITCODE -ne 0) { throw 'Balanced menu input binding failed' }
+    for ($shard=0;$shard -lt 10;$shard++) {
+      $batchFiles=@(foreach ($slot in 0..39) {
+        Join-Path $root ('balanced-{0}\slot-{1:D2}\synthetic-oracle\preview-input.wav' -f $shard,$slot)
+      })
+      Run-Case $installer $root $batchFiles[0] $batchFiles 40 ('V3_BALANCED_'+$shard) -V3Preview
+    }
+    python -B ./tests/preview_menu_matrix.py audit $root $Architecture
+    if ($LASTEXITCODE -ne 0) { throw 'Balanced menu result binding failed' }
     Write-Host ("SMART_TEMPO_V3_PRODUCT_PREVIEW_NO_WRITE_{0}=PASS;CASES=35;OBSERVATIONS=36" -f $Architecture)
     Write-Host 'SMART_TEMPO_ORIGINAL_RELEASE_COMPARISON=NOT_RUN'
     return
