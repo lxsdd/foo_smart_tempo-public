@@ -1,7 +1,13 @@
 // Public synthetic development only: fixed PCM16LE stdin, no labels or path.
+// Use the product support kernel for the phase comparison and its
+// matched research controls. Other consumers retain the original R01 fit.
+#ifdef ST3_TRIAL_PHASE
+#define ST3_PREVIEW_REFINED_CLOCK 1
+#endif
 #include "rhythm_pulse_research_receipt.hpp"
 #include "rhythm_grid_research.hpp"
 #include "rhythm_grid_terminal_trial.hpp"
+#include "rhythm_preview.hpp"
 #ifdef ST3_TRIAL_LATE
 #include "rhythm_late_selection.hpp"
 #include "rhythm_pause_trial.hpp"
@@ -54,11 +60,40 @@ int main(){try{
   if(!p||!(p->id==*d.source)||p->bpm!=d.bpm)throw std::logic_error("terminal provenance");
   std::cout<<"SELECT "<<d.view<<' '<<d.source->analysis<<' '<<d.source->serial<<' '<<d.bpm<<' '<<d.reason<<'\n';
  }else{if(d.bpm!=0)throw std::logic_error("held scalar");std::cout<<"HOLD "<<d.reason<<'\n';}
+#if defined(ST3_TRIAL_LATE) && !defined(ST3_TRIAL_ROLE_CONTEXT)
+ // R01 uses the exact product composition on this capture. Replay every
+ // choice against the independent source-bound Python decision before scoring.
+ std::cout<<"BASE_PARTIAL "<<(d.status==Track::Status::partial?1:0)<<'\n';
+ const auto preview=smart_tempo::rhythm_preview::compose(r,evidence,terminal_grid,pause);
+ std::cout<<"PREVIEW "<<smart_tempo::rhythm_preview::name(preview.route);
+ if(preview.source)std::cout<<' '<<preview.view<<' '<<preview.source->analysis<<' '<<preview.source->serial<<' '<<preview.bpm;
+ else std::cout<<" HOLD";
+ std::cout<<'\n';
+#endif
  std::set<std::pair<std::uint64_t,std::uint64_t>> ids;
  for(const auto& v:r.views)for(const auto& p:v.global.pulses){
   if(!std::isfinite(p.bpm)||!ids.emplace(p.id.analysis,p.id.serial).second)throw std::logic_error("candidate provenance");
   std::cout<<"CANDIDATE "<<v.index<<' '<<p.id.analysis<<' '<<p.id.serial<<' '<<p.bpm<<'\n';
  }
+#ifdef ST3_TRIAL_LATE
+ // The preview also compares simultaneous clocks without a pause.
+ // Preserve the R03 active-only scope and the original active ledger.
+ bool need_frames=active_conflict.active;
+#ifndef ST3_TRIAL_ROLE_CONTEXT
+ need_frames=need_frames||bool(d.source);
+#endif
+ if(need_frames)for(const auto& v:r.views){
+  const auto& events=v.global.onsets.at(0);
+  std::cout<<"SPECTRAL_VIEW "<<v.index<<' '<<events.size();
+  for(const auto& e:events)std::cout<<' '<<e.frame;
+  std::cout<<'\n';
+  for(const auto& p:v.global.pulses){
+   std::cout<<"SPECTRAL_MATCH "<<v.index<<' '<<p.id.analysis<<' '<<p.id.serial<<' '<<p.matched.size();
+   for(auto t:p.matched)std::cout<<' '<<t;
+   std::cout<<'\n';
+  }
+ }
+#endif
  const auto preference=r.tactus?r.tactus->preference:std::nullopt;
  if(preference){
   const auto& p=*preference;

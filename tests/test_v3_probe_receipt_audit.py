@@ -132,8 +132,8 @@ class ProbeReceiptAuditTests(unittest.TestCase):
 
     def test_actual_frontend_arm_is_mandatory(self):
         manifest, run = manifest_and_run()
-        self.assertEqual(audit_module.audit(manifest,run)["frontend_arm"],"R01")
-        for arm in (None,"A0","R02","A1"):
+        self.assertEqual(audit_module.audit(manifest,run)["frontend_arm"],"R01_REFINED_CLOCK")
+        for arm in (None,"A0","R01","R02","A1"):
             bad=copy.deepcopy(run)
             if arm is None:
                 bad["fixtures"][0]["result"].pop("frontend_arm")

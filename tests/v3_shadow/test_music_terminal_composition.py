@@ -1,0 +1,583 @@
+"""Isolated composition controls; these do not substitute for audio captures."""
+import copy
+import contextlib
+import io
+import unittest
+from music_terminal_composition import band_conflict, verify_preview, score_preview, pause_octave_guard, preview_conflicts
+from music_terminal_composition import (compose, summarize, density_transition, summarize_density,
+                                        spectral_layer_veto, split_spectral_frames, admit_spectral_frames)
+
+A = (4, 32769, 1)
+B = (4, 32769, 2)
+C = (0, 1, 1)
+D = (4, 32769, 3) # same BPM as A, deliberately distinct source
+BOARD = {A: 72., B: 144., C: 72., D: 72.}
+
+
+def profile(anchor):
+    return {"incumbent":list(anchor),"candidates":[{"source":list(k),"bpm":b}
+            for k,b in BOARD.items() if k[0]==anchor[0]]}
+
+
+def fixtures(base=None, metric=None, pulse=None, section=None, transition=None, grid=None, layers=None, unresolved=False):
+    bpm=None if base is None else BOARD[base]
+    raw=(bpm,"base_unchanged",dict(BOARD))
+    r=(raw, None if metric is None else (metric,BOARD[metric]),
+       None if pulse is None else (pulse,BOARD[pulse]), layers, unresolved)
+    p=None if base is None else profile(base)
+    active=base or pulse or metric
+    return ((r,r),p,None if section is None else (section,BOARD[section]),
+            None if active is None else profile(active),transition,
+            grid if grid is not None else {"source":None,"bpm":bpm,"route":"base"})
+
+
+def pause(source=A):
+    return {"source":list(source),"proposed":list(source),"reason":"unique_role","gaps":[{}],
+            "roles":[{"source":list(source),"bpm":BOARD[source],"gate":"eligible","local":True}]}
+
+
+def active():
+    return {"active_regions":2,"pcm_flux_replay":"PASS_RELATIVE_TO_EMITTED_RAW_EVENTS","pcm_flux_events":100,
+            "strict":False,"pulse":False,"fusion":0,"uncovered":0}
+
+
+class PreviewVerification(unittest.TestCase):
+    def test_partial_requires_complete_independent_clocks(self):
+        from music_terminal_composition import pause_consensus
+        key = (1, 8193, 2)
+        board = {key: 120., A: 120., B: 240.}
+        arm = ((None, "base_unchanged", board), None, None, None, False)
+        hold = {"source": None, "bpm": None, "route": "base"}
+        ledger = {"pause_gate": "hold_preserved"}
+        witness = dict(pause(), gaps=[{"begin": 112000, "end": 192000}])
+        sub = [t for t in range(800, 384000, 4000) if not 112000 <= t < 192000]
+        beats = sub[::2]
+        frames = {A: beats, B: sub, key: beats}
+        events = {1: beats, 4: sub}
+        def verify(partial=True, m=frames, e=events, state=hold, evidence=arm):
+            return pause_consensus(state, (evidence, evidence), witness, ledger,
+                                   partial, m, e, 16000, 384000)
+        expected = {"source": list(A), "bpm": 120., "route": "pause_consensus"}
+        self.assertEqual(verify(), expected)
+        self.assertEqual(verify(False), hold)
+        self.assertEqual(verify(evidence=arm[:-1]+(True,)), hold)
+        veto = dict(hold, route="transition_veto")
+        self.assertEqual(verify(state=veto), veto)
+        self.assertEqual(verify(m={**frames, A: beats[:-1]}), hold)
+        self.assertEqual(verify(e={**events, 1: beats[1:]}), hold)
+        self.assertEqual(verify(e={**events, 4: sorted(sub+[2800])}), expected)
+        for t in (900, 3200, 136000):
+            self.assertEqual(verify(e={**events, 4: sorted(sub+[t])}), hold)
+        miss = sub[:3]+sub[4:]
+        self.assertEqual(verify(m={**frames, B: miss}, e={**events, 4: miss}), hold)
+        board[D] = 240.
+        self.assertEqual(verify(m={**frames, D: sub}), hold)
+
+    def test_drift_needs_a_consistent_slope_in_each_phrase(self):
+        from music_terminal_composition import opposing_drift
+        def drift(a, b, delta=0):
+            x = [500 + a*i for i in range(20)] + [250000 + b*i for i in range(20)]
+            x[4] += delta
+            return opposing_drift(x, 8000, 16000)
+        self.assertTrue(drift(7960, 8040))
+        self.assertFalse(drift(8000, 8000))
+        self.assertFalse(drift(7960, 8040, 800))
+        self.assertFalse(drift(7960, 7950))
+
+    def test_band_partition_can_restart_but_never_fill_missing_hits(self):
+        from music_terminal_composition import guard_phrases
+        low, high = (1,8193,2), (3,24577,2)
+        full = [i*4000+800 for i in range(96) if not 27 <= i < 40]
+        bass = [t for t in full if (t-800) % 8000 == 0]
+        top = sorted(set(full)-set(bass))
+        decision = {"route":"base","source":list(C),"bpm":240.}
+        def check(other):
+            return guard_phrases(decision, {C:240.,low:120.,high:120.},
+                                  {C:full,low:bass,high:other}, {0:full,1:bass,3:other},
+                                  16000,384000)
+        self.assertEqual(check(top)["route"], "alternating_bands")
+        self.assertEqual(check(top[1:]), decision)
+        self.assertEqual(check(bass), decision)
+
+    def test_subdivision_must_be_observed_to_distinguish_swing(self):
+        from music_terminal_composition import guard_phrases
+        bass, mid = (1,8193,2), (2,16385,2)
+        x = list(range(800,384000,8000))
+        y = list(range(1800,384000,12000))
+        d = {"route":"base","source":list(bass),"bpm":120.}
+        def check(delta, second=y):
+            raw = sorted(set(x+y+[t+delta for t in x]))
+            return guard_phrases(d, {bass:120.,A:80.,mid:80.},
+                                 {bass:x,A:y,mid:second}, {0:raw,1:x,2:second,4:raw},
+                                 16000,384000)
+        self.assertEqual(check(4000)["route"], "cross_band_layers")
+        self.assertEqual(check(5333), d)
+        self.assertEqual(check(4000,y[:-1]), d)
+
+    def test_restart_requires_two_distinct_measured_clocks(self):
+        from music_terminal_composition import restart_guard
+        key = (0, 1, 2)
+        decision = {"source": list(key), "bpm": 120., "route": "base"}
+        def check(first, second, source=decision):
+            return restart_guard(source, {key: 120.}, {0: first + second}, 16000)
+        first = [200 + 8000*i for i in range(12)]
+        changed = [132940 + 7800*i for i in range(20)]
+        held = {"bpm": None, "source": None, "route": "restart_tempo_change"}
+        self.assertEqual(check(first, changed), held)
+        self.assertEqual(check(first, changed, held), held)
+        self.assertEqual(check(first, [132940 + 8000*i for i in range(20)]), decision)
+        self.assertEqual(check(first[:7], changed), decision)
+        self.assertEqual(check(first, changed[:6] + changed[7:]), decision)
+        self.assertEqual(check(first, []), decision)
+        with self.assertRaises(ValueError):
+            restart_guard(decision, {key: 120.}, {}, 16000)
+
+    def test_interlocking_bands_require_exact_coverage_and_source(self):
+        low, mid = (1, 8193, 2), (2, 16385, 3)
+        board = {C: 120., low: 120., mid: 80.}
+        decision = dict(source=list(C), bpm=120., route="base")
+        x, y = list(range(0, 384000, 8000)), list(range(0, 384000, 12000))
+        matches = {C: x, low: x, mid: [t + 560 for t in y]}
+        views = {1: x, 4: sorted(set(x + y))}
+        def replay():
+            return band_conflict(decision, board, matches, views, 16000, 384000, None)
+        self.assertEqual(replay(), dict(source=None, bpm=None, route="cross_band_layers"))
+        for t in (160, 3000):
+            views[4].insert(1, t)
+            self.assertEqual(replay(), decision)
+            views[4].pop(1)
+        matches[C] = [t + 480 for t in x]
+        self.assertEqual(replay(), decision)
+        matches[C] = x
+        decision["bpm"] = 121.
+        with self.assertRaises(ValueError):
+            replay()
+
+    def test_alternating_requires_disjoint_spectral_phases(self):
+        low = (1, 8193, 2)
+        board = {C: 200., low: 100., A: 100.}
+        clock = list(range(0, 384000, 4800))
+        matches = {C: clock, low: clock[::2], A: clock[1::2]}
+        views = {1: clock[::2], 4: clock}
+        decision = dict(source=list(C), bpm=200., route="base")
+        lines = [f"ACTIVE_EVENT {t} " + ("1 0 0 0 0 0" if i % 2 else "0 1 0 0 0 0")
+                 for i, t in enumerate(clock)]
+        def replay(rows):
+            return band_conflict(decision, board, matches, views, 16000, 384000, rows)
+        self.assertEqual(replay(lines), dict(source=None, bpm=None, route="alternating_bands"))
+        self.assertEqual(replay(None), decision)
+        self.assertEqual(replay([f"ACTIVE_EVENT {t} 1 0 0 0 0 0" for t in clock]), decision)
+        matches[A] = matches[low]
+        self.assertEqual(replay(lines), decision)
+
+
+    def test_simultaneous_roles_require_complete_union_and_local_spectral_support(self):
+        board = {A: 120., B: 80., C: 120.}
+        # Verify the bound decision, including opposite-half spectral replay.
+        selected = {"source": list(C), "bpm": 120., "route": "section"}
+        roles = [{"source": list(k), "gate": "eligible", "local": True} for k in (A, B)]
+        matches = {A: list(range(0, 48000, 2000)), B: list(range(0, 48000, 3000))}
+        matches[C] = matches[A]
+        clock = sorted(set(matches[A]) | set(matches[B]))
+        def test(*, extra=False, flat=False):
+            events = sorted(clock + ([1750] if extra else []))
+            lines = [f"ACTIVE_EVENT {t} " + ("1 0 0 0 0 0" if flat or t in matches[A] else "0 1 0 0 0 0")
+                     for t in events]
+            return preview_conflicts(selected, None, {"gaps": [1], "roles": roles},
+                                     {"active_regions": 2, "pcm_flux_events": len(events),
+                                      "pcm_flux_replay": "PASS_RELATIVE_TO_EMITTED_RAW_EVENTS"},
+                                     board, matches, lines, 4000, 48000)
+        self.assertEqual(test(), {"source": None, "bpm": None, "route": "simultaneous_roles"})
+        self.assertEqual(test(extra=True), selected)
+        self.assertEqual(test(flat=True), selected)
+        roles[1]["local"] = False
+        self.assertEqual(test(), selected)
+        roles[1]["local"] = True
+        matches[C] = [t+500 for t in matches[A]]
+        self.assertEqual(test(), selected)
+
+    def test_pause_only_vetoes_corroborated_octave(self):
+        incumbent = {"source": A, "bpm": 120., "route": "base"}
+        hold = {"source": None, "bpm": None, "route": "base"}
+        ledger = {"pause_gate": "correct_existing_scalar", "pause_correction": {"bpm": 60.}}
+        for bpm in (60., 240.):
+            ledger["pause_correction"]["bpm"] = bpm
+            self.assertEqual(pause_octave_guard(incumbent, ledger),
+                             dict(hold, route="pause_octave_conflict"))
+            self.assertEqual(pause_octave_guard(hold, ledger), hold)
+            self.assertEqual(pause_octave_guard(incumbent, {"pause_gate": "hold_preserved"}), incumbent)
+        for bpm in (120., 80., 180.):
+            ledger["pause_correction"]["bpm"] = bpm
+            self.assertEqual(pause_octave_guard(incumbent, ledger), incumbent)
+
+    def test_paired_preview_rejects_casewise_regressions(self):
+        def row(outcome, source, after, new_source, pair=False):
+            def decision(result, key):
+                return {"outcome": result, "source": key, "bpm": 120. if key else None}
+            return {"pair_reference": pair,
+                    "terminal_composition": {"baseline": decision(outcome, source)},
+                    "verified_preview": decision(after, new_source)}
+        wrong = "wrong_candidate_present"
+        held = "held_candidate_present"
+        self.assertEqual(score_preview(row(wrong, A, wrong, A)), ("wrong", "wrong"))
+        self.assertEqual(score_preview(row(held, None, "correct", D)), ("held", "correct"))
+        for case in (row(wrong, A, wrong, D), row(held, None, wrong, A),
+                     row("correct", A, held, None), row(held, None, "correct", A, True),
+                     row("non_scalar_hold", None, "non_scalar_accept", D)):
+            with self.assertRaises(ValueError):
+                score_preview(case)
+
+
+    def test_exact_route_and_identity_even_at_equal_tempo(self):
+        target = {"source": list(A), "bpm": BOARD[A], "route": "grid_promote"}
+        verify_preview("PREVIEW grid_promote 4 32769 1 72", target)
+        for bad in (None, "PREVIEW grid_promote HOLD", "PREVIEW base 4 32769 1 72",
+                    "PREVIEW grid_promote 4 32769 3 72", "PREVIEW grid_promote 0 1 1 72",
+                    "PREVIEW grid_promote 4 32769 1 72.001",
+                    "PREVIEW grid_promote 4 32769 1 nan"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                verify_preview(bad, target)
+
+    def test_veto_cannot_become_scalar(self):
+        held = {"source": None, "bpm": None, "route": "transition_veto"}
+        verify_preview("PREVIEW transition_veto HOLD", held)
+        for bad in ("PREVIEW base HOLD", "PREVIEW transition_veto 4 32769 1 72",
+                    "PREVIEW transition_veto HOLD 0"):
+            with self.assertRaises(ValueError):
+                verify_preview(bad, held)
+
+
+class CompositionTests(unittest.TestCase):
+    def test_base_selected_exact_source_not_equal_bpm_alias(self):
+        out=compose(*fixtures(base=D))
+        self.assertEqual(out["baseline"]["source"],list(D))
+        self.assertEqual(out["p4p6_grid"]["source"],list(D))
+        self.assertEqual(out["pause_gate"],"not_captured")
+
+    def test_base_hold(self):
+        out=compose(*fixtures())
+        self.assertIsNone(out["baseline"]["bpm"])
+        self.assertIsNone(out["p4p6_grid"]["source"])
+
+    def test_metric_preference(self):
+        self.assertEqual(compose(*fixtures(metric=A))["p4p6"],{"source":list(A),"bpm":72.,"route":"metric_phase"})
+
+    def test_strict_preference(self):
+        self.assertEqual(compose(*fixtures(pulse=A))["p4p6"]["route"],"strict_pulse")
+
+    def test_section_replacement(self):
+        out=compose(*fixtures(base=B,section=A))
+        self.assertEqual(out["baseline"]["bpm"],144.)
+        self.assertEqual(out["p4p6"],{"source":list(A),"bpm":72.,"route":"section"})
+
+    def test_transition_veto(self):
+        out=compose(*fixtures(base=A,transition=(A,B,192000)))
+        self.assertEqual(out["p4p6"],{"source":None,"bpm":None,"route":"transition_veto"})
+
+    def test_grid_promote(self):
+        g={"source":list(A),"bpm":72.,"route":"promote"}
+        out=compose(*fixtures(grid=g,unresolved=True))
+        self.assertEqual(out["p4p6_grid"],{"source":list(A),"bpm":72.,"route":"grid_promote"})
+
+    def test_grid_veto(self):
+        g={"source":list(A),"bpm":None,"route":"veto"}
+        self.assertEqual(compose(*fixtures(grid=g))["p4p6_grid"]["route"],"grid_veto")
+
+    def test_existing_scalar_pause_correction(self):
+        out=compose(*fixtures(base=B),pause=pause(),active=active())
+        self.assertEqual(out["pause_correction"],{"source":list(A),"bpm":72.,"route":"pause_correction"})
+        self.assertEqual(out["p4p6"]["source"],list(B))
+
+    def test_pause_no_new_scalar(self):
+        out=compose(*fixtures(),pause=pause(),active=active())
+        self.assertEqual(out["pause_gate"],"hold_preserved")
+        self.assertIsNone(out["pause_correction"]["source"])
+
+    def test_pause_no_override_transition(self):
+        out=compose(*fixtures(base=B,transition=(A,B,192000)),pause=pause(),active=active())
+        self.assertEqual(out["pause_correction"]["route"],"transition_veto")
+
+    def test_pause_no_override_grid(self):
+        for route,bpm in (("promote",72.),("veto",None)):
+            out=compose(*fixtures(grid={"source":list(A),"bpm":bpm,"route":route}),pause=pause(B),active=active())
+            self.assertEqual(out["pause_correction"],out["p4p6_grid"])
+            self.assertEqual(out["pause_gate"],"hold_preserved")
+
+    def test_same_source_no_correction(self):
+        out=compose(*fixtures(base=A),pause=pause(),active=active())
+        self.assertEqual(out["pause_gate"],"same_source")
+        self.assertEqual(out["pause_correction"],out["p4p6_grid"])
+
+    def test_same_bpm_different_source_not_collapsed(self):
+        out=compose(*fixtures(base=D),pause=pause(),active=active())
+        self.assertEqual(out["pause_correction"]["source"],list(A))
+        self.assertEqual(out["pause_correction"]["route"],"pause_correction")
+
+    def test_pause_abstention_preserves_existing(self):
+        p={"source":None,"reason":"local_missing"}
+        out=compose(*fixtures(base=A),pause=p,active=active())
+        self.assertEqual(out["pause_correction"],out["p4p6_grid"])
+
+    def test_reject_foreign_same_bpm_and_forged_bpm(self):
+        for p in ([4,32769,99],[4,32769,0],[4,1,1],[True,8193,1]):
+            with self.subTest(p=p), self.assertRaises(ValueError):
+                compose(*fixtures(grid={"source":p,"bpm":72.,"route":"promote"}))
+        with self.assertRaises(ValueError):
+            compose(*fixtures(grid={"source":list(A),"bpm":144.,"route":"promote"}))
+
+    def test_reject_multiple_proposals(self):
+        with self.assertRaises(ValueError): compose(*fixtures(metric=A,pulse=B))
+        with self.assertRaises(ValueError): compose(*fixtures(base=A,pulse=B))
+        with self.assertRaises(ValueError): compose(*fixtures(metric=A,grid={"source":list(B),"bpm":144.,"route":"promote"}))
+        with self.assertRaises(ValueError): compose(*fixtures(layers=((A,72.),(B,144.)),unresolved=True,grid={"source":list(A),"bpm":72.,"route":"promote"}))
+
+    def test_reject_forged_section_profile(self):
+        x=list(fixtures(base=A));x[1]["incumbent"]=list(B)
+        with self.assertRaises(ValueError): compose(*x)
+        x=list(fixtures(base=A,section=B));x[1]["candidates"]=[r for r in x[1]["candidates"] if r["source"]!=list(B)]
+        with self.assertRaises(ValueError): compose(*x)
+
+    def test_reject_forged_transition(self):
+        with self.assertRaises(ValueError): compose(*fixtures(base=A,transition=(B,D,192000)))
+        with self.assertRaises(ValueError): compose(*fixtures(base=A,transition=(A,B,0)))
+        with self.assertRaises(ValueError): compose(*fixtures(transition=(A,B,192000)))
+
+    def test_reject_grid_base_changed(self):
+        with self.assertRaises(ValueError): compose(*fixtures(base=B,grid={"source":None,"bpm":72.,"route":"base"}))
+
+    def test_reject_pause_incomplete_and_forged_source(self):
+        with self.assertRaises(ValueError): compose(*fixtures(base=B),pause=pause())
+        p=pause();p["proposed"]=list(B)
+        with self.assertRaises(ValueError): compose(*fixtures(base=B),pause=p,active=active())
+        p=pause();p["reason"]="local_missing"
+        with self.assertRaises(ValueError): compose(*fixtures(base=B),pause=p,active=active())
+        p=pause();p["roles"][0]["local"]=False
+        with self.assertRaises(ValueError): compose(*fixtures(base=B),pause=p,active=active())
+        p=pause();p["roles"][0]["bpm"]=144.
+        with self.assertRaises(ValueError): compose(*fixtures(base=B),pause=p,active=active())
+
+    def test_reject_pause_without_pcm_replay_or_with_conflict(self):
+        for field,value in (("strict",True),("pulse",True),("fusion",1),("uncovered",1),
+                            ("active_regions",1),("pcm_flux_events",0),("pcm_flux_replay","NOT_RUN")):
+            d=active();d[field]=value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                compose(*fixtures(base=B),pause=pause(),active=d)
+
+    def test_summary_rejects_missing_cohort(self):
+        with self.assertRaises(ValueError): summarize("R01", "original", [])
+
+    def test_summary_preserves_base_grid_and_pause_ledgers(self):
+        rows=[]
+        for i in range(300):
+            d=compose(*fixtures(base=B),pause=pause(),active=active())
+            for k in ("baseline","p4p6","p4p6_grid","pause_correction"):
+                d[k]["outcome"]="correct" if d[k]["bpm"]==72. else "wrong_candidate_present"
+            rows.append({"case_id":f"p5_{i:04}","family":"fixture","pcm_sha256":f"{i:064x}",
+                         "pair_reference":False,"before":"wrong_candidate_present",
+                         "terminal_grid":{"before":"wrong_candidate_present"},"terminal_composition":d})
+        with contextlib.redirect_stdout(io.StringIO()): report=summarize("R01","prospective",rows)
+        self.assertEqual(report["by_family"]["all"]["pause_wrong_to_correct"],300)
+        for edit in (lambda x:x[0].update(pcm_sha256=x[1]["pcm_sha256"]),
+                     lambda x:x[0]["terminal_composition"]["p4p6"].update(outcome="correct"),
+                     lambda x:x[0]["terminal_composition"].update(pause_correction=None),
+                     lambda x:x[0]["terminal_composition"]["p4p6_grid"].update(bpm=None,outcome="held_candidate_present")):
+            bad=copy.deepcopy(rows);edit(bad)
+            with self.assertRaises(ValueError): summarize("R01","prospective",bad)
+
+    def test_inputs_not_mutated(self):
+        x=fixtures(base=B);p=pause();a=active();before=copy.deepcopy((x,p,a))
+        compose(*x,pause=p,active=a)
+        self.assertEqual((x,p,a),before)
+
+class DensityTransitionTests(unittest.TestCase):
+    def witness(self, observed, weighted=(7, 7, 7, 7), key=A, rival=B):
+        # 72 BPM means 7.2 expected events per six-second bin.
+        def bins(counts, matches):
+            return [[i*96000,(i+1)*96000,o,m,m,float(o),float(m),1.,i*96000,i*96000+m-1]
+                    for i,(o,m) in enumerate(zip(counts,matches))]
+        return {"incumbent":list(key),"candidates":[
+            {"source":list(key),"bpm":BOARD[key],"bins":bins(observed,weighted)},
+            {"source":list(rival),"bpm":BOARD[rival],"bins":bins(observed,weighted)}]}
+
+    def run_trial(self, p, source=A, bpm=72.):
+        return density_transition(BOARD,p,{"source":list(source) if source is not None else None,
+                                            "bpm":bpm,"route":"base"},rate=16000,frames=384000)
+
+    def test_sustained_switch_both_directions(self):
+        for obs,reason in (((7,7,14,14),"density_switch_up"),((14,14,7,7),"density_switch_down")):
+            with self.subTest(obs=obs):
+                t=self.run_trial(self.witness(obs))
+                self.assertEqual(t["reason"],reason)
+                self.assertEqual(t["decision"],{"source":None,"bpm":None,"route":"density_transition_veto"})
+                self.assertEqual(t["witness"]["source"],list(A))
+
+    def test_stable_and_single_bin_changes_preserved(self):
+        for obs in ((7,7,7,7),(14,14,14,14),(7,7,7,14),(7,14,7,14),(7,7,10,10)):
+            with self.subTest(obs=obs):
+                t=self.run_trial(self.witness(obs))
+                self.assertEqual(t["decision"]["source"],list(A))
+                self.assertEqual(t["reason"],"no_sustained_density_switch")
+
+    def test_dropout_or_missing_stable_selected_matches_not_a_switch(self):
+        for matched in ((3,3,7,7),(7,7,3,3),(7,7,14,14)):
+            t=self.run_trial(self.witness((7,7,14,14),matched))
+            self.assertEqual(t["reason"],"no_sustained_density_switch")
+
+    def test_uncovered_equal_bpm_alias_is_not_substituted(self):
+        t=self.run_trial(self.witness((7,7,14,14)),source=D)
+        self.assertEqual(t["reason"],"selected_source_uncovered")
+        self.assertEqual(t["decision"]["source"],list(D))
+
+    def test_missing_profile_or_rival_is_not_evidence(self):
+        self.assertEqual(self.run_trial(None)["reason"],"no_selected_profile")
+        p=self.witness((7,7,14,14));p["candidates"].pop()
+        self.assertEqual(self.run_trial(p)["reason"],"no_octave_rival")
+
+    def test_hold_preserved_and_no_input_mutation(self):
+        p=self.witness((7,7,14,14));before=copy.deepcopy(p)
+        t=self.run_trial(p,source=None,bpm=None)
+        self.assertEqual(t["reason"],"already_held")
+        self.run_trial(p)
+        self.assertEqual(p,before)
+
+    def test_invalid_source_bpm_geometry_or_profile_rejected(self):
+        with self.assertRaises(ValueError): self.run_trial(self.witness((7,7,14,14)),bpm=144.)
+        for mutation in (lambda p:p["candidates"][0]["bins"][1].__setitem__(0,42),
+                         lambda p:p["candidates"][0]["bins"][0].__setitem__(4,8),
+                         lambda p:p["candidates"].append(copy.deepcopy(p["candidates"][0])),
+                         lambda p:p["candidates"][1].__setitem__("bpm",72.)):
+            p=self.witness((7,7,14,14));mutation(p)
+            with self.assertRaises(ValueError): self.run_trial(p)
+        with self.assertRaises(ValueError):
+            density_transition(BOARD,None,{"source":None,"bpm":None,"route":"base"},rate=16000,frames=192000)
+
+    def test_density_summary_keeps_prior_and_counts_veto_losses(self):
+        rows=[]
+        for i in range(300):
+            before={"source":list(A),"bpm":72.,"route":"base","outcome":"correct"}
+            t=self.run_trial(self.witness((7,7,14,14) if i==0 else (7,7,7,7)))
+            t["decision"]["outcome"]="held_candidate_present" if i==0 else "correct"
+            rows.append({"case_id":str(i),"family":"fixture","pcm_sha256":f"{i:064x}",
+                         "pair_reference":False,"terminal_composition":{"p4p6_grid":before},
+                         "density_transition_trial":t})
+        with contextlib.redirect_stdout(io.StringIO()):
+            report=summarize_density("A0","prospective",rows)
+        self.assertEqual(report["by_family"]["all"]["vetoes"],1)
+        self.assertEqual(report["by_family"]["all"]["lost_correct"],1)
+        self.assertEqual(report["by_family"]["all"]["after_correct"],299)
+        for mutation in (lambda r:r[0]["density_transition_trial"]["witness"].update(source=list(D)),
+                         lambda r:r[1]["density_transition_trial"]["decision"].update(bpm=144.),
+                         lambda r:r[1].update(pcm_sha256=r[0]["pcm_sha256"])):
+            bad=copy.deepcopy(rows);mutation(bad)
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(ValueError):
+                summarize_density("A0","prospective",bad)
+
+
+
+
+class SpectralLayerTests(unittest.TestCase):
+    def evidence(self):
+        region={"joint_frames":96000,"sustained":True,"measured":True,"distinct":True}
+        return {"active_regions":2,"pcm_flux_replay":"PASS_RELATIVE_TO_EMITTED_RAW_EVENTS",
+                "pcm_flux_events":48,"uncovered":1,
+                "edges":[{"a":list(B),"b":list(A),"cover":None,"regions":[dict(region),dict(region)]}]}
+
+    def matches(self):
+        slow = [1000, 14333, 27666, 41000, 54333]
+        return {A:slow, B:[1000, 7666, 14333, 21000, 27666, 34333, 41000, 47666, 54333],
+                C:[t+100 for t in slow], D:[t+3000 for t in slow]}
+
+    def trial(self, evidence, source=C, bpm=72., matches=None):
+        return spectral_layer_veto(BOARD,evidence,{"source":None if source is None else list(source),
+                                                  "bpm":bpm,"route":"base"},
+                                   frames=self.matches() if matches is None else matches,rate=16000)
+
+    def test_sustained_distinct_layers_veto_other_view_without_substitution(self):
+        e=self.evidence(); original=copy.deepcopy(e)
+        result=self.trial(e)
+        self.assertEqual(result["reason"],"independent_sustained_layers")
+        self.assertEqual(result["decision"],{"source":None,"bpm":None,"route":"spectral_layer_veto"})
+        self.assertEqual(result["witness"]["source"],list(C))
+        self.assertEqual(e,original)
+        self.assertEqual(result["witness"]["edges"][0]["source_links"][0]["endpoint"],list(A))
+
+    def test_unrelated_or_subset_or_same_view_alias_is_not_source_link(self):
+        for changed in ([t+3000 for t in self.matches()[A]], self.matches()[C][:2]):
+            m=self.matches();m[C]=changed
+            self.assertEqual(self.trial(self.evidence(),matches=m)["reason"],"unlinked_sustained_layers")
+        m=self.matches();m[D]=m[A][:]
+        self.assertEqual(self.trial(self.evidence(),source=D,matches=m)["decision"]["source"],list(D))
+        self.assertIsNone(self.trial(self.evidence(),source=A)["decision"]["source"])
+
+    def test_missing_frame_source_fails_closed(self):
+        m=self.matches();del m[A]
+        with self.assertRaises(ValueError): self.trial(self.evidence(),matches=m)
+
+    def test_complete_frame_ledger_and_raw_cross_binding(self):
+        matches=self.matches()
+        rows=[]
+        events={}
+        for view in range(8):
+            events[view]=sorted({t for k,v in matches.items() if k[0]==view for t in v})
+            e=events[view]
+            rows.append(" ".join(map(str,["SPECTRAL_VIEW",view,len(e),*e])))
+            for k,v in matches.items():
+                if k[0]==view:
+                    rows.append(" ".join(map(str,["SPECTRAL_MATCH",*k,len(v),*v])))
+        raw=["ACTIVE_EVENT "+str(t) for t in events[4]]
+        raw += [" ".join(map(str,["ACTIVE_SOURCE",*k[1:],BOARD[k],0,0,0,len(v),*v]))
+                for k,v in matches.items() if k[0]==4]
+        text="\n".join(["CANDIDATE 0 1 1 72",*rows,"PREFERENCE NONE"])
+        clean, extracted=split_spectral_frames(text)
+        self.assertEqual(clean,"CANDIDATE 0 1 1 72\nPREFERENCE NONE")
+        self.assertEqual(extracted,rows)
+        admit=lambda r,a=raw: admit_spectral_frames(r,BOARD,self.evidence(),a,frames=384000)
+        self.assertEqual(admit(rows),matches)
+        views = {}
+        def unbroken(clock):
+            return admit_spectral_frames(rows, BOARD, {"active_regions": 0}, ["ACTIVE_HEADER"],
+                                         frames=384000, preview_clock=clock, views=views)
+        with self.assertRaises(ValueError): unbroken(events[4][1:])
+        self.assertEqual(views, {})
+        self.assertEqual(unbroken(events[4]), matches)
+        self.assertEqual(views[4], events[4])
+        for bad in (rows[:-1],[],rows+[rows[-1]]):
+            with self.assertRaises(ValueError): admit(bad)
+        with self.assertRaises(ValueError): admit(rows,raw[1:])
+        foreign=rows[:];i=next(i for i,s in enumerate(foreign) if s.startswith("SPECTRAL_MATCH 0 "))
+        foreign[i]=foreign[i].rsplit(" ",1)[0]+" 383999"
+        with self.assertRaises(ValueError): admit(foreign)
+        with self.assertRaises(ValueError): split_spectral_frames(text+"\n"+rows[-1])
+
+    def test_covered_or_unmeasured_or_transient_layers_preserve_scalar(self):
+        for kind in ("covered","unmeasured","transient","not_distinct"):
+            with self.subTest(kind=kind):
+                e=self.evidence()
+                if kind=="covered":
+                    e["edges"][0]["cover"]=list(D); e["uncovered"]=0
+                elif kind=="unmeasured":
+                    e["edges"][0]["regions"][1].update(measured=False,distinct=False)
+                elif kind=="transient":
+                    e["edges"][0]["regions"][1]["sustained"]=False
+                else:
+                    e["edges"][0]["regions"][1]["distinct"]=False
+                self.assertEqual(self.trial(e)["decision"]["source"],list(C))
+
+    def test_held_or_no_evidence_remains_unchanged(self):
+        self.assertEqual(self.trial(self.evidence(),None,None)["reason"],"already_held")
+        self.assertEqual(self.trial(None)["decision"]["source"],list(C))
+
+    def test_invalid_source_pcm_region_and_inventory_rejected(self):
+        for mut in (lambda e:e.update(pcm_flux_events=0),
+                    lambda e:e.update(uncovered=0),
+                    lambda e:e["edges"][0].update(a=[4,32769,99]),
+                    lambda e:e["edges"][0]["regions"].pop(),
+                    lambda e:e["edges"][0]["regions"][0].update(measured=False),
+                    lambda e:e["edges"][0]["regions"][0].update(joint_frames=0)):
+            e=self.evidence();mut(e)
+            with self.assertRaises(ValueError): self.trial(e)
+        with self.assertRaises(ValueError): self.trial(self.evidence(),bpm=144.)
+
+
+if __name__=="__main__":
+    unittest.main()

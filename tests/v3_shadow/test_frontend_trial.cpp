@@ -1,5 +1,6 @@
 // R01/R02 isolated research: real feature and PCM kernel, no product policy.
 #define ST3_TRIAL_PHASE
+#define ST3_PREVIEW_REFINED_CLOCK 1
 #define ST3_TRIAL_ONSETS
 #include "rhythm_periodicity.hpp"
 #include <iostream>
@@ -61,6 +62,81 @@ void phase_controls(){
  try{(void)frontend_trial::fit_phase(many,8000.,interrupted);}catch(const std::runtime_error&){stopped=true;}
  require(stopped,"phase cancellation not observed");
 }
+void refined_clock_controls(){
+ const Checkpoint none;WorkPoll poll(none);
+ std::vector<Event> ev;
+ std::vector<Frame> all;
+ for(unsigned i=0;i<400;++i){
+  auto t=Frame(3700+std::llround(i*60.*sr/136.));
+  ev.push_back({t,1.,{}});all.push_back(t);
+ }
+ const double period=60.*sr/136.;
+ const auto coarse=frontend_trial::fit_phase(ev,period+6.,poll);
+ const auto refined=frontend_trial::fit_phase(ev,period,poll);
+ std::vector<Frame> partial;
+ for(auto t:all){
+  const auto pos=(double(t-all.front())-coarse.phase)/(period+6.);
+  if(std::abs(pos-std::round(pos))<=.12)partial.push_back(t);
+ }
+ require(partial.size()>3&&partial.size()<ev.size(),"coarse clock must lose support in this control");
+ auto before=partial;double score=coarse.score;
+ require(frontend_trial::confirm_refined_clock(ev,period,score,partial,poll)&&partial==all&&score==refined.score,
+         "recover every original onset at the measured refined period");
+ require(!frontend_trial::confirm_refined_clock(ev,period,score,partial,poll)&&partial==all,
+         "complete support stays intact");
+ for(int k=0;k<4;++k){
+  auto altered=ev;
+  if(k==0)altered.erase(altered.begin()+160);
+  if(k==1)altered.insert(altered.begin()+160,{all[160]-1500,1.,{}});
+  if(k==2)for(unsigned j=200;j<altered.size();++j)altered[j].frame+=2000;
+  partial=before;score=k==3?refined.score:coarse.score;
+  const auto previous=score;
+  require(!frontend_trial::confirm_refined_clock(altered,period,score,partial,poll)&&
+          before==partial&&previous==score,"no completion over gaps, fills, phase changes or tied evidence");
+ }
+ unsigned checks=0;
+ const Checkpoint stop=[&]{if(++checks==3)throw std::runtime_error("cancel");};
+ WorkPoll cancel(stop);bool stopped=false;partial=before;score=coarse.score;
+ try{frontend_trial::confirm_refined_clock(ev,period,score,partial,cancel);}
+ catch(const std::runtime_error&){stopped=true;}
+ require(stopped&&before==partial&&score==coarse.score,"cancelled refinement must leave the original evidence intact");
+ // Exercise the emitted pulse as well as the anchor fit. The original
+ // histogram loses part of this clock, but all 400 clicks are observed.
+ std::vector<float> audio(static_cast<std::size_t>((.4+400*60./136.)*sr));
+ for(unsigned i=0;i<400;++i)click(audio,Frame(std::llround(sr*(.2+i*60./136.))),.72);
+ const auto board=pcm_board(audio,4093);
+ const auto* pulse=near(board,136.);
+ require(board.onsets.at(0).size()==400&&pulse&&pulse->matched.size()==400&&pulse->event_support==1.,
+         "event support must count the final matches, not the initial lag fit");
+}
+void interrupted_clock_controls(){
+ const Checkpoint none;WorkPoll poll(none);
+ const auto train=[](unsigned first,unsigned shift,unsigned period){
+  std::vector<Event> ev;
+  for(unsigned i=0;i<first;++i)ev.push_back({200+8000*i,1.,{}});
+  for(unsigned i=0;i<20;++i)ev.push_back({136200+shift+period*i,1.,{}});
+  return ev;
+ };
+ const auto fit=[&](const std::vector<Event>& ev){
+  return frontend_trial::interrupted_clock(ev,8010.,sr,80,poll);
+ };
+ const auto restarted=fit(train(12,1540,8000));
+ require(restarted.period==8000.&&!restarted.changed,"phase reset must not bias the measured slope");
+ const auto changed=fit(train(12,1540,7800));
+ require(changed.changed&&changed.period==0.,"two supported tempos cannot be averaged");
+ const auto unchanged=[&](const std::vector<Event>& ev){
+  const auto r=fit(ev);return !r.changed&&r.period==0.;
+ };
+ require(unchanged(train(12,0,8000))&&unchanged(train(12,160,8000)),
+         "keep original fit when phase agrees within timestamp precision");
+ require(unchanged(train(7,1540,7800)),"short section cannot decide tempo");
+ auto missing=train(12,1540,7800);missing.erase(missing.begin()+19);
+ require(unchanged(missing),"a skipped attack is not a continuous clock");
+ auto shifted=train(12,1540,7800);shifted[5].frame+=360;
+ require(unchanged(shifted),"irregular attacks cannot establish a second tempo");
+ auto invalid=train(12,1540,8000);invalid[5].frame=invalid[4].frame;
+ require(unchanged(invalid),"duplicate timestamps cannot supply a second slope");
+}
 void onset_controls(){
  for(double bpm:{90.,120.}){
   const unsigned n=unsigned(std::ceil((24.-.2)*bpm/60.));
@@ -81,5 +157,5 @@ void onset_controls(){
  }
 }
 }
-int main(){try{phase_controls();onset_controls();std::cout<<"TOTAL "<<passed<<" PASS / 0 FAIL\n";return 0;}
+int main(){try{phase_controls();refined_clock_controls();interrupted_clock_controls();onset_controls();std::cout<<"TOTAL "<<passed<<" PASS / 0 FAIL\n";return 0;}
 catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

@@ -18,7 +18,7 @@ jobs:
     runs-on: windows-2025-vs2026
     timeout-minutes: 120
     env:
-      V3_ENGINE_SHA: 28c9561683f74f6dfeae3a687db984c9f919477e
+      V3_ENGINE_SHA: 844c50b6c6815609e1ca90da53fb5c26becf5d13
     steps:
       - name: Checkout exact pushed qualification commit
         uses: actions/checkout@v4
@@ -34,7 +34,7 @@ jobs:
           if ($env:GITHUB_REF -cne 'refs/heads/work/smart-tempo-v3-qualification') { throw 'Wrong qualification branch' }
           if ($expected -notmatch '^[0-9a-f]{40}$' -or $expected -cne $actual) { throw "Exact source checkout mismatch: expected $expected, got $actual" }
           $tree = ((git rev-parse 'HEAD:tests/v3_shadow') | Out-String).Trim().ToLowerInvariant()
-          if ($tree -cne 'b234971ba7a9fd6a8d68902df43ca14c0b0d5109') { throw "v3 source subtree differs from reviewed pin: $tree" }
+          if ($tree -cne '6c4dccaa9e8150d6eede93b131f5ae1245ae8a19') { throw "v3 source subtree differs from reviewed pin: $tree" }
           Write-Host "SMART_TEMPO_QUALIFICATION_SHA=$actual"
           Write-Host "SMART_TEMPO_ENGINE_SHA=$env:V3_ENGINE_SHA"
           Write-Host "SMART_TEMPO_ENGINE_SUBTREE=$tree"
@@ -58,6 +58,23 @@ jobs:
             $targetHash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash
             if ($sourceHash -cne $targetHash) { throw 'Qualification-only diagnostics overlay verification failed' }
             Write-Host ("SMART_TEMPO_DIAGNOSTIC_OVERLAY_SHA256=" + $sourceHash)
+          }
+
+          # Apply only the synchronous preview observer and serializer hooks
+          # after the pristine donor subtree check. Normalize CRLF patch text.
+          $patch = Join-Path $env:RUNNER_TEMP 'preview_capture.patch'
+          $diff = [IO.File]::ReadAllText((Resolve-Path 'tests/v3_qualification/preview_capture.patch').Path)
+          [IO.File]::WriteAllText($patch, $diff.Replace([string][char]13, ''), [Text.UTF8Encoding]::new($false))
+          git apply --index --whitespace=error $patch
+          if ($LASTEXITCODE -ne 0) { throw 'Preview observer patch does not match the reviewed capture' }
+          $adapted = @{
+            'rhythm_native_capture.hpp' = '621ea9a2c3ca0b232fa653fdbe2dfb6a2a59cacd'
+            'rhythm_host_receipt.hpp' = '306c33abe58b4f79db8ff7ab2222694302ceffb5'
+          }
+          foreach ($file in $adapted.Keys) {
+            $blob = git hash-object "tests/v3_shadow/$file"
+            if ($LASTEXITCODE -ne 0 -or $blob -cne $adapted[$file]) { throw "Preview overlay differs for $file" }
+            Write-Host "SMART_TEMPO_PREVIEW_OVERLAY=$file;$blob"
           }
 
       - name: Set up Python
@@ -124,6 +141,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Shared P7 research receipt controls failed' }
           & $env:V3_PYTHON_EXE -m unittest discover -s tests -p 'test_v3_music_native.py' -v
           if ($LASTEXITCODE -ne 0) { throw 'Music shard contracts failed' }
+          & $env:V3_PYTHON_EXE -m unittest discover -s tests/v3_shadow -p 'test_music_terminal_composition.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Original label-free preview replay controls failed' }
+          & $env:V3_PYTHON_EXE -m unittest discover -s tests -p 'test_v3_preview_receipt.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Preview receipt controls failed' }
           $music = Join-Path $env:RUNNER_TEMP 'smart-tempo-v3-music-shard'
           & $env:V3_PYTHON_EXE tools/music_matrix_native.py --root $music --frozen (Join-Path $env:V3_CORPUS 'input_manifest.json') --header 'tests/v3_shadow/qualification_fixture_specs.hpp' --two-batches
           if ($LASTEXITCODE -ne 0) { throw 'Music shard input preparation failed' }
@@ -198,7 +219,7 @@ jobs:
         run: |
           $wtl = Join-Path $env:GITHUB_WORKSPACE 'wtl/Include'
           $env:INCLUDE = $wtl + ';' + $env:INCLUDE
-          $env:CL = '/Zc:twoPhase- /DST3_TRIAL_PHASE /I"' + $wtl + '" ' + $env:CL
+          $env:CL = '/Zc:twoPhase- /DST3_TRIAL_PHASE /DST3_PREVIEW_REFINED_CLOCK /I"' + $wtl + '" ' + $env:CL
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
           $msbuild = @(& $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe')[0]
           if (-not $msbuild -or -not (Test-Path $msbuild)) { throw 'MSBuild is unavailable' }
@@ -386,6 +407,8 @@ jobs:
               ./tests/run_smart_tempo_v3_native_probe.ps1 -Architecture $arch -ComponentDll "build/v3-host/$arch/foo_smart_tempo.dll" -CorpusRoot $corpus -OutputPath (Join-Path $corpus "music-v3-$arch.json") -EngineSha $env:V3_ENGINE_SHA -MusicManifestSha $sha
             }
           }
+          & $env:V3_PYTHON_EXE tools/audit_smart_tempo_v3_preview.py --root $env:V3_MUSIC_CORPUS --run-id $env:GITHUB_RUN_ID --attempt $env:GITHUB_RUN_ATTEMPT --qualification-sha $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Final native preview replay or menu parity rejected' }
           & $env:V3_PYTHON_EXE tools/score_smart_tempo_v3_music_batch.py --root $env:V3_MUSIC_CORPUS --v3-only --run-id $env:GITHUB_RUN_ID --attempt $env:GITHUB_RUN_ATTEMPT --qualification-sha $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { throw 'Independent native V3 musical evidence rejected' }
 

@@ -5,12 +5,15 @@
 #error "isolated synthetic v3 host probe only"
 #endif
 #if defined(SMART_TEMPO_V3_LEGACY_COMPARATOR)
-#if defined(ST3_TRIAL_PHASE) || defined(ST3_TRIAL_ONSETS) || defined(ST3_TRIAL_LATE)
+#if defined(ST3_TRIAL_PHASE) || defined(ST3_PREVIEW_REFINED_CLOCK) || defined(ST3_TRIAL_ONSETS) || defined(ST3_TRIAL_LATE)
 #error "Legacy comparator must not compile research front-end flags"
 #endif
 #else
-#if !defined(ST3_TRIAL_PHASE) || defined(ST3_TRIAL_ONSETS) || defined(ST3_TRIAL_LATE)
-#error "R01 native probe requires phase repair only"
+#if !defined(ST3_TRIAL_PHASE) || ST3_TRIAL_PHASE != 1 || !defined(ST3_PREVIEW_REFINED_CLOCK) || ST3_PREVIEW_REFINED_CLOCK != 1
+#error "R01 native preview requires the product phase and refined clock switches"
+#endif
+#if defined(ST3_TRIAL_ONSETS) || defined(ST3_TRIAL_LATE) || defined(ST3_TRIAL_ROLE_CONTEXT)
+#error "R01 native preview forbids experimental onset, late and role overrides"
 #endif
 #endif
 #include "../../src/foo_smart_tempo/stdafx.h"
@@ -125,7 +128,7 @@ void CALLBACK run(HWND,UINT,UINT_PTR timer,DWORD){
    // attests the front-end of this immutable synthetic capture.
    if(complete.size()<3||complete.front()!='{'||complete[complete.size()-2]!='}'||complete.back()!='\n')
     throw std::invalid_argument("R01 host receipt object");
-   std::string tagged="{\"frontend_arm\":\"R01\",";
+   std::string tagged="{\"frontend_arm\":\"R01_REFINED_CLOCK\",";
    tagged.append(complete,1,std::string::npos);
    publish_at(final,tagged);
 #endif

@@ -1,6 +1,7 @@
 #include "rhythm_pulse_research.hpp"
 #include "rhythm_single_grid_role.hpp"
 #include "rhythm_grid_terminal_trial.hpp"
+#include "rhythm_preview.hpp"
 #include <iostream>
 using namespace smart_tempo::rhythm_pulse_research;
 int main(){unsigned n=0;
@@ -135,6 +136,110 @@ int main(){unsigned n=0;
  check(!roles::changes({.8,.8,.4,0},{.4,.4,.8,.8}),"missing quarter is not a transition");
  rejected=false;try{(void)role_profiles(broken);}catch(const std::invalid_argument&){rejected=true;}
  check(rejected,"nonfinite observed role evidence rejected");
+ namespace preview=smart_tempo::rhythm_preview;
+ // Density changes use measured bins only. A partial/gapped run cannot
+ // connect two unrelated halves, and no competing octave means no veto.
+ auto density=[&](std::initializer_list<unsigned> counts,bool rival=true){
+  std::vector<SectionCandidate> profile{{slow.id,slow.bpm,{}}};
+  Frame begin=0;
+  for(unsigned n:counts){
+   SectionPulse bin{};bin.span={begin,begin+rate*6};begin=bin.span.end;
+   bin.observed=n;bin.matched=bin.weighted_matched=std::min(n,12u);
+   profile[0].bins.push_back(bin);
+  }
+  if(rival)profile.push_back({fast.id,fast.bpm,{}});
+  return preview::density_switch(profile,slow.id,slow.bpm,rate);
+ };
+ check(density({12,12,24,24})&&density({24,24,12,12}),"two sustained regimes veto the single pulse in either direction");
+ check(density({4,6,12,12,24,24,3}),"sustained density change inside longer audio");
+ check(!density({12,12,24})&&!density({12,12,24,12})&&!density({24,24,0,12,12}),"short fill or silent gap cannot prove transition");
+ check(!density({12,12,24,24},false)&&!density({12,12,12,12}),"require octave rival and changed density");
+ // The same slower pulse dominates around a long break, but two
+ // matches in the interrupted bin cannot release a replacement.
+ std::vector<WeightedEvent> around;
+ auto interrupted_fast=fast,interrupted_slow=slow;
+ interrupted_fast.matched.clear();interrupted_slow.matched.clear();
+ for(std::size_t i=0;i<events.size();++i){
+  auto t=events[i].frame;
+  if(t>=7*rate&&t<12*rate)continue;
+  around.push_back(events[i]);interrupted_fast.matched.push_back(t);
+  if(i%2==0)interrupted_slow.matched.push_back(t);
+ }
+ std::vector<SectionCandidate> interrupted{
+  {fast.id,fast.bpm,section_profile(interrupted_fast,around,span,rate)},
+  {slow.id,slow.bpm,section_profile(interrupted_slow,around,span,rate)}};
+ check(!section_preference(interrupted,fast.id,rate)&&preview::sparse_octave_conflict(interrupted,fast.id,rate),
+       "persistent octave conflict around a break can only veto");
+ check(!preview::sparse_octave_conflict(sparse,fast.id,rate)&&!preview::sparse_octave_conflict(choices,fast.id,rate),
+       "sparse support alone or continuous audio does not establish a gap");
+ auto other=interrupted;other[1].bins.back().matched_energy*=.25;
+ check(!preview::sparse_octave_conflict(other,fast.id,rate),"contrary evidence after break blocks octave veto");
+ other=interrupted;other[0].bins[1].weighted_matched--;
+ check(!preview::sparse_octave_conflict(other,fast.id,rate),"need complete observed anchor clock");
+ cancelled=false;
+ try{(void)preview::sparse_octave_conflict(interrupted,fast.id,rate,[]{throw Cancelled{};});}catch(const Cancelled&){cancelled=true;}
+ check(cancelled,"cancellable sparse section review");
+ // A missing event cannot be filled in or shared between observations.
+ const Checkpoint band_checkpoint{};WorkPoll band_poll(band_checkpoint);
+ std::vector<Event> band_events;
+ for(auto t:fast.matched)band_events.push_back({t,1.,{}});
+ check(preview::project_band(slow,band_events,400,band_poll)==slow.matched,"exact projection on observed clock");
+ auto shifted=slow;
+ for(auto& t:shifted.matched)t+=560;
+ check(preview::project_band(shifted,band_events,720,band_poll)==slow.matched&&
+       preview::project_band(shifted,band_events,400,band_poll).empty(),"band delay never loosens selected-source matching");
+ auto ambiguous=band_events;ambiguous.insert(ambiguous.begin()+1,{band_events.front().frame+160,1.,{}});
+ check(preview::project_band(slow,ambiguous,400,band_poll).empty(),"two raw events in window are ambiguous");
+ auto reused=slow;reused.matched.insert(reused.matched.begin()+1,slow.matched.front()+160);
+ check(preview::project_band(reused,band_events,400,band_poll).empty(),"cannot reuse the same raw onset");
+ auto lost=slow;lost.matched.erase(lost.matched.begin()+8);
+ check(preview::repeated_intervals(slow,span.end,rate,band_poll)&&
+       !preview::repeated_intervals(lost,span.end,rate,band_poll),"short missing beat cannot count as long interruption");
+ check(preview::repeated_intervals(gap,span.end,rate,band_poll),"integer gap keeps observed phase");
+ auto displaced=gap;for(auto& t:displaced.matched)if(t>rate*12)t+=2000;
+ check(!preview::repeated_intervals(displaced,span.end,rate,band_poll),"post-gap phase change blocks band veto");
+ // Two regions with real alternating attacks. The gap itself is never
+ // counted as support for either the pulse or the subdivision.
+ std::vector<Event> phrase_events;
+ for(auto t:interrupted_fast.matched)phrase_events.push_back({t,1.,{}});
+ const std::vector<Span> regions{{0,rate*7},{rate*12,span.end}};
+ const auto confirmed=[&](const auto& raw,const auto& beat,const auto& sub){
+  return preview::subdivided_sections(raw,beat,sub,regions,rate,band_poll);
+ };
+ check(confirmed(phrase_events,interrupted_slow,interrupted_fast),"corroborated phrases preserve a measured beat");
+ auto fewer=interrupted_fast;fewer.matched.erase(fewer.matched.begin()+3);
+ auto incomplete=phrase_events;incomplete.erase(incomplete.begin()+3);
+ check(!confirmed(incomplete,interrupted_slow,fewer),"one unobserved midpoint blocks pause recovery");
+ auto shifted_phrase=interrupted_slow;shifted_phrase.matched.pop_back();
+ check(!confirmed(phrase_events,shifted_phrase,interrupted_fast),"cannot omit final beat witness");
+ auto extra=phrase_events;extra.insert(extra.begin()+1,{2800,1.,{}});
+ check(confirmed(extra,interrupted_slow,interrupted_fast),"a finer subdivision can also be measured");
+ extra[1].frame+=400;
+ check(!confirmed(extra,interrupted_slow,interrupted_fast),"unrelated intervening attack blocks recovery");
+ extra=phrase_events;extra.insert(extra.begin()+28,{rate*9,1.,{}});
+ check(!confirmed(extra,interrupted_slow,interrupted_fast),"a gap cannot hide a raw attack");
+ auto drift_test=[&](const Pulse& p){
+  return preview::opposing_drift(p.bpm,rate,p.matched.size(),[&](std::size_t i){return p.matched[i];},band_poll);
+ };
+ auto drifting=interrupted_slow;
+ for(std::size_t i=0;i<drifting.matched.size();++i)
+  drifting.matched[i]=i<14?800+i*7970:rate*12+800+(i-14)*8030;
+ check(drift_test(drifting),"small opposite timing errors accumulate across phrases");
+ check(!drift_test(displaced),"phase reset without drift stays eligible");
+ drifting.matched[5]+=500;
+ check(!drift_test(drifting),"a displaced attack cannot prove sustained drift");
+ std::vector<Frame> three,two;
+ for(Frame i=0;i<96;++i){
+  if(i%2==0)three.push_back(i);
+  if(i%3==0)two.push_back(i);
+ }
+ check(preview::interlocking(three,two,96,64,band_poll),"two interlocking bands cover their clock");
+ check(!preview::interlocking(three,two,96,65,band_poll)&&
+       !preview::interlocking(three,three,96,48,band_poll)&&
+       !preview::interlocking(three,two,192,64,band_poll),"uncovered, identical or one-sided bands do not veto");
+ cancelled=false;
+ try{(void)preview::band_conflict({},fast,false,[]{throw Cancelled{};});}catch(const Cancelled&){cancelled=true;}
+ check(cancelled,"band comparison honours cancellation before reading capture");
  namespace terminal=smart_tempo::rhythm_grid_terminal_trial;
  check(!terminal::section_veto(choices,slow.id,rate),"terminal grid keeps corroborated slower source");
  check(terminal::section_veto(choices,fast.id,rate),"terminal grid vetoes stronger octave rival");

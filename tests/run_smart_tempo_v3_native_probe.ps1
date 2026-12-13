@@ -203,7 +203,7 @@ foreach ($row in $manifest.fixtures) {
   $expectedNames=@($name,('receipt-{0:D3}.json' -f $index)) | Sort-Object
   if (Compare-Object $names $expectedNames) { throw "Unexpected file/metadata/CUE output in isolated fixture directory at index $index" }
   $result=Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json -AsHashtable
-  if ($Variant -ceq 'v3' -and (-not $result.Contains('frontend_arm') -or $result['frontend_arm'] -cne 'R01')) { throw 'Native v3 front-end arm mismatch' }
+  if ($Variant -ceq 'v3' -and (-not $result.Contains('frontend_arm') -or $result['frontend_arm'] -cne 'R01_REFINED_CLOCK')) { throw 'Native v3 front-end arm mismatch' }
   if ($Variant -ceq 'legacy' -and $result.Contains('frontend_arm')) { throw 'Legacy comparator emitted V3 front-end arm' }
   if ($null -eq $resource) { throw 'Missing live native host resource observation' }
   $resource.decode_frames=[long]$result['decoded']

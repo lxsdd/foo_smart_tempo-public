@@ -1,0 +1,88 @@
+"""Mutation and sequencing controls for the audited final read-only preview."""
+import copy
+from pathlib import Path
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import audit_smart_tempo_v3_preview as preview
+
+
+class PreviewReceipt(unittest.TestCase):
+    def setUp(self):
+        self.key = (4, 32769, 3)
+        self.other = (4, 32769, 7)
+        self.matches = {self.key: [128, 8128, 16128], self.other: [128, 12128, 24128]}
+        self.scalar = [*self.key, 120.0000001]
+        self.layer = [*self.other, 80.]
+        self.pair = [(self.key, self.scalar[3]), (self.other, self.layer[3])]
+        self.evidence = dict(route="base", scalar=None, layers=None)
+        self.hold = dict(route="base", source=None, bpm=None)
+
+    def test_exact_scalar_even_when_the_display_rounds_both_values_to_120(self):
+        d = dict(route="pause_consensus", source=list(self.key), bpm=self.scalar[3])
+        e = dict(self.evidence, route=d["route"], scalar=self.scalar)
+        row = preview.verify_decision(e, d, None, self.matches)
+        self.assertEqual(preview.menu_fields(row), [120., "V3 preview | pause_consensus | view 4 | source 32769:3"])
+        for bad in (dict(e, route="base"), dict(e, scalar=None), dict(e, layers=[self.scalar, self.layer]),
+                    dict(e, scalar=[*self.key, 120.]), dict(e, scalar=[*self.other, self.scalar[3]]),
+                    dict(e, scalar=[True, *self.scalar[1:]]), dict(e, scalar=[*self.key, float("nan")])):
+            with self.assertRaises(ValueError):
+                preview.verify_decision(bad, d, None, self.matches)
+        with self.assertRaises(ValueError):
+            preview.verify_decision(e, d, None, {})
+
+    def test_no_scalar_or_layer_on_hold(self):
+        h = preview.verify_decision(self.evidence, self.hold, None, self.matches)
+        self.assertIsNone(h["matched_sha256"])
+        h.update(status="variable_research", reason="base_unchanged")
+        self.assertEqual(preview.menu_fields(h), [None, "V3 baseline preview | hold variable | reason base_unchanged"])
+        for e in (dict(self.evidence, scalar=self.scalar), dict(self.evidence, layers=[]),
+                  dict(self.evidence, route="grid_veto")):
+            with self.assertRaises(ValueError):
+                preview.verify_decision(e, self.hold, None, self.matches)
+
+    def test_layer_provenance_order_and_paired_frame_witness(self):
+        e = dict(self.evidence, layers=[self.scalar, self.layer])
+        row = preview.verify_decision(e, self.hold, self.pair, self.matches)
+        self.assertEqual(preview.menu_fields(row), [None, "V3 preview | layers 32769:3 32769:7 | bpm 120.00 80.00"])
+        for layers in (None, [], [self.scalar], [self.layer, self.scalar],
+                       [self.scalar, self.scalar], [self.scalar, [*self.other, 80.001]]):
+            with self.assertRaises(ValueError):
+                preview.verify_decision(dict(e, layers=layers), self.hold, self.pair, self.matches)
+        row.update(status="ambiguous", reason="recovery_conflict", active_regions=0, flux_events=0)
+        preview.compare(row, row)
+        altered = copy.deepcopy(row)
+        altered["layers"][0][2] += 1
+        for bad in (altered, dict(row, layers=None), dict(row, matched_sha256="0"*64),
+                    dict(row, flux_events=1), dict(row, reason="base_unchanged")):
+            with self.assertRaises(ValueError):
+                preview.compare(row, bad)
+
+    def test_score_distinguishes_layers_abstentions_and_unsafe_scalars(self):
+        cases = preview.bridge.matrix.cases()
+        e = self.evidence
+        self.assertEqual(preview.classify(cases[0], e), "held")
+        self.assertEqual(preview.classify(cases[600], e), "lost_layers")
+        self.assertEqual(preview.classify(cases[800], e), "non_scalar_hold")
+        for i in (600, 800):
+            self.assertEqual(preview.classify(cases[i], dict(e, scalar=[*self.key, 72.])), "unsafe_scalar")
+        for z, kind in ((72., "correct_layers"), (72.201, "wrong_layers")):
+            self.assertEqual(preview.classify(cases[600], dict(e, layers=[[*self.key, 48], [*self.other, z]])), kind)
+
+    def test_exact_observer_on_existing_gate_before_separate_score(self):
+        yaml = (ROOT / ".github/workflows/smart-tempo-v3-qualification.yml").read_text()
+        patch = (ROOT / "tests/v3_qualification/preview_capture.patch").read_text()
+        self.assertLess(yaml.index("v3 source subtree differs"), yaml.index("git apply --index"))
+        self.assertIn("git hash-object", yaml)
+        self.assertLess(yaml.index("git apply --index"), yaml.index("Build isolated v3 probe"))
+        steps = yaml.split("Run first ten balanced public musical shards through original v3 hosts", 1)[1]
+        self.assertLess(steps.index("-MusicManifestSha $sha"), steps.index("audit_smart_tempo_v3_preview.py"))
+        self.assertLess(steps.index("audit_smart_tempo_v3_preview.py"), steps.index("score_smart_tempo_v3_music_batch.py"))
+        self.assertIn("if ($LASTEXITCODE -ne 0) { throw 'Final native preview", steps)
+        self.assertNotIn("continue-on-error", steps)
+        self.assertLess(patch.index("rhythm_pause_trial::collect"), patch.index("rhythm_grid_research::collect"))
+        self.assertLess(patch.index("rhythm_grid_terminal_trial::collect"), patch.index("rhythm_preview::compose"))
+        self.assertIn("preview_receipt::write", patch)
+        self.assertNotIn("reference", patch)

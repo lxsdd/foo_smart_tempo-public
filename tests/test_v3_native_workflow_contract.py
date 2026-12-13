@@ -293,11 +293,11 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertNotIn("/DST3_TRIAL_ONSETS",build)
 
     def test_exact_reviewed_engine_commit_and_imported_subtree_are_pinned(self):
-        commit = "28c9561683f74f6dfeae3a687db984c9f919477e"
+        commit = "844c50b6c6815609e1ca90da53fb5c26becf5d13"
         self.assertIn(f"V3_ENGINE_SHA: {commit}", WORKFLOW)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', SCORECARD)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', RECEIPT_AUDIT)
-        self.assertIn("if ($tree -cne 'b234971ba7a9fd6a8d68902df43ca14c0b0d5109')", WORKFLOW)
+        self.assertIn("if ($tree -cne '6c4dccaa9e8150d6eede93b131f5ae1245ae8a19')", WORKFLOW)
 
     def test_r01_mode_is_compiled_only_into_native_v3_and_attested_by_host(self):
         step=WORKFLOW.split("Build isolated v3 probe DLLs for Win32 and x64",1)[1].split(
@@ -308,10 +308,16 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertIn("SMART_TEMPO_V3_R01_BUILD_ARCH",step)
         self.assertIn("!defined(ST3_TRIAL_PHASE)",PROBE_SOURCE)
         self.assertIn("defined(ST3_TRIAL_ONSETS)",PROBE_SOURCE)
-        self.assertIn("R01 native probe requires phase repair only",PROBE_SOURCE)
+        self.assertIn("R01 native preview requires the product phase and refined clock switches",PROBE_SOURCE)
+        self.assertIn("ST3_PREVIEW_REFINED_CLOCK != 1",PROBE_SOURCE)
+        self.assertIn("ST3_TRIAL_PHASE != 1",PROBE_SOURCE)
+        self.assertIn("defined(ST3_TRIAL_ROLE_CONTEXT)",PROBE_SOURCE)
+        self.assertIn("/DST3_TRIAL_PHASE /DST3_PREVIEW_REFINED_CLOCK",step)
+        self.assertEqual(WORKFLOW.count("/DST3_PREVIEW_REFINED_CLOCK"),1)
+        self.assertIn("R01_REFINED_CLOCK",RUNNER)
         self.assertIn("Legacy comparator must not compile research front-end flags",PROBE_SOURCE)
-        self.assertIn('frontend_arm\\":\\"R01',PROBE_SOURCE)
-        self.assertIn('PINNED_FRONTEND_ARM = "R01"',RECEIPT_AUDIT)
+        self.assertIn('frontend_arm\\":\\"R01_REFINED_CLOCK',PROBE_SOURCE)
+        self.assertIn('PINNED_FRONTEND_ARM = "R01_REFINED_CLOCK"',RECEIPT_AUDIT)
         self.assertIn('result.get("frontend_arm") != PINNED_FRONTEND_ARM',RECEIPT_AUDIT)
         self.assertIn("complete[complete.size()-2]!='}'",PROBE_SOURCE)
         self.assertIn("complete.back()!='\\n'",PROBE_SOURCE)

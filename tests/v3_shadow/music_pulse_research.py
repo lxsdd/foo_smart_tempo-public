@@ -20,6 +20,7 @@ import music_late_trial as late_trial
 import music_pause_trial as pause_trial
 import music_pause_conflict as active_conflict
 import music_role_context as roles
+import music_terminal_composition as composition
 
 ROOT=Path(__file__).resolve().parent
 
@@ -426,7 +427,11 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     p=subprocess.run([str(binary)],input=pcm,capture_output=True,timeout=90)
     if p.returncode or p.stderr:
         raise RuntimeError(f"{case[0]} analyzer failed: {p.stderr[-500:]!r}")
-    clean,terminal_rows=split_terminal_grid(p.stdout.decode("ascii"))
+    output=p.stdout.decode("ascii").splitlines()
+    partial=output.pop(1) if len(output)>1 and output[1].startswith("BASE_PARTIAL ") else None
+    preview=output.pop(1) if len(output)>1 and output[1].startswith("PREVIEW ") else None
+    frame_clean,frame_rows=composition.split_spectral_frames("\n".join(output)+"\n")
+    clean,terminal_rows=split_terminal_grid(frame_clean)
     text,role_rows=roles.split(clean)
     if (role_rows is not None)!=role_context_expected:
         raise ValueError("role comparison arm receipt mismatch")
@@ -438,25 +443,89 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     receipt,profile,actual,transition_witness,observed,trace,trial=admit_grid_research(text)
     terminal=admit_terminal_grid(terminal_rows,receipt,trial)
     late=None if late_rows is None else late_trial.admit(late_rows,receipt[0][0][2])
+    pause=None;active=None;role=None
+    if pause_rows is not None:
+        pause=pause_trial.admit(pause_rows,receipt[0][0][2],pcm)
+        active=active_conflict.admit_capture(active_rows,pause,receipt[0][0][2],
+                                             list(map(int,pause_rows[1].split()[2:])),pcm)
+        if role_rows is not None:
+            role=roles.admit(role_rows,pause,receipt[0][0][2],list(map(int,pause_rows[1].split()[2:])),active_rows)
+    elif role_rows is not None:
+        raise ValueError("role comparison requires original pause receipt")
+    views={}
+    clock=None
+    if late_rows is not None and not role_context_expected and receipt[0][0][0] is not None:
+        clock=list(map(int,pause_rows[1].split()[2:]))
+    frames=composition.admit_spectral_frames(frame_rows,receipt[0][0][2],active,active_rows,
+                                              frames=matrix.FRAMES,preview_clock=clock,views=views)
+    # Label-free composition happens before any matrix outcome evaluation.
+    composed=None if role_context_expected else composition.compose(
+        receipt,profile,actual,transition_witness,observed,terminal,pause=pause,active=active)
+    if late_rows is not None and not role_context_expected:
+        if partial not in ("BASE_PARTIAL 0","BASE_PARTIAL 1") or (
+                partial=="BASE_PARTIAL 1" and receipt[0][0][0] is not None):
+            raise ValueError("missing or inconsistent preview baseline state")
+        # Replay the exact product path before applying any reference labels.
+        expected_preview=composition.density_transition(
+            receipt[0][0][2],transition_witness,composed["p4p6_grid"],
+            rate=matrix.RATE,frames=matrix.FRAMES)["decision"]
+        expected_preview=composition.pause_octave_guard(expected_preview,composed)
+        expected_preview=composition.pause_consensus(expected_preview,receipt,pause,composed,
+            partial=="BASE_PARTIAL 1",frames,views,matrix.RATE,matrix.FRAMES)
+        expected_preview=composition.preview_conflicts(expected_preview,profile,pause,active,
+            receipt[0][0][2],frames,active_rows,matrix.RATE,matrix.FRAMES)
+        expected_preview=composition.band_conflict(expected_preview,receipt[0][0][2],frames,
+            views,matrix.RATE,matrix.FRAMES,active_rows if active["active_regions"] else None)
+        expected_preview=composition.guard_phrases(expected_preview,receipt[0][0][2],frames,
+            views,matrix.RATE,matrix.FRAMES)
+        expected_preview=composition.restart_guard(expected_preview,receipt[0][0][2],views,matrix.RATE)
+        composition.verify_preview(preview,expected_preview)
+    elif preview is not None or partial is not None:
+        raise ValueError("unexpected preview arm")
+    density=None
+    spectral=None
+    if composed is not None:
+        prior=composed["pause_correction"] or composed["p4p6_grid"]
+        density=composition.density_transition(receipt[0][0][2],transition_witness,prior,
+                                               rate=matrix.RATE,frames=matrix.FRAMES)
+        if active is not None:
+            spectral=composition.spectral_layer_veto(receipt[0][0][2],active,density["decision"],
+                                                      frames=frames,rate=matrix.RATE)
     row=evaluate_strict(case,receipt)
     if late is not None:
         row["late_trial"]=late_trial.score_case(case,late,receipt[0][0][2])
-    if pause_rows is not None:
-        pause=pause_trial.admit(pause_rows,receipt[0][0][2],pcm)
+    if pause is not None:
         row["pause_trial"]=pause_trial.score_case(case,pause,receipt[0][0][2])
-        row["active_conflict"]=active_conflict.admit_capture(active_rows,pause,receipt[0][0][2],
-                                                           list(map(int,pause_rows[1].split()[2:])),pcm)
-        if role_rows is not None:
-            row["role_guard"]=roles.admit(role_rows,pause,receipt[0][0][2],list(map(int,pause_rows[1].split()[2:])),active_rows)
-    elif role_rows is not None:
-        raise ValueError("role comparison requires original pause receipt")
+        row["active_conflict"]=active
+        if role is not None:
+            row["role_guard"]=role
     row["pcm_sha256"]=hashlib.sha256(pcm).hexdigest()
     section=evaluate_section(case,receipt,row,actual)
     transition=evaluate_transition(case,receipt,section,transition_witness,observed)
     result=conflicts.evaluate(case,receipt,trial,transition)
     base=receipt[0][0]
     outcome=matrix.outcome(case,(terminal["bpm"],"grid_terminal_trial" if terminal["route"]=="promote" else base[1],base[2]))
+    if preview is not None:
+        result["verified_preview"]={**expected_preview,"outcome":matrix.outcome(case,(
+            expected_preview["bpm"],expected_preview["route"],base[2]))["result"]}
     result["terminal_grid"]={**terminal,"before":row["baseline"]["result"],"after":outcome["result"]}
+    if composed is not None:
+        for name in ("baseline","p4p6","p4p6_grid","pause_correction"):
+            d=composed[name]
+            if d is not None:
+                d["outcome"]=matrix.outcome(case,(d["bpm"],d["route"],base[2]))["result"]
+        if (composed["baseline"]["bpm"]!=base[0] or
+            composed["p4p6"]["bpm"]!=transition["after"]["bpm"] or
+            composed["p4p6"]["outcome"]!=transition["after"]["result"]):
+            raise ValueError("composition disagrees with original P4/P6 ledger")
+        result["terminal_composition"]=composed
+        decision=density["decision"]
+        decision["outcome"]=matrix.outcome(case,(decision["bpm"],decision["route"],base[2]))["result"]
+        result["density_transition_trial"]=density
+        if spectral is not None:
+            decision=spectral["decision"]
+            decision["outcome"]=matrix.outcome(case,(decision["bpm"],decision["route"],base[2]))["result"]
+            result["spectral_layer_trial"]=spectral
     return row,profile,section,transition,fates.evaluate(case,receipt,trace,row["pcm_sha256"],transition["after"]["result"]),result
 
 def run_case(binary,case):
@@ -545,6 +614,10 @@ def report_baseline(captures,prospective_captures,expected):
     conflicts.summarize("prospective",[item for _,_,_,item in prospective_captures],prospective_transitions)
     summarize_terminal_grid("A0","original",[item for _,_,_,_,_,item in captures])
     summarize_terminal_grid("A0","prospective",[item for _,_,_,item in prospective_captures])
+    composition.summarize("A0","original",[item for _,_,_,_,_,item in captures])
+    composition.summarize("A0","prospective",[item for _,_,_,item in prospective_captures])
+    composition.summarize_density("A0","original",[item for _,_,_,_,_,item in captures])
+    composition.summarize_density("A0","prospective",[item for _,_,_,item in prospective_captures])
     for item in prospective_rows:
         print(json.dumps({"schema":"v3_music_prospective_stress_row_v1",**item},sort_keys=True,allow_nan=False))
     print(json.dumps(prospective_report,sort_keys=True,allow_nan=False))
