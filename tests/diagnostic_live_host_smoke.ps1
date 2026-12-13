@@ -183,10 +183,16 @@ $script:previewChecks=@(
   @(157.0, 'V3 baseline preview | view 0 | source 1:2'),
   @(144.0, 'V3 preview | section | view 0 | source 1:3'),
   @(144.0, 'V3 preview | metric_phase | view 4 | source 32769:3'),
-  @(168.0, 'V3 preview | section | view 0 | source 1:3')
+  @(168.0, 'V3 preview | section | view 0 | source 1:3'),
+  @(102.0, 'V3 baseline preview | view 0 | source 1:2'),
+  @(0.0, 'V3 preview | hold restart_tempo_change'),
+  @(0.0, 'V3 preview | hold restart_tempo_change'),
+  @(97.0, 'V3 baseline preview | view 0 | source 1:2'),
+  @(0.0, 'V3 preview | hold restart_tempo_change'),
+  @(179.0, 'V3 baseline preview | view 0 | source 1:2')
 )
 function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]$files,[int]$minimum,[string]$label,[switch]$RequireLowPulseCoverage,[switch]$RequireNoLowContinuousCoverage,[switch]$RequireLowUpperPreemptsContinuousCoverage,[switch]$RequireLowContinuousUnreachedCoverage,[switch]$RequireLowContinuousJitteredUnreachedCoverage,[switch]$RequireDecodedPolicySourceIdentity,[switch]$RequireSupplementalPolicyReadmission,[switch]$RequireNoSupplementalPolicyReadmission,[switch]$RequireRawSelectorCoverage,[switch]$RequireNoRawSelectorCoverage,[switch]$RequireRawReadmission,[switch]$V3Preview) {
-  $musicCase=$label -cmatch '^V3_AUDIO_([0-9]|1[0-9]|2[0-5])$'
+  $musicCase=$label -cmatch '^V3_AUDIO_([0-9]|[12][0-9]|3[01])$'
   if ($V3Preview -and (-not $V3HostSafety -or
       (-not $musicCase -and $label -cnotin @('V3_PREVIEW_PULSE','V3_PREVIEW_SILENCE','V3_PREVIEW_CUE')))) {
     throw 'Preview only permitted on exact PR45 public synthetic host scope'
@@ -1083,14 +1089,14 @@ try {
     # octave transitions, then a native octave conflict across a pause.
     # Also exercise two-channel 44.1/48 kHz media under a Unicode directory.
     python -B ./tests/v3_shadow/render_preview_cases.py $root
-    if ($LASTEXITCODE -ne 0 -or $script:previewChecks.Count -ne 26) { throw 'Preview music input contract failed' }
+    if ($LASTEXITCODE -ne 0 -or $script:previewChecks.Count -ne 32) { throw 'Preview music input contract failed' }
     for ($i=0;$i -lt $script:previewChecks.Count;$i++) {
       $folder=Join-Path $root ('audio-'+$i)
       if ($i -in @(9,10)) { $folder=Join-Path $folder ('St'+[char]0x00fc+'ck 1') }
       $wav=Join-Path $folder 'synthetic-oracle\preview-input.wav'
       Run-Case $installer $root $wav @($wav) 1 ('V3_AUDIO_'+$i) -V3Preview
     }
-    Write-Host ("SMART_TEMPO_V3_PRODUCT_PREVIEW_NO_WRITE_{0}=PASS;CASES=29;OBSERVATIONS=30" -f $Architecture)
+    Write-Host ("SMART_TEMPO_V3_PRODUCT_PREVIEW_NO_WRITE_{0}=PASS;CASES=35;OBSERVATIONS=36" -f $Architecture)
     Write-Host 'SMART_TEMPO_ORIGINAL_RELEASE_COMPARISON=NOT_RUN'
     return
   }

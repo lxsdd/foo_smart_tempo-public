@@ -64,6 +64,24 @@ def stereo_pcm(rate, tempo, seconds=37):
     return data
 
 
+# Restart the attacks at a fresh phase after the interruption. The lead
+# section can be shorter than the final one and have its own rate.
+def restart_pcm(first, second, seconds, gap, pos):
+    rate = 16000
+    data = bytearray(round(seconds * rate) * 2)
+    width = round(.048 * rate)
+    for begin, end, tempo in ((0, seconds * pos - gap / 2, first), (seconds * pos + gap / 2, seconds, second)):
+        n = 0
+        while begin + .242 + n * 60 / tempo < end:
+            start = round(rate * (begin + .242 + n * 60 / tempo))
+            gain = .42 if n % 4 == 0 else .30
+            for i in range(min(width, round(rate * end) - start)):
+                value = round(32767 * gain * math.exp(-5 * i / width) * math.sin(2 * math.pi * 91 * i / rate))
+                struct.pack_into("<h", data, 2 * (start + i), value)
+            n += 1
+    return data
+
+
 def write_case(folder, pcm, digest, channels, rate, frames):
     if len(pcm) != frames * channels * 2 or hashlib.sha256(pcm).hexdigest() != digest:
         raise ValueError("preview PCM identity")
@@ -119,6 +137,17 @@ def main(root):
     for i, (number, digest) in enumerate(metrical, start + len(continuous)):
         pcm = original.render(original.cases()[number])
         write_case(root / f"audio-{i}", pcm, digest, 1, 16000, 384000)
+
+    restarts = (
+        ((102, 102, 39, 3.5, 0.5), "970b51572c11284582d2f3cfeec92260742c6f861354515f3a27049358969257"),
+        ((83, 86.0, 32, 2.4, 0.33), "69d7a4fc6a12cef1b265378bde9151272d7dc3be2bb2e5268b24d4f5ed51b34a"),
+        ((97, 100.0, 32, 2.4, 0.33), "de8837e7d2aa6637cfa2395d8b8733b7d84eb16e24d2b2d06788a75368e5fe1a"),
+        ((97, 97, 38, 3.8, 0.57), "a7fbfdc77c2f1763e4253bb19357fd04d97a7ddf81ecc821d6789bfea130a01c"),
+        ((103, 106.0, 32, 2.4, 0.33), "12f890d880d70835bb166af09916d90c32793003d58af5fc0dbda672abca0422"),
+        ((179, 179, 32, 2.4, 0.33), "e6dd5b95c21b7962245a27423f7f06ad0ef7b666a7dba2888cdd38fd74b8e030"),
+    )
+    for i, (args, digest) in enumerate(restarts, start + len(continuous) + len(metrical)):
+        write_case(root / f"audio-{i}", restart_pcm(*args), digest, 1, 16000, args[2] * 16000)
 
 
 if __name__ == "__main__":

@@ -109,6 +109,34 @@ void refined_clock_controls(){
  require(board.onsets.at(0).size()==400&&pulse&&pulse->matched.size()==400&&pulse->event_support==1.,
          "event support must count the final matches, not the initial lag fit");
 }
+void interrupted_clock_controls(){
+ const Checkpoint none;WorkPoll poll(none);
+ const auto train=[](unsigned first,unsigned shift,unsigned period){
+  std::vector<Event> ev;
+  for(unsigned i=0;i<first;++i)ev.push_back({200+8000*i,1.,{}});
+  for(unsigned i=0;i<20;++i)ev.push_back({136200+shift+period*i,1.,{}});
+  return ev;
+ };
+ const auto fit=[&](const std::vector<Event>& ev){
+  return frontend_trial::interrupted_clock(ev,8010.,sr,80,poll);
+ };
+ const auto restarted=fit(train(12,1540,8000));
+ require(restarted.period==8000.&&!restarted.changed,"phase reset must not bias the measured slope");
+ const auto changed=fit(train(12,1540,7800));
+ require(changed.changed&&changed.period==0.,"two supported tempos cannot be averaged");
+ const auto unchanged=[&](const std::vector<Event>& ev){
+  const auto r=fit(ev);return !r.changed&&r.period==0.;
+ };
+ require(unchanged(train(12,0,8000))&&unchanged(train(12,160,8000)),
+         "keep original fit when phase agrees within timestamp precision");
+ require(unchanged(train(7,1540,7800)),"short section cannot decide tempo");
+ auto missing=train(12,1540,7800);missing.erase(missing.begin()+19);
+ require(unchanged(missing),"a skipped attack is not a continuous clock");
+ auto shifted=train(12,1540,7800);shifted[5].frame+=360;
+ require(unchanged(shifted),"irregular attacks cannot establish a second tempo");
+ auto invalid=train(12,1540,8000);invalid[5].frame=invalid[4].frame;
+ require(unchanged(invalid),"duplicate timestamps cannot supply a second slope");
+}
 void onset_controls(){
  for(double bpm:{90.,120.}){
   const unsigned n=unsigned(std::ceil((24.-.2)*bpm/60.));
@@ -129,5 +157,5 @@ void onset_controls(){
  }
 }
 }
-int main(){try{phase_controls();refined_clock_controls();onset_controls();std::cout<<"TOTAL "<<passed<<" PASS / 0 FAIL\n";return 0;}
+int main(){try{phase_controls();refined_clock_controls();interrupted_clock_controls();onset_controls();std::cout<<"TOTAL "<<passed<<" PASS / 0 FAIL\n";return 0;}
 catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

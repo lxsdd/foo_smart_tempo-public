@@ -58,6 +58,69 @@ inline PhaseFit fit_phase(const Events& ev,double period,WorkPoll& poll){
  const double score=phase_score(ev,period,phase[winner],poll);poll.check();
  return {score,phase[winner]};
 }
+// A long interruption can restart the phase. Fit a separate time origin
+// per uninterrupted train. Never assign beat numbers inside the break.
+// Require at least eight observed onsets per train and agreement to within
+// two timestamp hops. The independent slopes can also veto a single tempo.
+struct RunFit { double period=0; bool changed=false; };
+template<class Events>
+inline RunFit interrupted_clock(const Events& ev, double fitted, unsigned rate,
+                                std::size_t hop, WorkPoll& poll) {
+ poll.check();
+ if(ev.size()<16||!rate||!hop||!std::isfinite(fitted)||fitted<=0)return {};
+ const auto boundary=[&](std::size_t i){
+  return i==ev.size()||double(ev[i].frame-ev[i-1].frame)>=std::max(2.*rate,2.*fitted);
+ };
+ double xy=0,xx=0,fastest=std::numeric_limits<double>::max(),slowest=0;
+ std::size_t start=0;
+ for(std::size_t end=1;end<=ev.size();++end){
+  poll.tick();
+  if(end<ev.size()&&ev[end].frame<=ev[end-1].frame)return {};
+  if(!boundary(end))continue;
+  if((start==0&&end==ev.size())||end-start<8)return {};
+  // Center the ordinal within each run. Its sum is zero, so a restart
+  // offset cannot contribute to either the slope or the pooled estimate.
+  const double mid=.5*double(end-start-1);
+  double run_xy=0,run_xx=0;
+  for(std::size_t i=start;i<end;++i){
+   poll.tick();
+   const double x=double(i-start)-mid;
+   run_xy+=x*double(ev[i].frame-ev[start].frame);
+   run_xx+=x*x;
+  }
+  const double period=run_xy/run_xx;
+  if(!std::isfinite(period)||std::abs(period/fitted-1.)>.10)return {};
+  for(std::size_t i=start+1;i<end;++i){
+   poll.tick();
+   const double error=double(ev[i].frame-ev[start].frame)-double(i-start)*period;
+   if(std::abs(error)>std::min(2.*hop,.12*period))return {};
+  }
+  fastest=std::min(fastest,period);
+  slowest=std::max(slowest,period);
+  xy+=run_xy;xx+=run_xx;start=end;
+ }
+ // Same within-tempo tolerance as the local corroboration checks.
+ if(std::log(slowest/fastest)>.008)return {0,true};
+ const auto period=xy/xx;
+ if(!std::isfinite(period)||std::abs(period/fitted-1.)>.03)return {};
+ // Preserve a longer, more precise fit when both sides still have the
+ // same phase within timestamp resolution. Only a measured phase step
+ // justifies throwing away the baseline across the interruption.
+ bool restarted=false;
+ start=0;
+ for(std::size_t i=1;i<ev.size();++i){
+  poll.tick();
+  if(boundary(i)){
+   const double gap=double(ev[i].frame-ev[i-1].frame);
+   if(std::abs(std::remainder(gap,period))>2.*hop)restarted=true;
+   start=i;continue;
+  }
+  const double delta=double(ev[i].frame-ev[start].frame)-double(i-start)*period;
+  if(std::abs(delta)>std::min(2.*hop,.12*period))return {};
+ }
+ return {restarted?period:0,false};
+}
+
 // The lag histogram can drift by several cells on long recordings.
 // After the existing time fit, recover support only if the entire observed
 // onset sequence is a single unbroken clock. The measured period, source, phase

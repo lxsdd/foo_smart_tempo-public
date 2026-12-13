@@ -154,6 +154,7 @@ public:
                 case preview::Route::layers_veto:
                     diag_.error_reason = "Two rhythm layers persist across a pause. No single BPM.";
                     break;
+                case preview::Route::restart_change:
                 case preview::Route::transition_veto:
                 case preview::Route::density_veto:
                 case preview::Route::grid_veto:

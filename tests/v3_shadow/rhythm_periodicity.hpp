@@ -42,6 +42,12 @@ inline void append_run(ResearchResult& out,Span decoded,feature_detail::FeatureI
    // Refine from actual matched event time and integer cell index, not BPM labels.
    double sx=0,sy=0,sxx=0,sxy=0;for(auto m:matched){poll.tick();double y=double(m-matched.front());double x=std::round(y/period);sx+=x;sy+=y;sxx+=x*x;sxy+=x*y;}double n=matched.size(),d=n*sxx-sx*sx;double refined=d>0?(n*sxy-sx*sy)/d:period;if(!std::isfinite(refined)||refined<min_lag||refined>max_lag||std::abs(refined/period-1)>.03)refined=period;
 #if defined(ST3_TRIAL_PHASE) && defined(ST3_PREVIEW_REFINED_CLOCK)
+   // Correct the slope only when every observed event was already
+   // matched. Separate clocks cannot create a new candidate or beat.
+   if(matched.size()==ev.size()){
+    const auto fit=frontend_trial::interrupted_clock(ev,refined,rate,hop,poll);
+    if(fit.period>=min_lag&&fit.period<=max_lag&&std::abs(fit.period/period-1.)<=.03)refined=fit.period;
+   }
    // Opt-in only. A complete subdivision grid can still be double time.
    if(refined!=period)frontend_trial::confirm_refined_clock(ev,refined,best,matched,poll);
 #endif

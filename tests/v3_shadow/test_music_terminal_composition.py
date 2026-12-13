@@ -42,6 +42,24 @@ def active():
 
 
 class PreviewVerification(unittest.TestCase):
+    def test_restart_requires_two_distinct_measured_clocks(self):
+        from music_terminal_composition import restart_guard
+        key = (0, 1, 2)
+        decision = {"source": list(key), "bpm": 120., "route": "base"}
+        def check(first, second, source=decision):
+            return restart_guard(source, {key: 120.}, {0: first + second}, 16000)
+        first = [200 + 8000*i for i in range(12)]
+        changed = [132940 + 7800*i for i in range(20)]
+        held = {"bpm": None, "source": None, "route": "restart_tempo_change"}
+        self.assertEqual(check(first, changed), held)
+        self.assertEqual(check(first, changed, held), held)
+        self.assertEqual(check(first, [132940 + 8000*i for i in range(20)]), decision)
+        self.assertEqual(check(first[:7], changed), decision)
+        self.assertEqual(check(first, changed[:6] + changed[7:]), decision)
+        self.assertEqual(check(first, []), decision)
+        with self.assertRaises(ValueError):
+            restart_guard(decision, {key: 120.}, {}, 16000)
+
     def test_interlocking_bands_require_exact_coverage_and_source(self):
         low, mid = (1, 8193, 2), (2, 16385, 3)
         board = {C: 120., low: 120., mid: 80.}

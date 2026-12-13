@@ -312,6 +312,42 @@ def band_conflict(decision, board, matches, events, rate, extent, active_rows):
     return decision
 
 
+def restart_guard(decision, board, events, rate):
+    """Check all full-band attacks against separate least-squares clocks."""
+    if decision["source"] is None or decision["route"] != "base":
+        return decision
+    key = _source(board, decision["source"])
+    if key[0] != 0:
+        return decision
+    if key not in board or board[key] != decision["bpm"] or 0 not in events:
+        raise ValueError("restart clock provenance")
+    clock = events[0]
+    fitted = 60. * rate / board[key]
+    cuts = [i for i in range(1, len(clock))
+            if clock[i] - clock[i-1] >= max(2 * rate, 2 * fitted)]
+    if not cuts:
+        return decision
+    slopes = []
+    for lo, hi in zip([0] + cuts, cuts + [len(clock)]):
+        if hi - lo < 8:
+            return decision
+        times = clock[lo:hi]
+        n = len(times)
+        # Exact integer moments, independent of the C++ centered sums.
+        s = n * (n - 1) // 2
+        xx = n * (n - 1) * (2 * n - 1) // 6
+        xy = sum(i * t for i, t in enumerate(times))
+        period = (n * xy - s * sum(times)) / (n * xx - s * s)
+        if abs(period / fitted - 1) > .10 or any(
+                abs(t - times[0] - i * period) > min(2 * (rate // 200), .12 * period)
+                for i, t in enumerate(times)):
+            return decision
+        slopes.append(period)
+    if math.log(max(slopes) / min(slopes)) > .008:
+        return _decision(board, None, "restart_tempo_change")
+    return decision
+
+
 def verify_preview(line, decision):
     """Require the C++ preview to match the independent replay before scoring."""
     fields = line.split() if line else []

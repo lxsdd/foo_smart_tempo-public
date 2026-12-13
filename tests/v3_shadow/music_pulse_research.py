@@ -471,6 +471,7 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
             receipt[0][0][2],frames,active_rows,matrix.RATE,matrix.FRAMES)
         expected_preview=composition.band_conflict(expected_preview,receipt[0][0][2],frames,
             views,matrix.RATE,matrix.FRAMES,active_rows if active["active_regions"] else None)
+        expected_preview=composition.restart_guard(expected_preview,receipt[0][0][2],views,matrix.RATE)
         composition.verify_preview(preview,expected_preview)
     elif preview is not None:
         raise ValueError("unexpected preview arm")

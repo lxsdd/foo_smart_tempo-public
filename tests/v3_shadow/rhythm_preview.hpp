@@ -1,5 +1,6 @@
 #pragma once
 #include "rhythm_grid_terminal_trial.hpp"
+#include "rhythm_frontend_trial.hpp"
 #include "rhythm_pause_trial.hpp"
 #include <string_view>
 
@@ -12,7 +13,7 @@ namespace terminal = rhythm_grid_terminal_trial;
 
 enum class Route { base, section, metric_phase, strict_pulse, grid_promote,
                    transition_veto, grid_veto, density_veto, pause_veto, sparse_veto, layers_veto,
-                   band_layers, alternating };
+                   band_layers, alternating, restart_change };
 
 inline const char* name(Route via) {
     switch (via) {
@@ -23,6 +24,7 @@ inline const char* name(Route via) {
     case Route::metric_phase: return "metric_phase";
     case Route::strict_pulse: return "strict_pulse";
     case Route::grid_promote: return "grid_promote";
+    case Route::restart_change: return "restart_tempo_change";
     case Route::transition_veto: return "transition_veto";
     case Route::grid_veto: return "grid_veto";
     case Route::sparse_veto: return "sparse_octave_conflict";
@@ -399,6 +401,16 @@ inline Decision compose(const ShadowResult& r, const research::ResearchEvidence&
     if (out.source && out.route == Route::base) {
         const auto veto = band_conflict(r, measured_source(r, out.view, *out.source), !pause.roles.empty(), cp);
         if (veto != Route::base) return {veto, 0, std::nullopt, 0, std::nullopt};
+    }
+    if (out.source && out.route == Route::base && out.view == 0) {
+        // A shorter section may not have supplied any matches for the
+        // selected pulse. Check all measured full-band onsets, not just
+        // that pulse's matches. A disagreement can only withhold it.
+        WorkPoll poll(cp);
+        const auto& events = r.views.at(0).global.onsets.at(0);
+        const auto fit = frontend_trial::interrupted_clock(events, 60. * r.rate / out.bpm,
+                                                           r.rate, feature_geometry(r.rate).hop, poll);
+        if (fit.changed) return {Route::restart_change, 0, std::nullopt, 0, std::nullopt};
     }
     return out;
 }
