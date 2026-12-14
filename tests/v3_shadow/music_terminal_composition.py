@@ -293,6 +293,76 @@ def pause_consensus(decision, receipt, pause, composed, partial, matches, events
     return _decision(board, key, "pause_consensus")
 
 
+def displaced_beat_motif(bass, raw, matched, bpm, rate, extent):
+    """Positive timing witness from the actual two observed onset clocks."""
+    from bisect import bisect_left, bisect_right
+    if (not rate or len(bass) < 24 or len(raw) < len(bass) or
+            len(matched) < 12 or not math.isfinite(bpm) or not 30 <= bpm <= 360
+            or bass[-1] >= extent):
+        return False
+    period = 60. * rate / bpm
+    tol = 2 * max(1, rate // 200)
+    origin = bass[0]
+    if tol >= period / 8 or origin > period or extent - bass[-1] > 1.5 * period:
+        return False
+    phases, direction = [], 0
+    counts = [[0, 0], [0, 0]]
+    own = set(matched)
+    for i, t in enumerate(bass):
+        if t >= extent or i and t <= bass[i-1]:
+            return False
+        delta = t - origin - i * period
+        phase = 0
+        if abs(delta) > tol:
+            if abs(abs(delta) - period / 4) > tol:
+                return False
+            phase = 1 if delta > 0 else -1
+            if direction and direction != phase:
+                return False
+            direction = phase
+        phases.append(phase)
+        counts[int(t >= extent // 2)][int(bool(phase))] += 1
+        hits = raw[bisect_left(raw, max(0,t-tol)):bisect_right(raw,t+tol)]
+        if len(hits) != 1 or not phase and hits[0] not in own:
+            return False
+    if any(normal < 6 or shift < 2 or normal <= shift for normal,shift in counts):
+        return False
+    if not any(phases[n:] == phases[:-n] for n in range(2,9) if 3*n <= len(phases)):
+        return False
+    if (any(t >= extent or abs(math.remainder(t-origin,period/4)) > tol for t in raw)
+            or any(a >= b for a,b in zip(raw,raw[1:]))
+            or any(abs(math.remainder(t-origin,period)) > tol for t in matched)):
+        return False
+    return True
+
+
+def syncopated_clock(decision, receipt, trial, pause, partial, matches, events, rate, extent):
+    """Replay the new preview choice without reference labels."""
+    base, _, _, layers, unresolved = receipt[1]
+    bpm, reason, board = base
+    if (partial or bpm is not None or reason != "base_unchanged" or layers or not unresolved
+            or decision["source"] is not None or decision["route"] != "base"
+            or pause["gaps"] or trial is None or trial["strict"] is None or not trial["edges"]):
+        return decision
+    roles = trial.get("grid_roles")
+    if not roles or roles["source"] != trial["strict"] or not roles["profiles"] or roles["switches"]:
+        return decision
+    key = _source(board,trial["strict"])
+    if key[0] != 4 or set(matches) != set(board):
+        raise ValueError("displaced clock source or frame inventory")
+    if not displaced_beat_motif(events[1],events[4],matches[key],board[key],rate,extent):
+        return decision
+    ratios = [n/d for n in range(3,6) for d in range(2,n) if math.gcd(n,d)==1]
+    for k, value in board.items():
+        if k[0] not in (2,3,4) or not math.isfinite(value) or not 30 <= value <= 360:
+            continue
+        ratio = max(value,board[key])/min(value,board[key])
+        if (any(abs(math.log(ratio/r)) <= .015 for r in ratios)
+                and regular_intervals(matches[k],value,rate,extent)):
+            return decision
+    return _decision(board,key,"syncopated_clock")
+
+
 def opposing_drift(times, period, rate):
     """A phase reset is harmless. Opposite sustained rate errors are not."""
     ends = [i for i in range(1, len(times)) if times[i] - times[i-1] >= max(2 * rate, 2 * period)]

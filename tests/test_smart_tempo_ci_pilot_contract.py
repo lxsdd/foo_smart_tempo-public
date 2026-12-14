@@ -32,7 +32,10 @@ class PilotContract(unittest.TestCase):
         self.assertEqual(menu.decision(row, 17), 122.)
         self.assertEqual(menu.decision(dict(row,
             method="V3 preview | pause_consensus | view 4 | source 32769:3"), 17), 122.)
-        for change in (dict(method="V3 preview | pause_consensus | view 1 | source 8193:3"),
+        self.assertEqual(menu.decision(dict(row,
+            method="V3 preview | syncopated_clock | view 4 | source 32769:3"), 17), 122.)
+        for change in (dict(method="V3 preview | syncopated_clock | view 1 | source 8193:3"),
+                       dict(method="V3 preview | pause_consensus | view 1 | source 8193:3"),
                        dict(index="16"), dict(write_suppressed="0"), dict(bpm="nan"),
                        dict(method="V3 baseline preview | view 1 | source 1:3"),
                        dict(bpm="0.000000"), dict(method="V3 preview | hold alternating_bands"),

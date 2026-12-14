@@ -454,7 +454,8 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
         raise ValueError("role comparison requires original pause receipt")
     views={}
     clock=None
-    if late_rows is not None and not role_context_expected and receipt[0][0][0] is not None:
+    if late_rows is not None and not role_context_expected and (
+            receipt[0][0][0] is not None or trial is not None and trial['strict'] is not None):
         clock=list(map(int,pause_rows[1].split()[2:]))
     frames=composition.admit_spectral_frames(frame_rows,receipt[0][0][2],active,active_rows,
                                               frames=matrix.FRAMES,preview_clock=clock,views=views)
@@ -471,6 +472,8 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
             rate=matrix.RATE,frames=matrix.FRAMES)["decision"]
         expected_preview=composition.pause_octave_guard(expected_preview,composed)
         expected_preview=composition.pause_consensus(expected_preview,receipt,pause,composed,
+            partial=="BASE_PARTIAL 1",frames,views,matrix.RATE,matrix.FRAMES)
+        expected_preview=composition.syncopated_clock(expected_preview,receipt,trial,pause,
             partial=="BASE_PARTIAL 1",frames,views,matrix.RATE,matrix.FRAMES)
         expected_preview=composition.preview_conflicts(expected_preview,profile,pause,active,
             receipt[0][0][2],frames,active_rows,matrix.RATE,matrix.FRAMES)

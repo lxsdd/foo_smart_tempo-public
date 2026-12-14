@@ -411,6 +411,11 @@ def evaluate_controls(binary,analyze_pcm,jobs,projected,*,arm="R01",baseline=Non
                         witness["reason"] != "unique_role" or witness["source"] != decision["source"] or
                         prior_row["pause_gate"] != "hold_preserved"):
                     raise ValueError("compound pause consensus lacked an exact held source")
+            elif decision["route"] == "syncopated_clock":
+                # A separately replayed temporal proof may recover a held
+                # straight-clock control, never a compound or wrong scalar.
+                if (before != "hold" or prior_grid["route"] != "base" or after != "correct"):
+                    raise ValueError("compound displaced-clock decision lacked safe recovery")
             elif ((before == "correct" and after != "correct") or
                     (decision["source"] is not None and
                      (decision["source"], decision["bpm"]) != (prior_grid["source"], prior_grid["bpm"]))):

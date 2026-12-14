@@ -198,6 +198,26 @@ int main(){unsigned n=0;
  check(preview::repeated_intervals(gap,span.end,rate,band_poll),"integer gap keeps observed phase");
  auto displaced=gap;for(auto& t:displaced.matched)if(t>rate*12)t+=2000;
  check(!preview::repeated_intervals(displaced,span.end,rate,band_poll),"post-gap phase change blocks band veto");
+ // A measured displaced bass motif must remain one complete repeated
+ // clock; neither interpolation nor an off-grid event is allowed.
+ std::vector<Event> motif_bass,motif_raw;
+ Pulse motif_beat{};motif_beat.bpm=120.;
+ for(unsigned i=0;i<48;++i){
+  const Frame t=800+8000*i+(i%4==2?2000:0);
+  motif_bass.push_back({t,1.,{}});motif_raw.push_back({t,1.,{}});
+  if(t+4000<384000)motif_raw.push_back({t+4000,1.,{}});
+  if(i%4!=2)motif_beat.matched.push_back(t);
+ }
+ auto motif_test=[&](const auto& low,const auto& raw,const auto& beat){
+  return preview::displaced_beat_motif(low,raw,beat,384000,16000,band_poll);
+ };
+ check(motif_test(motif_bass,motif_raw,motif_beat),"repeated actual displaced bass clock");
+ auto motif_missing=motif_bass;motif_missing.erase(motif_missing.begin()+8);
+ check(!motif_test(motif_missing,motif_raw,motif_beat),"missing bass onset cannot be synthesized");
+ auto motif_foreign=motif_raw;motif_foreign.insert(motif_foreign.begin()+1,{1700,1.,{}});
+ check(!motif_test(motif_bass,motif_foreign,motif_beat),"independent off-grid onset blocks selection");
+ auto motif_unbound=motif_beat;motif_unbound.matched.erase(motif_unbound.matched.begin());
+ check(!motif_test(motif_bass,motif_raw,motif_unbound),"normal beat must retain measured source");
  // Two regions with real alternating attacks. The gap itself is never
  // counted as support for either the pulse or the subdivision.
  std::vector<Event> phrase_events;
