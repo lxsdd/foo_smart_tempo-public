@@ -326,5 +326,166 @@ class PilotContract(unittest.TestCase):
         self.assertNotIn("MUSICAL_BPM_QUALITY=PASS", script)
 
 
+class OriginalPreviewCompareContract(unittest.TestCase):
+    """Synthetic parser and join controls only; no original/native measurements."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("original_preview_compare",
+            ROOT / "tools" / "compare_smart_tempo_original_preview.py")
+        cls.compare = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.compare)
+
+    def inputs(self):
+        import json
+        c = self.compare
+        records, manifests = [], []
+        for shard in range(10):
+            fixtures = []
+            for slot, case in enumerate(c.menu.plan(shard)):
+                index = 12 + shard*40 + slot
+                pcm = c.digest(("pcm"+case[0]).encode())
+                fixtures.append(dict(index=index, case_id=case[0],
+                    file=f"fixture_{index:03d}.wav",
+                    wav_sha256=c.digest(("wav"+case[0]).encode()), pcm16_sha256=pcm))
+                refs = c.menu.matrix.reference(case)
+                bpm = refs[0] if len(refs)==1 else None
+                if bpm is not None:
+                    method = "V3 preview | metric_phase | view 4 | source 32769:3"
+                elif refs:
+                    method = f"V3 preview | layers 32769:2 32769:3 | bpm {refs[0]:.2f} {refs[1]:.2f}"
+                else:
+                    method = "V3 baseline preview | hold variable | reason base_unchanged"
+                records.append([shard,slot,case[0],pcm,bpm,method])
+            manifests.append(json.dumps(dict(fixtures=fixtures)).encode())
+        data = [json.dumps(row,separators=(",",":")) for row in records]
+        pin = c.digest(("["+",".join(data)+"]").encode())
+        lines = ["SMART_TEMPO_EXACT_CHECKOUT_SHA="+"a"*40]
+        for arch in ("Win32","x64"):
+            lines.extend("V3_MENU_CAPTURE_"+arch+"="+line for line in data)
+            lines.append("V3_MENU_COMPLETE_"+arch+"=400;SHA256="+pin)
+        return ("\n".join(lines)+"\n").encode(), pin, records, manifests
+
+    def archive(self, manifests, *, mutation=None):
+        import io
+        import json
+        import zipfile
+        c = self.compare
+        report = b'{"fixture_only":true}'
+        report_sha = c.digest(report)
+        pilot = dict(label_style="filename", host_version="2.26.1.0",
+                     positive="PASS", negative="PASS", no_write="PASS")
+        state = dict(status="COMPLETE", verified_original_observations=800,
+                     sealed=dict(x86=400,x64=400), run_id="123",
+                     source_commit="b"*40, report_sha256=report_sha,
+                     hold_compatibility=dict(status="PASS"),
+                     pilot=dict(x86=pilot,x64=pilot))
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf,"w") as z:
+            def write(name,obj):
+                z.writestr(name,json.dumps(obj))
+            if mutation == "incomplete":
+                state["verified_original_observations"] = 799
+            write("state.json",state)
+            z.writestr("report-400.json",report)
+            for shard, manifest in enumerate(manifests):
+                prefix = f"shard-{shard:02d}/"
+                z.writestr(prefix+"input_manifest.json",manifest)
+                rows = json.loads(manifest)["fixtures"]
+                for arch in ("x86","x64"):
+                    root = prefix+arch+"/"
+                    write(root+"host.json",dict(host_version="2.26.1.0",no_auto_write=True))
+                    write(root+"host-result.json",dict(native_result=True,no_write=True,
+                                                      negative=False,terminal_count=40))
+                    files = [dict(file="C:\\synthetic\\"+f["file"],hash=f["wav_sha256"]) for f in rows]
+                    after = files
+                    if mutation=="no_write" and shard==0 and arch=="x86":
+                        after = files[:-1]
+                    write(root+"no-write.json",dict(files_before=files,files_after=after,
+                         metadata_db_before={"db":"same"},metadata_db_after={"db":"same"}))
+                    lines = []
+                    for fixture, case in zip(rows,c.menu.plan(shard)):
+                        refs = c.menu.matrix.reference(case)
+                        result = f"{2*refs[0]:.3f} BPM, confidence=98.0, uncertain=0" if len(refs)==1 else "no writable BPM"
+                        lines.append(f'foo_smart_tempo: [{fixture["file"]}] Final Output: '+result)
+                    if mutation=="duplicate" and shard==0 and arch=="x86":
+                        lines[-1] = lines[0]
+                    raw = ("\r\n".join(lines)+"\r\n").encode()
+                    z.writestr(root+"console.log",raw)
+                    z.writestr(root+"sealed/bulk-console.log",raw)
+                    z.writestr(root+"sealed/bulk-final.json",b"{}")
+        return buf.getvalue(), report_sha
+
+    def test_exact_native_menu_and_pair_join(self):
+        from unittest.mock import patch
+        c = self.compare
+        log,pin,records,manifests = self.inputs()
+        native = c.native_menu(log,"a"*40,pin)
+        self.assertEqual(native,dict(x86=records,x64=records))
+        with patch.object(c.menu,"PINS",tuple(c.digest(m) for m in manifests)):
+            data,report_sha = self.archive(manifests)
+            original = c.original_archive(data,c.digest(data),report_sha,"123","b"*40,native)
+        report = c.paired(original["x86"],native["x86"])
+        self.assertEqual(report["cases"],400)
+        self.assertEqual(report["totals"]["original"],dict(double=240,held_layers=80,non_scalar_hold=80))
+        self.assertEqual(report["totals"]["v3"],dict(correct=240,correct_layers=80,non_scalar_hold=80))
+        self.assertEqual(report["totals"]["transitions"]["double->correct"],240)
+
+    def test_native_menu_rejects_source_missing_and_changed_capture(self):
+        c = self.compare
+        log,pin,_,_ = self.inputs()
+        for bad in (log.replace(b"a"*40,b"b"*40,1),
+                    log.replace(b"V3_MENU_COMPLETE_x64=",b"OTHER=",1),
+                    log.replace(b"V3_MENU_CAPTURE_Win32=",b"OTHER=",1),
+                    log.replace(b"metric_phase",b"strict_pulse",1)):
+            with self.assertRaises(ValueError):
+                c.native_menu(bad,"a"*40,pin)
+
+    def test_original_rejects_incomplete_no_write_duplicate_and_wrong_audio(self):
+        from unittest.mock import patch
+        c = self.compare
+        log,pin,records,manifests = self.inputs()
+        native = c.native_menu(log,"a"*40,pin)
+        with patch.object(c.menu,"PINS",tuple(c.digest(m) for m in manifests)):
+            for change in ("incomplete","no_write","duplicate"):
+                data,report_sha = self.archive(manifests,mutation=change)
+                with self.assertRaises(ValueError):
+                    c.original_archive(data,c.digest(data),report_sha,"123","b"*40,native)
+            data,report_sha = self.archive(manifests)
+            with self.assertRaises(ValueError):
+                c.original_archive(data,"0"*64,report_sha,"123","b"*40,native)
+            with self.assertRaises(ValueError):
+                c.original_archive(data,c.digest(data),"0"*64,"123","b"*40,native)
+            native["x86"][0][3] = "0"*64
+            with self.assertRaises(ValueError):
+                c.original_archive(data,c.digest(data),report_sha,"123","b"*40,native)
+
+    def test_original_numeric_and_exact_extended_hold_grammar(self):
+        c = self.compare
+        head = b"foo_smart_tempo: [synthetic.wav] Final Output: "
+        files = {"synthetic.wav": "unused"}
+        self.assertEqual(c.original_terminal(head+b"120,5 BPM, confidence=98.0, uncertain=0",files),
+                         {"synthetic.wav":120.5})
+        hold = b'no writable BPM (existing BPM tag left unchanged), confidence=0.0, uncertain=1, policy_reason=mir_review_hold, decision_class=mir-review-hold, decision_note="Hodgkinson/MIR review hold: synthetic_reason"'
+        self.assertEqual(c.original_terminal(head+hold,files),{"synthetic.wav":None})
+        for bad in (b"0 BPM",b"NaN BPM",b"unrecognized",hold.replace(b"uncertain=1",b"uncertain=0")):
+            with self.assertRaises(ValueError):
+                c.original_terminal(head+bad,files)
+
+    def test_outcome_categories_are_not_conflated(self):
+        c = self.compare
+        cases = [(120,(),(120,),"correct"),(60,(),(120,),"half"),
+                 (240,(),(120,),"double"),(90,(),(120,),"wrong"),
+                 (None,(),(120,),"held"),(120,(),(120,80),"unsafe_scalar"),
+                 (None,(),(120,80),"held_layers"),
+                 (None,(120,80),(120,80),"correct_layers"),
+                 (None,(120,90),(120,80),"wrong_layers"),
+                 (None,(),(),"non_scalar_hold")]
+        for bpm,layers,refs,expected in cases:
+            self.assertEqual(c.classify(bpm,layers,refs),expected)
+
+
+
 if __name__ == "__main__":
     unittest.main()
