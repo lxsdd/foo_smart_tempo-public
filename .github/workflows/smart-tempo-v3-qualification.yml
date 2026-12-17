@@ -68,7 +68,7 @@ jobs:
           git apply --index --whitespace=error $patch
           if ($LASTEXITCODE -ne 0) { throw 'Preview observer patch does not match the reviewed capture' }
           $adapted = @{
-            'rhythm_native_capture.hpp' = '621ea9a2c3ca0b232fa653fdbe2dfb6a2a59cacd'
+            'rhythm_native_capture.hpp' = 'c665acc08517027429a3071c91e591fa97d6247d'
             'rhythm_host_receipt.hpp' = '306c33abe58b4f79db8ff7ab2222694302ceffb5'
           }
           foreach ($file in $adapted.Keys) {

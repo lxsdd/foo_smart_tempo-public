@@ -11,7 +11,7 @@ index d7731e5..306c33a 100644
   if(captured.grid_research){
    check();
 diff --git a/tests/v3_shadow/rhythm_native_capture.hpp b/tests/v3_shadow/rhythm_native_capture.hpp
-index 9491257..621ea9a 100644
+index 9491257..c665acc 100644
 --- a/tests/v3_shadow/rhythm_native_capture.hpp
 +++ b/tests/v3_shadow/rhythm_native_capture.hpp
 @@ -2,4 +2,5 @@
