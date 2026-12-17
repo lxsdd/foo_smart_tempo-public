@@ -44,7 +44,11 @@ int main(){try{
   evidence=smart_tempo::rhythm_pulse_research::collect_research(captured,raw,measured,checkpoint,&trace);
 #ifdef ST3_TRIAL_LATE
   late=smart_tempo::rhythm_late_selection::collect(captured,raw,measured,evidence,checkpoint);
+#ifdef ST3_TRIAL_ROLE_CONTEXT
   pause=smart_tempo::rhythm_pause_trial::collect(captured,raw,measured,evidence,checkpoint);
+#else
+  pause=smart_tempo::rhythm_pause_trial::collect(captured,raw,measured,evidence,checkpoint,true);
+#endif
   active_conflict=smart_tempo::rhythm_pause_conflict::collect(captured,pause,measured,evidence,checkpoint);
 #ifdef ST3_TRIAL_ROLE_CONTEXT
   role_guard=smart_tempo::rhythm_pause_conflict::compare_roles(captured,pause,evidence,checkpoint);

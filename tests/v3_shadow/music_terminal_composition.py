@@ -310,7 +310,7 @@ def pause_consensus(decision, receipt, pause, composed, partial, matches, events
                 return decision
     if (count != len(raw) or beat_count != len(beat) or sub_count != len(fast)):
         return decision
-    if octave or not continuous_phase:
+    if octave or not continuous_phase or any(g.get("contextual",False) for g in pause["gaps"]):
         if not local_phase or independent_compound_clock(
                 board, matches, key, rate, extent, allow_phase_reset=True):
             return decision

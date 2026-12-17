@@ -735,7 +735,9 @@ inline Decision compose(const ShadowResult& r, const research::ResearchEvidence&
             throw std::logic_error("preview partial pause provenance");
         // Preserve the independently qualified continuous-phase proof.
         // The extra rival gate is required only for newly admitted resets.
-        if (pause_consensus(r, pause, q, cp) ||
+        const bool contextual = std::any_of(pause.gaps.begin(),pause.gaps.end(),
+            [](const auto& g){return g.contextual;});
+        if ((!contextual && pause_consensus(r, pause, q, cp)) ||
             (pause_consensus(r, pause, q, cp, true) && !independent_compound_clock(r, q, cp, true)))
             select(Route::pause_consensus, 4, q.id, q.bpm);
     }
@@ -803,7 +805,7 @@ inline Decision evaluate(const ShadowResult& r, const FeatureRun& raw,
                          GlobalMeasurements& measured, const Checkpoint& cp) {
     research::AssessmentTrace trace;
     const auto evidence = research::collect_research(r, raw, measured, cp, &trace);
-    const auto pause = rhythm_pause_trial::collect(r, raw, measured, evidence, cp);
+    const auto pause = rhythm_pause_trial::collect(r, raw, measured, evidence, cp, true);
     const auto grid = rhythm_grid_research::collect(r, raw, measured, evidence, std::move(trace), cp);
     return compose(r, evidence, terminal::collect(r, raw, measured, evidence, grid, cp), pause, cp, &grid);
 }

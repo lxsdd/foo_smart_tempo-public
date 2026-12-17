@@ -179,6 +179,33 @@ int main(){unsigned n=0;
  cancelled=false;
  try{(void)preview::sparse_octave_conflict(interrupted,fast.id,rate,[]{throw Cancelled{};});}catch(const Cancelled&){cancelled=true;}
  check(cancelled,"cancellable sparse section review");
+ // Contextual quiet evidence uses three distinct measured attack windows,
+ // never a weaker global noise threshold or a single neighboring peak.
+ {
+  const auto geo=feature_geometry(rate);
+  FeatureRun quiet{{0,span.end},{}};
+  std::vector<Event> onset;
+  for(Frame t:{Frame(4.5*rate),Frame(5*rate),Frame(5.5*rate),Frame(6*rate),
+               Frame(10*rate),Frame(10.5*rate),Frame(11*rate),Frame(11.5*rate)})
+   onset.push_back({t,1.,{}});
+  for(Frame t=geo.fft_size/2;t+geo.fft_size/2<=span.end;t+=geo.hop){
+   double rms=.02;
+   for(const auto& e:onset)if(std::max(t,e.frame)-std::min(t,e.frame)<=geo.hop)
+    rms=(e.frame==6*rate||e.frame==10*rate)?.03:.30;
+   quiet.frames.push_back({t,{},rms});
+  }
+  check(smart_tempo::rhythm_pause_trial::find_gaps(quiet,onset,rate).empty(),"weak bordering attacks retain strict pause behavior");
+  const auto context=smart_tempo::rhythm_pause_trial::find_gaps(quiet,onset,rate,{},true);
+  check(context.size()==1&&context.front().contextual&&context.front().peak==.02&&
+        context.front().left==.30&&context.front().right==.30,"three distinct attacks on each side recover actual quiet interval");
+  auto loud=quiet;
+  for(auto& f:loud.frames)if(f.center>=8*rate&&f.center<9*rate)f.rms=.04;
+  check(smart_tempo::rhythm_pause_trial::find_gaps(loud,onset,rate,{},true).empty(),"context cannot hide audible interior");
+  auto single=quiet;
+  for(auto& f:single.frames)if(f.center<6*rate&&
+    std::max(f.center,Frame(4.5*rate))-std::min(f.center,Frame(4.5*rate))>geo.hop)f.rms=.02;
+  check(smart_tempo::rhythm_pause_trial::find_gaps(single,onset,rate,{},true).empty(),"one loud attack cannot establish a phrase reference");
+ }
  // A missing event cannot be filled in or shared between observations.
  const Checkpoint band_checkpoint{};WorkPoll band_poll(band_checkpoint);
  std::vector<Event> band_events;
