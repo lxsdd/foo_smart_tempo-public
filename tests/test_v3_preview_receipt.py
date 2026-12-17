@@ -120,5 +120,7 @@ class PreviewReceipt(unittest.TestCase):
         self.assertLess(replay.index("activity.admit_capture"), replay.index("composition.contextual_grid_recovery"))
         self.assertLess(replay.index("composition.contextual_grid_recovery"), replay.index("composition.syncopated_clock"))
         self.assertLess(replay.index("composition.syncopated_clock"), replay.index("composition.preview_conflicts"))
+        syncopation = replay.split("composition.syncopated_clock(", 1)[1].split("composition.preview_conflicts", 1)[0]
+        self.assertIn("matches, events, rate, extent, pcm=pcm)", syncopation)
         self.assertIn("preview_receipt::write", patch)
         self.assertNotIn("reference", patch)

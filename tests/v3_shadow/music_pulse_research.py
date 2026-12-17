@@ -481,7 +481,7 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
         expected_preview=composition.contextual_grid_recovery(expected_preview,receipt,pause,composed,
             partial=="BASE_PARTIAL 1",frames,views,matrix.RATE,matrix.FRAMES,active_rows)
         expected_preview=composition.syncopated_clock(expected_preview,receipt,trial,pause,
-            partial=="BASE_PARTIAL 1",frames,views,matrix.RATE,matrix.FRAMES)
+            partial=="BASE_PARTIAL 1",frames,views,matrix.RATE,matrix.FRAMES,pcm)
         expected_preview=composition.preview_conflicts(expected_preview,profile,pause,active,
             receipt[0][0][2],frames,active_rows,matrix.RATE,matrix.FRAMES)
         expected_preview=composition.band_conflict(expected_preview,receipt[0][0][2],frames,
