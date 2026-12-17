@@ -114,6 +114,30 @@ class PilotContract(unittest.TestCase):
         self.assertIn("ProbeBlockedV3Commands($dialog)", smoke)
         self.assertIn("V3 visible result counts disagree", smoke)
 
+    def test_v3_review_uses_original_measured_board_not_legacy_candidate_editor(self):
+        factory = self.read("src/foo_smart_tempo/bpm_analyzer_factory.cpp")
+        worker = self.read("src/foo_smart_tempo/bpm_auto_analysis_thread.cpp")
+        result = self.read("src/foo_smart_tempo/bpm_result_dialog.cpp")
+        resources = self.read("src/foo_smart_tempo/foo_smart_tempo.rc")
+        self.assertIn("preview::measured_source(result, view.index, p.id)", factory)
+        self.assertIn("selectedCount != (d.source ? 1u : 0u)", factory)
+        self.assertIn("aCount != (d.layers ? 1u : 0u)", factory)
+        self.assertIn("bCount != (d.layers ? 1u : 0u)", factory)
+        self.assertIn("diag_.v3_review_candidates = std::move(review)", factory)
+        self.assertIn("m_v3_review_candidates[index]=diag.v3_review_candidates", worker)
+        self.assertIn("m_v3PreviewMode, std::move(m_v3_review_candidates)", worker)
+        self.assertIn("dialog.DoModal(m_hWnd);", result)
+        self.assertIn("IDD_BPM_V3_DECISION_DIALOG DIALOGEX", resources)
+        review = result.split("class v3_decision_dialog :",1)[1].split("std::vector<int> parseCSVInts",1)[0]
+        self.assertIn("c.bpm, 0, 6", review)
+        self.assertIn("c.matched", review)
+        self.assertIn("c.observed", review)
+        self.assertIn("metronome.enable(m_hWnd, c->bpm, 1, 60)", review)
+        self.assertIn("void OnDestroy() { stop(); }", review)
+        self.assertIn("controller::instance().release(m_hWnd)", review)
+        for forbidden in ("safe_update_info_async", "ModernBpmAnalyzer", "playlist_manager", "set_playback", "cfg_"):
+            self.assertNotIn(forbidden, review)
+
     def test_package_binds_native_engine_sources_and_host_tested_dlls(self):
         pack = self.read("pack_component.bat")
         factory = self.read("src/foo_smart_tempo/bpm_analyzer_factory.cpp")

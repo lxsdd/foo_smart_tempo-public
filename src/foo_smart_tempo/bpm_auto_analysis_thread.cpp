@@ -356,6 +356,7 @@ BOOL bpm_auto_analysis_thread::OnInitDialog(CWindow wndFocus,
   m_suppress_write_results.assign(total, m_v3PreviewMode ? 1 : 0);
   m_routing_context_results.assign(total, {});
   m_measured_bpm_candidate_results.assign(total, {});
+  if (m_v3PreviewMode) m_v3_review_candidates.assign(total, {});
   m_completedAudioMillis.store(0, std::memory_order_relaxed);
   m_totalAudioMillis.store(1000, std::memory_order_relaxed);
 
@@ -590,6 +591,7 @@ void bpm_auto_analysis_thread::WorkerMain() {
             m_routed_genre_results[index]="Not used (audio only)";
             m_method_results[index]=diag.method;
             m_error_results[index]=diag.error_reason;
+            m_v3_review_candidates[index]=diag.v3_review_candidates;
             m_suppress_write_results[index]=1;
           } else {
           file_info_impl info;
@@ -794,6 +796,7 @@ void bpm_auto_analysis_thread::WorkerMain() {
             m_error_results[index] = e.what();
             m_suppress_write_results[index] = 1;
             m_measured_bpm_candidate_results[index].clear();
+            if (m_v3PreviewMode) m_v3_review_candidates[index].clear();
             FB2K_console_formatter()
                 << "foo_smart_tempo: Worker pfc::exception on "
                 << pfc::string_filename_ext(m_tracks[index]->get_path()) << ": "
@@ -819,6 +822,7 @@ void bpm_auto_analysis_thread::WorkerMain() {
                   << pfc::string_filename_ext(m_tracks[index]->get_path());
             }
             m_measured_bpm_candidate_results[index].clear();
+            if (m_v3PreviewMode) m_v3_review_candidates[index].clear();
           }
           if (m_workerSlots && w < m_workerSlotCount) {
             const uint64_t startedMillis =
@@ -1784,7 +1788,7 @@ LRESULT bpm_auto_analysis_thread::OnWorkerDone(UINT, WPARAM wp, LPARAM) {
           m_processedTrackCount,
           m_analysisElapsedSeconds,
           m_batchDryRunMode,
-          m_v3PreviewMode);
+          m_v3PreviewMode, std::move(m_v3_review_candidates));
       dlg->Create(core_api::get_main_window(), NULL);
       if (dlg->IsWindow()) {
         dlg->ShowWindow(SW_SHOW);

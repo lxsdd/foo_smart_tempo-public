@@ -100,6 +100,7 @@ private:
         m_routing_context_results;
     std::vector<std::vector<IBpmAnalyzer::MeasuredBpmCandidate>>
         m_measured_bpm_candidate_results;
+    std::vector<std::vector<IBpmAnalyzer::V3ReviewCandidate>> m_v3_review_candidates;
 
     std::atomic<t_size> m_nextIndex{ 0 };
     std::atomic<t_size> m_doneCount{ 0 };

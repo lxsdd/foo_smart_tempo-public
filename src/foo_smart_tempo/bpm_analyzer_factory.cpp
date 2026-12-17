@@ -124,6 +124,39 @@ public:
         if (!decision || !result.complete || result.decoded!=frames || result.expected!=frames)
             return reject("incomplete_capture","Incomplete V3 analysis");
         const auto& d = *decision;
+        // Retain only the actual complete whole-track board. Do not copy
+        // raw samples, generate tempos, re-rank, or invoke the old analyzer.
+        // The review inventory cannot influence the terminal decision.
+        std::vector<V3ReviewCandidate> review;
+        size_t selectedCount = 0, aCount = 0, bCount = 0;
+        for (const auto& view : result.views) {
+            checkpoint();
+            for (const auto& p : view.global.pulses) {
+                checkpoint();
+                if (p.matched.empty() || !std::isfinite(p.bpm) ||
+                    p.bpm < 30. || p.bpm > 360.) continue;
+                const auto& measured = preview::measured_source(result, view.index, p.id);
+                if (&measured != &p || p.matched.size() > view.global.onsets.at(0).size())
+                    throw std::logic_error("V3 review source inventory");
+                auto role = V3ReviewCandidate::Role::candidate;
+                if (d.source && d.view == view.index && *d.source == p.id) {
+                    if (d.bpm != p.bpm) throw std::logic_error("V3 review selected BPM");
+                    role = V3ReviewCandidate::Role::selected; ++selectedCount;
+                } else if (d.layers && view.index == 4 && d.layers->a == p.id) {
+                    if (d.layers->bpm_a != p.bpm) throw std::logic_error("V3 review layer A");
+                    role = V3ReviewCandidate::Role::layer_a; ++aCount;
+                } else if (d.layers && view.index == 4 && d.layers->b == p.id) {
+                    if (d.layers->bpm_b != p.bpm) throw std::logic_error("V3 review layer B");
+                    role = V3ReviewCandidate::Role::layer_b; ++bCount;
+                }
+                review.push_back({p.bpm, view.index, p.id.analysis, p.id.serial,
+                    p.matched.size(), view.global.onsets.at(0).size(), role});
+            }
+        }
+        if (selectedCount != (d.source ? 1u : 0u) ||
+            aCount != (d.layers ? 1u : 0u) || bCount != (d.layers ? 1u : 0u))
+            throw std::logic_error("V3 review terminal identity missing");
+        diag_.v3_review_candidates = std::move(review);
         if (!d.source) {
             if (d.bpm != 0) throw std::logic_error("V3 held result has scalar");
             if (d.layers) {

@@ -96,7 +96,8 @@ public:
         t_size p_processedTrackCount,
         double p_elapsedSeconds,
         bool p_batchDryRunMode,
-        bool p_v3PreviewMode = false);
+        bool p_v3PreviewMode = false,
+        std::vector<std::vector<IBpmAnalyzer::V3ReviewCandidate>> p_v3_review_candidates = {});
 
 private:
     LRESULT OnInitDialog(CWindow wndFocus, LPARAM lInitParam);
@@ -172,6 +173,7 @@ private:
         m_routing_context_results;
     std::vector<std::vector<IBpmAnalyzer::MeasuredBpmCandidate>>
         m_measured_bpm_candidate_results;
+    std::vector<std::vector<IBpmAnalyzer::V3ReviewCandidate>> m_v3_review_candidates;
     std::vector<uint8_t> m_measuredCandidateAnalysisAttempted;
     std::vector<pfc::string8> m_measuredCandidateAnalysisErrors;
     std::vector<std::wstring> m_artistWide;

@@ -80,6 +80,133 @@ namespace {
         return V3Kind::unavailable;
     }
 
+    // Dedicated V3 review dialog. No legacy candidate scoring, staging,
+    // re-analysis, tag dispatch, or playback/playlist control.
+    class v3_decision_dialog : public CDialogImpl<v3_decision_dialog> {
+    public:
+        enum { IDD = IDD_BPM_V3_DECISION_DIALOG };
+        v3_decision_dialog(const wchar_t* text,
+                           const std::vector<IBpmAnalyzer::V3ReviewCandidate>& rows)
+            : m_text(text), m_rows(rows) {}
+        BEGIN_MSG_MAP_EX(v3_decision_dialog)
+            MSG_WM_INITDIALOG(OnInitDialog)
+            MSG_WM_DESTROY(OnDestroy)
+            MSG_WM_TIMER(OnTimer)
+            MSG_WM_CLOSE(OnClose)
+            NOTIFY_HANDLER_EX(IDC_V3_DECISION_LIST, LVN_ITEMCHANGED, OnSelectionChanged)
+            COMMAND_HANDLER_EX(IDC_V3_AUDITION_START, BN_CLICKED, OnStart)
+            COMMAND_HANDLER_EX(IDC_V3_AUDITION_STOP, BN_CLICKED, OnStop)
+            COMMAND_HANDLER_EX(IDCANCEL, BN_CLICKED, OnCancel)
+        END_MSG_MAP()
+    private:
+        using Candidate = IBpmAnalyzer::V3ReviewCandidate;
+        static constexpr UINT_PTR timer_id = 1;
+        std::wstring m_text;
+        const std::vector<Candidate>& m_rows;
+        fb2k::CCoreDarkModeHooks m_dark;
+        const Candidate* selected() const {
+            CListViewCtrl list(GetDlgItem(IDC_V3_DECISION_LIST));
+            const int row = ListView_GetNextItem(list, -1, LVIS_SELECTED);
+            if (row < 0) return nullptr;
+            const size_t index = size_t(list.GetItemData(row));
+            return index < m_rows.size() ? &m_rows[index] : nullptr;
+        }
+        static bool audible(const Candidate* c) {
+            return c && std::isfinite(c->bpm) && c->bpm >= 40. && c->bpm <= 220.;
+        }
+        static const wchar_t* role(Candidate::Role r) {
+            switch (r) {
+            case Candidate::Role::selected: return L"Selected";
+            case Candidate::Role::layer_a: return L"Layer A";
+            case Candidate::Role::layer_b: return L"Layer B";
+            default: return L"Candidate";
+            }
+        }
+        BOOL OnInitDialog(CWindow, LPARAM) {
+            m_dark.AddDialogWithControls(m_hWnd);
+            SetDlgItemText(IDC_V3_DECISION_TEXT, m_text.c_str());
+            CListViewCtrl list(GetDlgItem(IDC_V3_DECISION_LIST));
+            list.SetExtendedListViewStyle(LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
+            constexpr const wchar_t* headers[] = {L"BPM", L"View", L"Source", L"Matched / observed", L"Role"};
+            constexpr int widths[] = {90, 110, 115, 135, 95};
+            for (int i = 0; i < 5; ++i)
+                list.InsertColumn(i, headers[i], LVCFMT_LEFT, scale_for_window_dpi(m_hWnd, widths[i]));
+            int preferred = -1;
+            for (size_t i = 0; i < m_rows.size(); ++i) {
+                const auto& c = m_rows[i];
+                pfc::string_formatter bpm; bpm << pfc::format_float(c.bpm, 0, 6);
+                pfc::stringcvt::string_wide_from_utf8 wide(bpm);
+                const int row = list.InsertItem(int(i), wide.get_ptr());
+                if (row < 0) continue;
+                list.SetItemData(row, DWORD_PTR(i));
+                constexpr const wchar_t* viewNames[] = {L"0 Filtered full", L"1 Filtered low",
+                    L"2 Filtered mid", L"3 Filtered high", L"4 Raw full", L"5 Raw low", L"6 Raw mid", L"7 Raw high"};
+                list.SetItemText(row, 1, c.view < 8 ? viewNames[c.view] : L"Unknown");
+                const auto source = std::to_wstring(c.analysis) + L":" + std::to_wstring(c.serial);
+                list.SetItemText(row, 2, source.c_str());
+                const auto support = std::to_wstring(c.matched) + L" / " + std::to_wstring(c.observed);
+                list.SetItemText(row, 3, support.c_str());
+                list.SetItemText(row, 4, role(c.role));
+                if (preferred < 0 && c.role != Candidate::Role::candidate) preferred = row;
+            }
+            if (preferred >= 0) {
+                list.SetItemState(preferred, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+                list.EnsureVisible(preferred, FALSE);
+            }
+            refresh();
+            return TRUE;
+        }
+        void refresh() {
+            const auto* c = selected();
+            const bool running = smart_tempo::manual_metronome::controller::instance().is_active_for(m_hWnd);
+            GetDlgItem(IDC_V3_AUDITION_START).EnableWindow(audible(c));
+            GetDlgItem(IDC_V3_AUDITION_STOP).EnableWindow(running);
+            SetDlgItemText(IDC_V3_AUDITION_STATUS, running ? L"Audition running; manual phase, not beat-locked." :
+                !c ? L"Select one measured candidate." :
+                audible(c) ? L"Ready. Start manually; the audio is unchanged." :
+                L"Outside the current metronome range (40-220 BPM).");
+        }
+        void stop() {
+            KillTimer(timer_id);
+            smart_tempo::manual_metronome::controller::instance().release(m_hWnd);
+        }
+        LRESULT OnSelectionChanged(LPNMHDR header) {
+            const auto* change = reinterpret_cast<const NMLISTVIEW*>(header);
+            if (change && (change->uChanged & LVIF_STATE) &&
+                ((change->uOldState ^ change->uNewState) & LVIS_SELECTED)) stop();
+            refresh();
+            return 0;
+        }
+        LRESULT OnStart(UINT, int, CWindow) {
+            const auto* c = selected();
+            if (!audible(c)) return 0;
+            auto& metronome = smart_tempo::manual_metronome::controller::instance();
+            if (metronome.is_active_for(m_hWnd)) {
+                metronome.sync_now(m_hWnd);
+            } else if (!metronome.enable(m_hWnd, c->bpm, 1, 60)) {
+                SetDlgItemText(IDC_V3_AUDITION_STATUS, L"Metronome unavailable; no result changed.");
+                return 0;
+            }
+            if (!SetTimer(timer_id, 10)) {
+                stop();
+                SetDlgItemText(IDC_V3_AUDITION_STATUS, L"Metronome timer unavailable.");
+                return 0;
+            }
+            refresh();
+            return 0;
+        }
+        LRESULT OnStop(UINT, int, CWindow) { stop(); refresh(); return 0; }
+        void OnTimer(UINT_PTR id) {
+            if (id != timer_id) return;
+            auto& metronome = smart_tempo::manual_metronome::controller::instance();
+            if (!metronome.is_active_for(m_hWnd)) { KillTimer(timer_id); refresh(); return; }
+            metronome.tick(m_hWnd);
+        }
+        void OnDestroy() { stop(); }
+        void OnClose() { EndDialog(IDCANCEL); }
+        LRESULT OnCancel(UINT, int, CWindow) { EndDialog(IDCANCEL); return 0; }
+    };
+
     std::vector<int> parseCSVInts(const char* s) {
         std::vector<int> out;
         if (s == nullptr) return out;
@@ -1252,7 +1379,8 @@ bpm_result_dialog::bpm_result_dialog(
     t_size p_processedTrackCount,
     double p_elapsedSeconds,
     bool p_batchDryRunMode,
-    bool p_v3PreviewMode)
+    bool p_v3PreviewMode,
+    std::vector<std::vector<IBpmAnalyzer::V3ReviewCandidate>> p_v3_review_candidates)
     : m_tracks(p_tracks)
     , m_infos(p_infos)
     , m_bpm_results(p_bpm_results)
@@ -1263,6 +1391,7 @@ bpm_result_dialog::bpm_result_dialog(
     , m_suppress_write_results(p_suppress_write_results)
     , m_routing_context_results(p_routing_context_results)
     , m_measured_bpm_candidate_results(p_measured_bpm_candidate_results)
+    , m_v3_review_candidates(std::move(p_v3_review_candidates))
     , m_processedTrackCount(p_processedTrackCount)
     , m_elapsedSeconds((std::max)(0.0, p_elapsedSeconds))
     , m_batchDryRunMode(p_batchDryRunMode || p_v3PreviewMode)
@@ -1280,6 +1409,8 @@ bpm_result_dialog::bpm_result_dialog(
     if (m_measured_bpm_candidate_results.size() != total) {
         m_measured_bpm_candidate_results.assign(total, {});
     }
+    if (m_v3PreviewMode && m_v3_review_candidates.size() != total)
+        m_v3_review_candidates.assign(total, {});
     m_measuredCandidateAnalysisAttempted.assign(total, 0);
     m_measuredCandidateAnalysisErrors.assign(total, pfc::string8());
     for (size_t index = 0; index < total; ++index) {
@@ -2214,7 +2345,9 @@ void bpm_result_dialog::ShowV3Details(size_t index)
     text << "\r\nMeasured source / decision:\r\n" << m_method_results[index].get_ptr()
          << "\r\n\r\nRead-only. No tags or playlists are changed.";
     pfc::stringcvt::string_wide_from_utf8 wide(text);
-    ::MessageBoxW(m_hWnd, wide.get_ptr(), L"Smart Tempo V3 - Decision details", MB_OK | MB_ICONINFORMATION);
+    if (index >= m_v3_review_candidates.size()) return;
+    v3_decision_dialog dialog(wide.get_ptr(), m_v3_review_candidates[index]);
+    dialog.DoModal(m_hWnd);
 }
 
 LRESULT bpm_result_dialog::OnItemChanged(LPNMHDR pnmh)
