@@ -21,13 +21,13 @@ import music_pause_trial as pauses
 import music_pause_conflict as activity
 import music_terminal_composition as composition
 
-# Exact public PR45 menu job 154347043601, Win32 and x64. Includes slot,
+# Exact public PR45 menu job 154536787622, Win32 and x64. Includes slot,
 # case, PCM16 fingerprint, scalar (six decimals), source, route, layer
 # identities and both displayed layer values (two decimals), or hold reason.
 # SHA-256 of compact JSON of the ten ordered Windows manifest SHA-256s
 # in the same commit's tests/preview_menu_matrix.py.
 MANIFESTS_SHA256 = "6b2583ea62e57bd1c85473353828b90d6b1c8fe7e0349dbe33f88369b267ee88"
-MENU_SHA256 = "fd4bf7cf48cc21ceb91062fbd4104ae141d729db30968a02f848dfacd1c5b553"
+MENU_SHA256 = "fe0a8d4a40471a10a5c1b3f3a3f54c77298479e47f36bf1b2330c4423fcc2c92"
 
 
 def compact(value):
@@ -123,6 +123,8 @@ def replay(result, proof, pcm):
     d = composition.pause_octave_guard(d, prior)
     d = composition.pause_consensus(d, receipt, pause, prior, result["status"] == "partial",
                                     matches, events, rate, extent)
+    d = composition.contextual_grid_recovery(d, receipt, pause, prior, result["status"] == "partial",
+                                               matches, events, rate, extent, active_rows)
     d = composition.syncopated_clock(d, receipt, trial, pause, result["status"] == "partial",
                                      matches, events, rate, extent)
     d = composition.preview_conflicts(d, profile, pause, active, board, matches, active_rows, rate, extent)
@@ -249,7 +251,7 @@ def report(captures, args):
     if summary["x86"] != summary["x64"] or summary["x86"]["menu_sha256"] != MENU_SHA256:
         raise ValueError("preview differs from exact PR45 public native menu")
     c = summary["x86"]["counts"]
-    if (c["correct"] < 212 or c["correct"] + c["held"] != 240 or
+    if (c["correct"] < 215 or c["correct"] + c["held"] != 240 or
             c["correct_layers"] != 80 or c["non_scalar_hold"] != 80):
         raise ValueError("preview coverage or correctness regression")
 

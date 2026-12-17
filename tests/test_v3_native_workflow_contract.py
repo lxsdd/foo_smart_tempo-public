@@ -293,11 +293,11 @@ class V3NativeWorkflowContract(unittest.TestCase):
         self.assertNotIn("/DST3_TRIAL_ONSETS",build)
 
     def test_exact_reviewed_engine_commit_and_imported_subtree_are_pinned(self):
-        commit = "b2beba122823e38fd22a491653022992ffa0fa1a"
+        commit = "b150a855ab8bb60a279891a9f0a842824512efd3"
         self.assertIn(f"V3_ENGINE_SHA: {commit}", WORKFLOW)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', SCORECARD)
         self.assertIn(f'PINNED_ENGINE_SHA = "{commit}"', RECEIPT_AUDIT)
-        self.assertIn("if ($tree -cne '9cc79e2eeed562289bd034d95994f67390156273')", WORKFLOW)
+        self.assertIn("if ($tree -cne '6800245bf381c5ae857a501f5deb17c93fd4fe62')", WORKFLOW)
 
     def test_r01_mode_is_compiled_only_into_native_v3_and_attested_by_host(self):
         step=WORKFLOW.split("Build isolated v3 probe DLLs for Win32 and x64",1)[1].split(

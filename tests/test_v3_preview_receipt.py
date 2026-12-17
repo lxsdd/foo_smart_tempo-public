@@ -116,7 +116,9 @@ class PreviewReceipt(unittest.TestCase):
         import inspect
         replay = inspect.getsource(preview.replay)
         self.assertLess(replay.index("contextual_pause_scope"), replay.index("composition.pause_consensus"))
-        self.assertLess(replay.index("composition.pause_consensus"), replay.index("composition.syncopated_clock"))
+        self.assertLess(replay.index("composition.pause_consensus"), replay.index("composition.contextual_grid_recovery"))
+        self.assertLess(replay.index("activity.admit_capture"), replay.index("composition.contextual_grid_recovery"))
+        self.assertLess(replay.index("composition.contextual_grid_recovery"), replay.index("composition.syncopated_clock"))
         self.assertLess(replay.index("composition.syncopated_clock"), replay.index("composition.preview_conflicts"))
         self.assertIn("preview_receipt::write", patch)
         self.assertNotIn("reference", patch)
