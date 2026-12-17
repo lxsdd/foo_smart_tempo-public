@@ -362,6 +362,15 @@ jobs:
           Write-Host "WTL headers supplied to all MSVC projects: $wtlInclude"
           & cmd.exe /c 'call build.bat'
           if ($LASTEXITCODE -ne 0) { throw 'Smart Tempo public SDK build failed' }
+          # Bind the ordinary (not CI-probe) DLLs BEFORE either original host
+          # loads them. Keep these identities inside this same job.
+          $buildSource = ((& git rev-parse HEAD) | Out-String).Trim().ToLowerInvariant()
+          if ($LASTEXITCODE -ne 0 -or $buildSource -cnotmatch '^[a-f0-9]{40}$') { throw 'Missing exact build source SHA' }
+          $win32Hash = (Get-FileHash -LiteralPath 'build/foo_smart_tempo.dll' -Algorithm SHA256).Hash.ToLowerInvariant()
+          $x64Hash = (Get-FileHash -LiteralPath 'build/x64/foo_smart_tempo.dll' -Algorithm SHA256).Hash.ToLowerInvariant()
+          "ST_PACKAGE_SOURCE=$buildSource" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "ST_PACKAGE_WIN32_SHA256=$win32Hash" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "ST_PACKAGE_X64_SHA256=$x64Hash" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       # Actual host loading is required in BOTH architectures, not just
       # a successful MSVC link. Keep each test in this same ephemeral build job.
@@ -455,7 +464,40 @@ jobs:
           # exit codes. $LASTEXITCODE is stale after invoking a .ps1 script.
           $ErrorActionPreference = 'Stop'
           & ./tools/verify-private-data-package-boundary.ps1 -ComponentPath 'build/foo_smart_tempo_2.2.0.fb2k-component'
-          & ./tools/verify-fb2k-component.ps1 -ComponentPath 'build/foo_smart_tempo_2.2.0.fb2k-component'
+          $source = ((& git rev-parse HEAD) | Out-String).Trim().ToLowerInvariant()
+          if ($LASTEXITCODE -ne 0 -or $source -cnotmatch '^[a-f0-9]{40}$' -or $source -cne $env:ST_PACKAGE_SOURCE) {
+            throw 'Package source differs from the original host-tested build source'
+          }
+          $component = 'build/foo_smart_tempo_2.2.0.fb2k-component'
+          $receipt = & ./tools/verify-fb2k-component.ps1 -ComponentPath $component `
+            -ExpectedWin32Sha256 $env:ST_PACKAGE_WIN32_SHA256 -ExpectedX64Sha256 $env:ST_PACKAGE_X64_SHA256
+          if ($receipt.BuildIdentity -cne 'PASS') { throw 'Missing package build identity' }
+          # Prove the same verifier refuses either incorrect architecture
+          # identity, and refuses a missing partner, without changing bytes.
+          foreach ($architecture in @('Win32','x64')) {
+            $w = $env:ST_PACKAGE_WIN32_SHA256
+            $x = $env:ST_PACKAGE_X64_SHA256
+            if ($architecture -eq 'Win32') { $w = $(if ($w[0] -eq '0') {'1'} else {'0'}) + $w.Substring(1) }
+            else { $x = $(if ($x[0] -eq '0') {'1'} else {'0'}) + $x.Substring(1) }
+            $rejected = $false
+            try {
+              & ./tools/verify-fb2k-component.ps1 -ComponentPath $component -ExpectedWin32Sha256 $w -ExpectedX64Sha256 $x | Out-Null
+            } catch {
+              if ($_.Exception.Message -cne 'Packaged DLL bytes differ from the host-tested build identities.') { throw }
+              $rejected = $true
+            }
+            if (-not $rejected) { throw "Package admitted incorrect $architecture build identity" }
+          }
+          $rejected = $false
+          try {
+            & ./tools/verify-fb2k-component.ps1 -ComponentPath $component -ExpectedWin32Sha256 $env:ST_PACKAGE_WIN32_SHA256 | Out-Null
+          } catch {
+            if ($_.Exception.Message -cne 'Both exact lower-case build DLL SHA256 identities are required.') { throw }
+            $rejected = $true
+          }
+          if (-not $rejected) { throw 'Package admitted incomplete build identity' }
+          Write-Host "ST_PACKAGE_PROVENANCE=PASS;SOURCE=$source;PACKAGE_SHA256=$($receipt.Sha256);WIN32_SHA256=$($receipt.Win32Sha256);X64_SHA256=$($receipt.X64Sha256)"
+          Write-Host 'ST_PACKAGE_PROVENANCE_NEGATIVE=3/3 PASS'
 
       # No upload-artifact here. The generated DLL/component remains inside
       # the temporary Actions runner for validation, then is discarded.

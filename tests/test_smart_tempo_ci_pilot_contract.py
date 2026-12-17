@@ -84,6 +84,24 @@ class PilotContract(unittest.TestCase):
     def read(self, path):
         return (ROOT / path).read_text(encoding="utf-8")
 
+    def test_package_binds_native_engine_sources_and_host_tested_dlls(self):
+        pack = self.read("pack_component.bat")
+        factory = self.read("src/foo_smart_tempo/bpm_analyzer_factory.cpp")
+        workflow = self.read(".github/workflows/source.yml")
+        verify = self.read("tools/verify-fb2k-component.ps1")
+        self.assertIn('../../tests/v3_shadow/rhythm_preview.hpp', factory)
+        self.assertIn(r'tests\\v3_shadow', pack)
+        self.assertIn(r'src\\kiss_fft', pack)
+        self.assertLess(workflow.index('ST_PACKAGE_SOURCE=$buildSource'),
+                        workflow.index('HARD GATE - real foobar2000 Win32 component load'))
+        self.assertLess(workflow.index('HARD GATE - real foobar2000 x64 component load'),
+                        workflow.index('-ExpectedWin32Sha256 $env:ST_PACKAGE_WIN32_SHA256'))
+        self.assertIn('$source -cne $env:ST_PACKAGE_SOURCE', workflow)
+        self.assertIn('$rootHash -cne $ExpectedWin32Sha256', verify)
+        self.assertIn('$x64Hash -cne $ExpectedX64Sha256', verify)
+        self.assertIn('ST_PACKAGE_PROVENANCE_NEGATIVE=3/3 PASS', workflow)
+        self.assertIn('No upload-artifact here', workflow)
+
     def test_shared_compiled_fixture_whitelist(self):
         header = self.read("tests/ci_fixture_allowlist.h")
         for case in CASES + PROSPECTIVE:
