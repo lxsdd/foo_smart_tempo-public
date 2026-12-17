@@ -130,7 +130,7 @@ namespace {
             constexpr const wchar_t* headers[] = {L"BPM", L"View", L"Source", L"Matched / observed", L"Role"};
             constexpr int widths[] = {90, 110, 115, 135, 95};
             for (int i = 0; i < 5; ++i)
-                list.InsertColumn(i, headers[i], LVCFMT_LEFT, scale_for_window_dpi(m_hWnd, widths[i]));
+                list.InsertColumn(i, headers[i], LVCFMT_LEFT, smart_tempo::ui::scale_for_window_dpi(m_hWnd, widths[i]));
             int preferred = -1;
             for (size_t i = 0; i < m_rows.size(); ++i) {
                 const auto& c = m_rows[i];

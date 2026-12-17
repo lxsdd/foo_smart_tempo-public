@@ -140,6 +140,7 @@ class PilotContract(unittest.TestCase):
         self.assertIn("IDD_BPM_V3_DECISION_DIALOG DIALOGEX", resources)
         review = result.split("class v3_decision_dialog :",1)[1].split("std::vector<int> parseCSVInts",1)[0]
         self.assertIn("c.bpm, 0, 6", review)
+        self.assertIn("smart_tempo::ui::scale_for_window_dpi(m_hWnd, widths[i])", review)
         self.assertIn("c.matched", review)
         self.assertIn("c.observed", review)
         self.assertIn("metronome.enable(m_hWnd, c->bpm, 1, 60)", review)
