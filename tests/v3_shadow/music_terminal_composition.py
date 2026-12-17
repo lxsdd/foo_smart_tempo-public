@@ -850,26 +850,43 @@ def summarize_preview(corpus, rows):
     if len(rows) != {"original": 1000, "prospective": 300}[corpus]:
         raise ValueError("incomplete preview cohort")
     before, after, routes = Counter(), Counter(), Counter()
-    ledger = []
+    ledger, ids, pcms = [], set(), set()
+    transitions, families = Counter(), {}
     for row in rows:
         a, b = score_preview(row)
+        cid, pcm = row["case_id"], row["pcm_sha256"]
+        if (not isinstance(cid, str) or not cid or cid in ids or
+                not isinstance(pcm, str) or len(pcm) != 64 or
+                any(c not in "0123456789abcdef" for c in pcm) or pcm in pcms):
+            raise ValueError("preview duplicate case/PCM or invalid identity")
+        ids.add(cid); pcms.add(pcm)
+        transition = a + "->" + b
+        transitions[transition] += 1
+        families.setdefault(row["family"], Counter())[transition] += 1
         before[a] += 1
         after[b] += 1
         decision = row["verified_preview"]
         routes[decision["route"]] += 1
-        ledger.append([row["case_id"], row["pcm_sha256"], decision])
+        ledger.append([cid, pcm, decision])
     # A denser fitted grid can make intermediate fusion more octave-prone.
     # Require the final read-only decision to preserve the qualified coverage
-    # floor of b150a855 (run 50119276465) on each fixed corpus; no wrong scalar.
-    if after["wrong"] or after["correct"] < {"original": 551, "prospective": 147}[corpus]:
+    # floor of f2b8728 (run 50170745569) on each fixed corpus; no wrong scalar.
+    if after["wrong"] or after["correct"] < {"original": 557, "prospective": 147}[corpus]:
         raise ValueError(f"preview wrong scalar or reduced qualified coverage: {corpus}, "
                          f"counts={dict(after)}, routes={dict(routes)}")
     if after["correct"] <= before["correct"] or after["wrong"] >= before["wrong"]:
         raise ValueError("no demonstrated paired preview improvement")
     digest = hashlib.sha256(json.dumps(ledger, sort_keys=True, allow_nan=False).encode("ascii"))
+    # Already verified public synthetic decisions only. The existing digest
+    # still binds the exact ordered entries; no audio or new scoring input.
+    for offset in range(0, len(ledger), 20):
+        print(json.dumps({"schema": "v3_preview_ledger_v1", "corpus": corpus,
+                          "offset": offset, "entries": ledger[offset:offset+20]},
+                         sort_keys=True, allow_nan=False), flush=True)
     print(json.dumps({"schema": "v3_preview_paired_v1", "arm": "R01", "corpus": corpus,
                       "support": "confirmed_refined_clock",
                       "fusion": before, "preview": after, "routes": routes,
+                      "transitions": transitions, "by_family_transitions": families,
                       "cases": len(rows), "decision_sha256": digest.hexdigest(),
                       "scope": "PORTABLE_SYNTHETIC", "original_release_comparison": "NOT_RUN"},
                      sort_keys=True), flush=True)

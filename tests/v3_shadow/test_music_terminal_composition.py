@@ -42,6 +42,59 @@ def active():
 
 
 class PreviewVerification(unittest.TestCase):
+    def test_preview_ledger_preserves_exact_order_and_digest(self):
+        import hashlib
+        import json
+        from music_terminal_composition import summarize_preview
+        def decision(outcome, source=None):
+            return {"outcome": outcome, "source": list(source) if source else None,
+                    "bpm": 72. if source else None, "route": "base"}
+        rows = []
+        for i in range(300):
+            if i < 147:
+                after = decision("correct", A)
+                before = decision("held_candidate_present") if i == 146 else after
+                family, pair = "scalar", False
+            elif i < 180:
+                after = decision("held_candidate_present")
+                before = decision("wrong_candidate_present", B) if i == 147 else after
+                family, pair = "scalar", False
+            else:
+                after = before = decision("non_scalar_hold")
+                family, pair = ("pair", True) if i >= 270 else ("non_scalar", False)
+            rows.append({"case_id": f"p5_{i:04d}", "pcm_sha256": hashlib.sha256(
+                str(i).encode("ascii")).hexdigest(), "family": family, "pair_reference": pair,
+                "terminal_composition": {"baseline": before}, "verified_preview": after})
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            summarize_preview("prospective", rows)
+        records = [json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual(len(records), 16)
+        chunks, report = records[:-1], records[-1]
+        entries = []
+        for chunk in chunks:
+            self.assertEqual(chunk["schema"], "v3_preview_ledger_v1")
+            self.assertEqual(chunk["corpus"], "prospective")
+            self.assertEqual(chunk["offset"], len(entries))
+            self.assertEqual(len(chunk["entries"]), 20)
+            entries.extend(chunk["entries"])
+        expected = [[r["case_id"], r["pcm_sha256"], r["verified_preview"]] for r in rows]
+        self.assertEqual(entries, expected)
+        self.assertEqual(report["decision_sha256"], hashlib.sha256(json.dumps(
+            entries, sort_keys=True, allow_nan=False).encode("ascii")).hexdigest())
+        self.assertEqual(report["transitions"]["held->correct"], 1)
+        self.assertEqual(report["transitions"]["wrong->held"], 1)
+        self.assertEqual(report["by_family_transitions"]["pair"]["pair_hold->pair_hold"], 30)
+        for key, value in (("case_id", rows[0]["case_id"]),
+                           ("pcm_sha256", rows[0]["pcm_sha256"]),
+                           ("pcm_sha256", "z"*64)):
+            mutated = copy.deepcopy(rows)
+            mutated[1][key] = value
+            rejected = io.StringIO()
+            with contextlib.redirect_stdout(rejected), self.assertRaises(ValueError):
+                summarize_preview("prospective", mutated)
+            self.assertEqual(rejected.getvalue(), "")
+
     def test_displaced_proofs_across_native_sample_clocks(self):
         from music_terminal_composition import recovered_displaced_motif, quarter_grid_alias
         motif_count=alias_count=0
