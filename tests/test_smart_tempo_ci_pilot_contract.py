@@ -84,6 +84,36 @@ class PilotContract(unittest.TestCase):
     def read(self, path):
         return (ROOT / path).read_text(encoding="utf-8")
 
+    def test_v3_review_ui_is_separate_from_previous_writer_and_options(self):
+        menu = self.read("src/foo_smart_tempo/bpm_contextmenu_item.cpp")
+        indices = self.read("src/foo_smart_tempo/bpm_contextmenu_item.h")
+        factory = self.read("src/foo_smart_tempo/bpm_analyzer_factory.cpp")
+        prefs = self.read("src/foo_smart_tempo/bpm_preferences_page.cpp")
+        resources = self.read("src/foo_smart_tempo/foo_smart_tempo.rc")
+        result = self.read("src/foo_smart_tempo/bpm_result_dialog.cpp")
+        smoke = self.read("tests/diagnostic_live_host_smoke.ps1")
+        self.assertLess(indices.index("mnuV3Preview,"), indices.index("mnuAutoAnalysis,"))
+        self.assertIn("return guid_v3_preview_bpm;", menu)
+        self.assertIn("return guid_auto_bpm;", menu)
+        self.assertIn("p_data, false, true, true", menu)
+        self.assertIn("std::make_unique<ModernBpmAnalyzer>", factory)
+        self.assertIn('L"Details..."', result)
+        self.assertIn("IDD_BPM_PREF_V3 DIALOGEX", resources)
+        self.assertIn("Legacy Genre Rules", prefs)
+        self.assertIn("m_pageV3->ShowWindow(index == 0 ? SW_SHOW : SW_HIDE)", prefs)
+        self.assertIn("m_tabs.SetCurSel(3);", prefs)
+        dbl = result.split("LRESULT bpm_result_dialog::OnResultDoubleClick(",1)[1]
+        self.assertLess(dbl.index("ShowV3Details(modelIndex);"), dbl.index("static_api_ptr_t<playlist_manager>"))
+        self.assertIn("ShowV3Details(modelIndex);\n        return 0;", dbl)
+        details = result.split("void bpm_result_dialog::ShowV3Details(",1)[1].split("LRESULT bpm_result_dialog::OnItemChanged",1)[0]
+        self.assertIn("m_method_results[index].get_ptr()", details)
+        self.assertNotIn("create_v3_preview", details)
+        self.assertNotIn("safe_update_info_async", details)
+        self.assertIn("if (m_batchDryRunMode) return 0; // Secondary hard guard", result)
+        self.assertIn("V3ReviewControls($dialog)", smoke)
+        self.assertIn("ProbeBlockedV3Commands($dialog)", smoke)
+        self.assertIn("V3 visible result counts disagree", smoke)
+
     def test_package_binds_native_engine_sources_and_host_tested_dlls(self):
         pack = self.read("pack_component.bat")
         factory = self.read("src/foo_smart_tempo/bpm_analyzer_factory.cpp")

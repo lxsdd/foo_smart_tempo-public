@@ -12,6 +12,7 @@
 #define IDD_BPM_ROUTING_IMPORT_DIALOG   110
 #define IDD_BPM_PREF_GENRES             111
 #define IDD_BPM_MEASURED_CANDIDATE_DIALOG 112
+#define IDD_BPM_PREF_V3                 113
 #define ID_BPM_RESULT_LIST              1006
 #define ID_CONFIG_BPM_PRECISION         1012
 #define ID_CONFIG_BPM_TAG               1021
@@ -83,7 +84,7 @@
 //
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
-#define _APS_NEXT_RESOURCE_VALUE        113
+#define _APS_NEXT_RESOURCE_VALUE        114
 #define _APS_NEXT_COMMAND_VALUE         40001
 #define _APS_NEXT_CONTROL_VALUE        1142
 #define _APS_NEXT_SYMED_VALUE           104

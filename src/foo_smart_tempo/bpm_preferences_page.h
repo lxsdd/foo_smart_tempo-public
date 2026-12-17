@@ -160,12 +160,14 @@ private:
 
   const preferences_page_callback::ptr m_callback;
   CTabCtrl m_tabs;
+  class bpm_pref_page_v3;
   class bpm_pref_page_tagging;
   class bpm_pref_page_algo;
   class bpm_pref_page_genres;
   friend class bpm_pref_page_tagging;
   friend class bpm_pref_page_algo;
   friend class bpm_pref_page_genres;
+  std::unique_ptr<bpm_pref_page_v3> m_pageV3;
   std::unique_ptr<bpm_pref_page_tagging> m_pageTagging;
   std::unique_ptr<bpm_pref_page_algo> m_pageAlgo;
   std::unique_ptr<bpm_pref_page_genres> m_pageGenres;

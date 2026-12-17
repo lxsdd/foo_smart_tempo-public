@@ -28,16 +28,16 @@ void bpm_contextmenu_item::get_item_name(unsigned p_index, pfc::string_base & p_
 	switch (p_index)
 	{
 	    case mnuAutoAnalysis:
-		    p_out = "Smart Tempo Analysis";
+		    p_out = "Legacy analysis (tagging)";
 			break;
 		case mnuBatchDryRun:
-			p_out = "Analyze selected tracks (no tag writes)";
+			p_out = "Legacy analysis (read-only)";
 			break;
 		case mnuV3Preview:
-			p_out = "Smart Tempo V3 preview (read-only)";
+			p_out = "Analyze with Smart Tempo V3 (read-only)";
 			break;
 		case mnuMeasuredCandidates:
-			p_out = "Measured BPM candidates";
+			p_out = "Legacy measured BPM candidates";
 			break;
 		case mnuManualAnalysis:
 			p_out = "Manually tap BPM for current track";
@@ -113,16 +113,16 @@ bool bpm_contextmenu_item::get_item_description(unsigned p_index, pfc::string_ba
 	switch (p_index)
 	{
 	    case mnuAutoAnalysis:
-	        p_out = "Run Smart Tempo analysis for the selected tracks.";
+	        p_out = "Run the previous MIR and metadata-routing engine; existing tag settings apply.";
 			break;
 		case mnuBatchDryRun:
-			p_out = "Analyze multiple tracks without tag writes, playlist edits or candidate selection updates.";
+			p_out = "Analyze with the previous engine without tag writes or playlist edits.";
 			break;
 		case mnuV3Preview:
-			p_out = "Measure tempo from local audio. Review uncertain or layered pulses without changing tags or playlists.";
+			p_out = "Analyze complete local audio with V3, independent of genre and existing tags. Review measured BPM, multiple pulses and holds without changing tags or playlists.";
 			break;
 		case mnuMeasuredCandidates:
-			p_out = "Analyze one selected track and open its measured BPM candidates for inspection.";
+			p_out = "Inspect measured candidates from the previous engine, not the V3 engine.";
 			break;
 		case mnuManualAnalysis:
 			p_out = "Manually tap the BPM of the selected track.";

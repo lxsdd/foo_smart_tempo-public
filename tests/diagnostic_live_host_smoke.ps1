@@ -54,6 +54,31 @@ public static class STUI {
   [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
   [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageW")]
+  private static extern IntPtr ReadMessage(IntPtr h,uint m,IntPtr w,StringBuilder l);
+  public static string ControlText(IntPtr dialog,int id) {
+    var control=GetDlgItem(dialog,id);
+    if(control==IntPtr.Zero) throw new InvalidOperationException("Missing V3 control "+id);
+    var text=new StringBuilder(2048);
+    ReadMessage(control,0x000D,new IntPtr(text.Capacity),text);
+    return text.ToString();
+  }
+  public static bool V3ReviewControls(IntPtr h) {
+    foreach(int id in new int[]{1,1033,1034,1104,1126}) {
+      var control=GetDlgItem(h,id);
+      if(control==IntPtr.Zero || IsWindowVisible(control) || IsWindowEnabled(control)) return false;
+    }
+    var details=GetDlgItem(h,1041);
+    var close=GetDlgItem(h,2);
+    return details!=IntPtr.Zero && IsWindowVisible(details) &&
+      ControlText(h,1041)=="Details..." && close!=IntPtr.Zero &&
+      IsWindowVisible(close) && IsWindowEnabled(close) && ControlText(h,2)=="Close";
+  }
+  public static void ProbeBlockedV3Commands(IntPtr h) {
+    foreach(int id in new int[]{1033,1034,1104,1126})
+      SendMessage(h,0x111,new IntPtr(id),IntPtr.Zero);
+  }
   public static IntPtr Find(int expected,string text) {
     IntPtr result=IntPtr.Zero;
     EnumWindows((h,p)=>{
@@ -391,6 +416,13 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
       if (Test-Path -LiteralPath ($inputFile+'.results.csv')) { throw 'V3 preview contaminated original result observer' }
       $observed=@(Import-Csv -LiteralPath $receipt)
       if ($observed.Count -ne $minimum) { throw 'V3 preview receipt cardinality mismatch' }
+      if (-not [STUI]::V3ReviewControls($dialog)) { throw 'V3 review UI exposes legacy controls or lacks Details/Close' }
+      [STUI]::ProbeBlockedV3Commands($dialog)
+      if (-not [STUI]::IsWindow($dialog) -or [STUI]::Rows($dialog) -ne $minimum) {
+        throw 'Blocked V3 legacy command altered results'
+      }
+      foreach ($file in $files) { if ((Stamp $file) -cne $baseline[$file]) { throw 'V3 legacy command changed input' } }
+      $measured=0; $layers=0; $review=0; $unavailable=0
       for ($i=0;$i -lt $observed.Count;$i++) {
         $row=$observed[$i]
         if ($row.index -cne [string]$i -or $row.write_suppressed -cne '1' -or
@@ -398,6 +430,12 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
           throw 'Invalid actual V3 preview result or write suppression'
         }
         $bpm=[double]::Parse($row.bpm,[Globalization.CultureInfo]::InvariantCulture)
+        if ($bpm -ge 30 -and $bpm -le 360 -and
+            $row.method -cmatch '^V3 (?:baseline preview|preview) \| .*source ') { $measured++ }
+        elseif ($bpm -eq 0 -and $row.method.StartsWith('V3 preview | layers ')) { $layers++ }
+        elseif ($bpm -eq 0 -and ($row.method.StartsWith('V3 preview | hold ') -or
+                                 $row.method.StartsWith('V3 baseline preview | hold '))) { $review++ }
+        else { $unavailable++ }
         # The separate matrix reader checks all method/ID/hold fields
         # and rehashes the complete set of carriers after every host exits.
         if ($matrixCase) { continue }
@@ -421,6 +459,12 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
         }
         Write-Host ("V3_PREVIEW_OBSERVATION_{0}_{1}_{2}: BPM={3}; SUPPRESSED={4}; METHOD={5}" -f $Architecture,$label,$i,$row.bpm,$row.write_suppressed,$row.method)
       }
+      $expectedSummary="$measured BPM / $layers layers / $review review / $unavailable unavailable"
+      $summary=[STUI]::ControlText($dialog,1026)
+      if ($summary -cne ($expectedSummary+"`r`nRead-only: no tags or playlists changed.")) {
+        throw 'V3 visible result counts disagree with actual native observation'
+      }
+      Write-Host ("V3_REVIEW_UI_{0}_{1}=PASS;MEASURED={2};LAYERS={3};REVIEW={4};UNAVAILABLE={5}" -f $Architecture,$label,$measured,$layers,$review,$unavailable)
       Write-Host ("SMART_TEMPO_V3_PREVIEW_{0}_{1}=PASS" -f $Architecture,$label)
     }
     if ($label.StartsWith('SYNTHETIC_')) {

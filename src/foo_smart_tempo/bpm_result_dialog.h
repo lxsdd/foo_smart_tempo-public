@@ -142,6 +142,8 @@ private:
     void LoadWindowPlacement();
     void BuildTextCache();
     void BuildVisibleColumns();
+    void UpdateV3DetailsButton();
+    void ShowV3Details(size_t index);
     int ViewToModelColumn(int viewColumn) const;
     int ModelToViewColumn(int modelColumn) const;
     int VisibleColumnCount() const;

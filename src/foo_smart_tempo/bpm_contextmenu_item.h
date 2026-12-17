@@ -16,13 +16,13 @@ public:
 private:
 	enum menu_index
 	{
+		mnuV3Preview,
 		mnuAutoAnalysis,
 		mnuBatchDryRun,
 		mnuMeasuredCandidates,
 		mnuManualAnalysis,
 		mnuDoubleBPM,
 		mnuHalveBPM,
-		mnuV3Preview,
 		mnuTotal
 	};
 

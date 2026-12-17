@@ -68,6 +68,18 @@ namespace {
         bpm_result_dialog::ColumnConfidence,
         bpm_result_dialog::ColumnBpm};
 
+    enum class V3Kind { measured, layers, review, unavailable };
+    V3Kind v3_kind(double bpm, std::string_view method) {
+        if (std::isfinite(bpm) && bpm >= 30. && bpm <= 360. &&
+            (method.starts_with("V3 preview | ") || method.starts_with("V3 baseline preview | ")) &&
+            method.find(" | source ") != std::string_view::npos)
+            return V3Kind::measured;
+        if (bpm == 0. && method.starts_with("V3 preview | layers ")) return V3Kind::layers;
+        if (bpm == 0. && (method.starts_with("V3 preview | hold ") ||
+                          method.starts_with("V3 baseline preview | hold "))) return V3Kind::review;
+        return V3Kind::unavailable;
+    }
+
     std::vector<int> parseCSVInts(const char* s) {
         std::vector<int> out;
         if (s == nullptr) return out;
@@ -1387,6 +1399,8 @@ pfc::string8 bpm_result_dialog::get_method(size_t index) const
         // pulse was chosen, with review details in the adjacent column.
         if (m_v3PreviewMode) {
             const std::string_view method(m_method_results[index].get_ptr());
+            if (v3_kind(m_bpm_results[index], method) == V3Kind::unavailable)
+                return pfc::string8("Input or analysis unavailable");
             if (method.starts_with("V3 preview | metric_phase |")) return pfc::string8("Beat alignment");
             if (method.starts_with("V3 preview | pause_consensus |")) return pfc::string8("Beat confirmed across pause");
             if (method.starts_with("V3 preview | syncopated_clock |")) return pfc::string8("Syncopated beat");
@@ -1569,10 +1583,21 @@ LRESULT bpm_result_dialog::OnInitDialog(CWindow wndFocus, LPARAM lInitParam)
 
         const int bpmCol = ModelToViewColumn(ColumnBpm);
         if (bpmCol >= 0) {
-            // V3 preview is always write-suppressed, but a measured scalar
-            // remains visible. A held result is not a displayed BPM.
-            if (m_suppress_write_results[rowIndex] != 0 &&
-                !(m_v3PreviewMode && std::isfinite(m_bpm_results[rowIndex]) && m_bpm_results[rowIndex] > 0.)) {
+            if (m_v3PreviewMode) {
+                switch (v3_kind(m_bpm_results[rowIndex], m_method_results[rowIndex].get_ptr())) {
+                case V3Kind::measured: {
+                    // Review display is independent of the legacy tag precision.
+                    pfc::string_formatter bpmText;
+                    bpmText << pfc::format_float(m_bpm_results[rowIndex], 0, 3);
+                    pfc::stringcvt::string_wide_from_utf8 bpmW(bpmText);
+                    result_list.SetItemText(row, bpmCol, bpmW);
+                    break;
+                }
+                case V3Kind::layers: result_list.SetItemText(row, bpmCol, L"Two pulses"); break;
+                case V3Kind::review: result_list.SetItemText(row, bpmCol, L"Review"); break;
+                case V3Kind::unavailable: result_list.SetItemText(row, bpmCol, L"Unavailable"); break;
+                }
+            } else if (m_suppress_write_results[rowIndex] != 0) {
                 result_list.SetItemText(row, bpmCol, L"Review");
             } else {
                 format_bpm bpmValue(m_bpm_results[rowIndex], get_write_precision());
@@ -1608,7 +1633,7 @@ LRESULT bpm_result_dialog::OnInitDialog(CWindow wndFocus, LPARAM lInitParam)
     UpdateBpmTagLabel();
 
     DlgResize_Init(true, true, WS_THICKFRAME | WS_CLIPCHILDREN);
-    LoadWindowPlacement();
+    if (!m_v3PreviewMode) LoadWindowPlacement();
     LoadListLayout();
     { CRect rc; GetClientRect(&rc); DlgResize_UpdateLayout(rc.Width(), rc.Height()); }
     UpdateResultColumns();
@@ -1631,6 +1656,18 @@ LRESULT bpm_result_dialog::OnInitDialog(CWindow wndFocus, LPARAM lInitParam)
         if (updateButton != nullptr) ::EnableWindow(updateButton, FALSE);
         GetDlgItem(ID_RESULT_MANUAL_BUTTON).EnableWindow(FALSE);
         GetDlgItem(ID_RESULT_MEASURED_CANDIDATES_BUTTON).EnableWindow(FALSE);
+        if (m_v3PreviewMode) {
+            // Retain the disabled write control and its hard command guard;
+            // it is not part of the V3 review surface.
+            for (int id : {IDOK, ID_DOUBLE_BPM_BUTTON, ID_HALVE_BPM_BUTTON,
+                           ID_RESULT_MANUAL_BUTTON, ID_RESULT_MEASURED_CANDIDATES_BUTTON}) {
+                GetDlgItem(id).EnableWindow(FALSE);
+                GetDlgItem(id).ShowWindow(SW_HIDE);
+            }
+            GetDlgItem(ID_RESULT_PREFERENCES_BUTTON).SetWindowText(L"Details...");
+            GetDlgItem(IDCANCEL).SetWindowText(L"Close");
+            UpdateV3DetailsButton();
+        }
         SetWindowText(m_v3PreviewMode ? L"Smart Tempo V3 Preview - READ ONLY" :
                                        L"Smart Tempo Analysis Results - DIAGNOSTIC / NO WRITE");
     }
@@ -2136,14 +2173,55 @@ LRESULT bpm_result_dialog::OnPreferencesClicked(UINT uNotifyCode, int nID, CWind
     (void)uNotifyCode;
     (void)nID;
     (void)wndCtl;
+    if (m_v3PreviewMode) {
+        CListViewCtrl list(GetDlgItem(ID_BPM_RESULT_LIST));
+        const int row = ListView_GetNextItem(list, -1, LVIS_SELECTED);
+        if (row >= 0 && ListView_GetNextItem(list, row, LVIS_SELECTED) < 0)
+            ShowV3Details(static_cast<size_t>(list.GetItemData(row)));
+        return 0;
+    }
     fb2k::std_api_get<ui_control>()->show_preferences(guid_bpm_preferences);
     return 0;
+}
+
+void bpm_result_dialog::UpdateV3DetailsButton()
+{
+    if (!m_v3PreviewMode) return;
+    CListViewCtrl list(GetDlgItem(ID_BPM_RESULT_LIST));
+    const int row = ListView_GetNextItem(list, -1, LVIS_SELECTED);
+    GetDlgItem(ID_RESULT_PREFERENCES_BUTTON).EnableWindow(
+        row >= 0 && ListView_GetNextItem(list, row, LVIS_SELECTED) < 0);
+}
+
+void bpm_result_dialog::ShowV3Details(size_t index)
+{
+    if (!m_v3PreviewMode || index >= m_bpm_results.size() ||
+        index >= m_method_results.size() || index >= m_error_results.size()) return;
+    pfc::string_formatter text;
+    text << "Audio-only V3 analysis\r\n\r\n" << get_title(index).get_ptr() << "\r\n";
+    const auto kind = v3_kind(m_bpm_results[index], m_method_results[index].get_ptr());
+    if (kind == V3Kind::measured) {
+        text << "Measured BPM: " << pfc::format_float(m_bpm_results[index], 0, 6) << "\r\n";
+    } else if (kind == V3Kind::layers) {
+        text << "Two simultaneous pulses; no single BPM selected.\r\n";
+    } else if (kind == V3Kind::review) {
+        text << "Review: no single BPM selected.\r\n";
+    } else {
+        text << "Analysis unavailable.\r\n";
+    }
+    text << "Method: " << get_method(index).get_ptr() << "\r\n";
+    if (!m_error_results[index].is_empty()) text << m_error_results[index].get_ptr() << "\r\n";
+    text << "\r\nMeasured source / decision:\r\n" << m_method_results[index].get_ptr()
+         << "\r\n\r\nRead-only. No tags or playlists are changed.";
+    pfc::stringcvt::string_wide_from_utf8 wide(text);
+    ::MessageBoxW(m_hWnd, wide.get_ptr(), L"Smart Tempo V3 - Decision details", MB_OK | MB_ICONINFORMATION);
 }
 
 LRESULT bpm_result_dialog::OnItemChanged(LPNMHDR pnmh)
 {
     EnableScaleBPMButtons();
     EnableMeasuredCandidatesButton();
+    UpdateV3DetailsButton();
     const auto* change = reinterpret_cast<const NMLISTVIEW*>(pnmh);
     const bool selectionChanged = change != nullptr && change->iItem >= 0 &&
         (change->uChanged & LVIF_STATE) != 0 &&
@@ -2166,6 +2244,10 @@ LRESULT bpm_result_dialog::OnResultDoubleClick(LPNMHDR pnmh)
     const size_t modelIndex = static_cast<size_t>(
         list.GetItemData(activation->iItem));
     if (modelIndex >= m_tracks.get_count()) return 0;
+    if (m_v3PreviewMode) {
+        ShowV3Details(modelIndex);
+        return 0;
+    }
 
     static_api_ptr_t<playlist_manager> playlists;
     const metadb_handle_ptr track = m_tracks[modelIndex];
@@ -2326,6 +2408,7 @@ void bpm_result_dialog::InitTooltips()
         AddTooltip(ID_BPM_RESULT_LIST,
             _T("BPM is measured from audio. Review means no single tempo was chosen. Method shows how the pulse was chosen."));
         AddTooltip(ID_RESULT_BPM_TAG, _T("Preview does not write tags or edit playlists."));
+        AddTooltip(ID_RESULT_PREFERENCES_BUTTON, _T("Inspect the exact measured source or review reason for one selected row."));
         AddTooltip(IDCANCEL, _T("Close preview."));
         return;
     }
@@ -2344,10 +2427,26 @@ void bpm_result_dialog::InitTooltips()
 
 void bpm_result_dialog::UpdateBpmTagLabel()
 {
+    if (m_v3PreviewMode) {
+        size_t measured = 0, layers = 0, review = 0, unavailable = 0;
+        for (size_t i = 0; i < m_bpm_results.size(); ++i) {
+            switch (v3_kind(m_bpm_results[i], m_method_results[i].get_ptr())) {
+            case V3Kind::measured: ++measured; break;
+            case V3Kind::layers: ++layers; break;
+            case V3Kind::review: ++review; break;
+            case V3Kind::unavailable: ++unavailable; break;
+            }
+        }
+        pfc::string_formatter summary;
+        summary << uint64_t(measured) << " BPM / " << uint64_t(layers) << " layers / "
+                << uint64_t(review) << " review / " << uint64_t(unavailable) << " unavailable"
+                << "\r\nRead-only: no tags or playlists changed.";
+        uSetDlgItemText(m_hWnd, ID_RESULT_BPM_TAG, summary);
+        return;
+    }
     if (m_batchDryRunMode) {
         uSetDlgItemText(m_hWnd, ID_RESULT_BPM_TAG,
-                        m_v3PreviewMode ? "Read-only preview. Review means no single BPM was selected." :
-                                          "DIAGNOSTIC MODE: tag writes and playlist edits disabled.");
+                        "DIAGNOSTIC MODE: tag writes and playlist edits disabled.");
         return;
     }
     const size_t suppressWriteCount = static_cast<size_t>(std::count(
@@ -2457,6 +2556,12 @@ void bpm_result_dialog::LoadListLayout()
 
     const int visibleCount = VisibleColumnCount();
     if (visibleCount <= 0) return;
+    if (m_v3PreviewMode) {
+        // Never import legacy hidden-column ordering or tag-layout widths.
+        m_columnWidths = {18, 26, 13, 16, 27};
+        m_hasCustomLayout = false;
+        return;
+    }
 
     std::vector<int> storedModelOrder =
         parseCSVInts(bpm_result_columns_order.get().get_ptr());

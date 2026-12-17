@@ -34,3 +34,7 @@ intentionally does not upload compiled component packages until the gate clears.
 ## Copyright
 
 Third-party licenses: Audacity-derived MIR is currently marked GPL-2.0-or-later (full text in `licenses/GPL-2.0-or-later.txt`); foobar2000 SDK notice is in the downloaded SDK at `sdk/sdk-license.txt` (and its pfc/libPPUI subdirectories); WTL MS-PL under `licenses/wtl-MS-PL.txt`; KissFFT under `licenses/kissfft_license.txt`. See upstream projects for their respective copyright details. No third-party benchmark corpus is vendored.
+
+## Current V3 evaluation mode
+
+Use **Smart Tempo > Analyze with Smart Tempo V3 (read-only)** for complete local audio analysis. The result view distinguishes a measured BPM, two simultaneous pulses, a review hold, and unavailable input. Select a row and choose Details (or double-click) for the actual decision and measured source. V3 does not read genre or existing BPM to choose a tempo; it does not write tags or edit playlists. The V3 Analysis preferences tab explains this mode. Existing tagging, metadata routing, window presets, candidate inspection and metronome belong to the previous engine/manual tools and are preserved separately. The component retains version 2.2.0 during internal evaluation; this is not a public 3.0 release or production writer switch.
