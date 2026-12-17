@@ -453,7 +453,127 @@ def displaced_beat_motif(bass, raw, matched, bpm, rate, extent):
     return True
 
 
-def syncopated_clock(decision, receipt, trial, pause, partial, matches, events, rate, extent):
+def quarter_grid_alias(raw, rival, spectra, origin, bpm, other, rate, extent):
+    """Independent phase-conditioned spectral and integer slot proof."""
+    if not raw or not rival or set(spectra)!=set(raw) or not 30<=bpm<=360 or not 30<=other<=360:
+        return False
+    ratio=4*bpm/other
+    if not 2.5<=ratio<=16 or abs(math.log(ratio/round(ratio)))>.008:
+        return False
+    stride=round(ratio);step=15*rate/bpm;tol=2*max(1,rate//200)
+    if tol>=step/2 or any(a>=b for a,b in zip(rival,rival[1:])):
+        return False
+    slots=[round((t-origin)/step) for t in raw]
+    if (any(t>=extent or abs(t-origin-i*step)>tol for t,i in zip(raw,slots))
+            or any(a>=b for a,b in zip(slots,slots[1:])) or not set(rival)<=set(raw)):
+        return False
+    selected=set(rival)
+    if len({i%stride for t,i in zip(raw,slots) if t in selected})!=1:
+        return False
+    groups={}
+    for t,i in zip(raw,slots):
+        x=spectra[t];total=sum(x)
+        if len(x)!=6 or not math.isfinite(total) or total<=1e-12 or any(not math.isfinite(z) or z<0 for z in x):
+            return False
+        groups.setdefault((t>=extent//2,i%4,t in selected),[]).append([z/total for z in x])
+    phases=0
+    for phase in range(4):
+        if not any(groups.get((half,phase,True)) for half in (False,True)):
+            continue
+        phases+=1
+        for half in (False,True):
+            pair=[groups.get((half,phase,lane),[]) for lane in (False,True)]
+            if min(map(len,pair))<2:
+                return False
+            means=[[sum(z[j] for z in group)/len(group) for j in range(6)] for group in pair]
+            if .5*sum(abs(a-b) for a,b in zip(*means))>.15:
+                return False
+    return phases>=2
+
+
+def syncopated_aliases(board,matches,key,events,rate,extent,pcm):
+    from bisect import bisect_left,bisect_right
+    import music_pcm_flux_replay as flux
+    raw=events[4];origin=events[1][0];tol=2*max(1,rate//200)
+    ratios=[n/d for n in range(3,6) for d in range(2,n) if math.gcd(n,d)==1]
+    spectra=None
+    for k,value in board.items():
+        if k[0] not in (2,3,4) or not math.isfinite(value) or not 30<=value<=360:
+            continue
+        ratio=max(value,board[key])/min(value,board[key])
+        if not any(abs(math.log(ratio/r))<=.015 for r in ratios) or not regular_intervals(matches[k],value,rate,extent):
+            continue
+        if k[0]!=4 and (k[0] not in events or len(matches[k])==len(events[k[0]])):
+            return False
+        projected=[]
+        for t in matches[k]:
+            group=raw[bisect_left(raw,t-tol):bisect_right(raw,t+tol)]
+            if len(group)!=1 or projected and group[0]<=projected[-1]:
+                return False
+            projected.append(group[0])
+        if spectra is None:
+            spectra=flux.replay(pcm,raw,rate,extent)
+        if not quarter_grid_alias(raw,projected,spectra,origin,board[key],value,rate,extent):
+            return False
+    return spectra is not None
+
+
+def recovered_displaced_motif(bass,raw,matched,bpm,rate,extent):
+    """Independent measured phase and observed halfbeat corroboration."""
+    from bisect import bisect_left,bisect_right
+    from statistics import median
+    if not rate or len(bass)<24 or len(raw)<len(bass) or len(matched)<12 or not math.isfinite(bpm) or not 30<=bpm<=360:
+        return False
+    period=60.*rate/bpm;step=period/4;tol=2*max(1,rate//200);hop=tol/2
+    if tol>=step/2 or bass[0]>period or bass[-1]>=extent or extent-bass[-1]>1.5*period:
+        return False
+    if any(t<0 or t>=extent for seq in (bass,raw,matched) for t in seq) or any(a>=b for seq in (bass,raw,matched) for a,b in zip(seq,seq[1:])) or not set(matched)<=set(raw):
+        return False
+    residuals=[[math.remainder(t-bass[0],period) for t in matched if (t>=extent//2)==half] for half in (False,True)]
+    if min(map(len,residuals))<6 or any(abs(v)>tol for g in residuals for v in g):
+        return False
+    left,right=map(median,residuals)
+    if abs(left-right)>hop or max(abs(left),abs(right))>hop:
+        return False
+    origin=bass[0]+(left+right)/2
+    def slots(times):
+        result=[round((t-origin)/step) for t in times]
+        if any(abs(t-origin-i*step)>tol for t,i in zip(times,result)) or any(a>=b for a,b in zip(result,result[1:])):
+            return None
+        return result
+    rs=slots(raw);bs=slots(bass);ms=slots(matched)
+    if rs is None or bs is None or ms is None or any(i%4 for i in ms):
+        return False
+    if bs[0]!=0 or rs[0]<0:
+        return False
+    own=set(matched);observed=set();groups={}
+    for t,i in zip(bass,bs):
+        hits=raw[bisect_left(raw,t-tol):bisect_right(raw,t+tol)]
+        if len(hits)!=1 or hits[0] in observed or rs[bisect_left(raw,hits[0])]!=i:
+            return False
+        observed.add(hits[0]);groups.setdefault(i//4,[]).append((i%4,hits[0]))
+    phases=[];counts=[[0,0,0],[0,0,0]];primary_matched=set()
+    for index in range(bs[-1]//4+1):
+        group=groups.get(index,[])
+        if not group or len(group)>2:
+            return False
+        phase,frame=group[0]
+        if phase not in (0,1) or (phase==0)!=(frame in own):
+            return False
+        half=int(frame>=extent//2);counts[half][phase]+=1;phases.append(phase)
+        if phase==0:
+            primary_matched.add(frame)
+        if len(group)==2:
+            extra,t=group[1]
+            if extra!=phase+2 or t in own:
+                return False
+            counts[half][2]+=1
+    if primary_matched!=own or len(phases)<24 or any(a<6 or b<2 or a<=b or c>=b for a,b,c in counts):
+        return False
+    return any(phases[k:]==phases[:-k] for k in range(2,9) if 3*k<=len(phases))
+
+
+def syncopated_clock(decision, receipt, trial, pause, partial, matches, events, rate, extent, pcm=None):
     """Replay the new preview choice without reference labels."""
     base, _, _, layers, unresolved = receipt[1]
     bpm, reason, board = base
@@ -468,9 +588,13 @@ def syncopated_clock(decision, receipt, trial, pause, partial, matches, events, 
     if key[0] != 4 or set(matches) != set(board):
         raise ValueError("displaced clock source or frame inventory")
     if not displaced_beat_motif(events[1],events[4],matches[key],board[key],rate,extent):
+        if (recovered_displaced_motif(events[1],events[4],matches[key],board[key],rate,extent)
+                and not independent_compound_clock(board,matches,key,rate,extent)):
+            return _decision(board,key,"syncopated_clock")
         return decision
     if independent_compound_clock(board, matches, key, rate, extent):
-        return decision
+        if pcm is None or not syncopated_aliases(board,matches,key,events,rate,extent,pcm):
+            return decision
     return _decision(board,key,"syncopated_clock")
 
 
@@ -736,8 +860,8 @@ def summarize_preview(corpus, rows):
         ledger.append([row["case_id"], row["pcm_sha256"], decision])
     # A denser fitted grid can make intermediate fusion more octave-prone.
     # Require the final read-only decision to preserve the qualified coverage
-    # floor of 36d158d on each fixed corpus and admit no wrong scalar.
-    if after["wrong"] or after["correct"] < {"original": 547, "prospective": 147}[corpus]:
+    # floor of b150a855 (run 50119276465) on each fixed corpus; no wrong scalar.
+    if after["wrong"] or after["correct"] < {"original": 551, "prospective": 147}[corpus]:
         raise ValueError(f"preview wrong scalar or reduced qualified coverage: {corpus}, "
                          f"counts={dict(after)}, routes={dict(routes)}")
     if after["correct"] <= before["correct"] or after["wrong"] >= before["wrong"]:

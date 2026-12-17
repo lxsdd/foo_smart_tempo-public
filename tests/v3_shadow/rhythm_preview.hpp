@@ -631,13 +631,172 @@ inline bool independent_compound_clock(const ShadowResult& r, const Pulse& beat,
     return false;
 }
 
+// The displaced motif already proves one common quarter-beat clock.
+// Do not waive a repeated rival merely because it lies on that clock:
+// require a single integer decimation residue and positive acoustic
+// similarity in every represented metrical phase, in both track halves.
+inline bool quarter_grid_alias(const std::vector<Event>& raw,const std::vector<Frame>& rival,
+                               Frame origin,double bpm,double other,Frame extent,
+                               unsigned rate,WorkPoll& poll){
+    if(raw.empty()||rival.empty()||!rate||!std::isfinite(bpm)||bpm<30||bpm>360||
+       !std::isfinite(other)||other<30||other>360)return false;
+    const double ratio=4*bpm/other;
+    if(ratio<2.5||ratio>16)return false;
+    const auto stride=std::llround(ratio);
+    if(!tempo_log_near(ratio,double(stride),.008))return false;
+    const double step=15.*rate/bpm,tol=2.*feature_geometry(rate).hop;
+    if(tol>=step/2)return false;
+    Band sums[2][4][2]{};std::size_t count[2][4][2]{};
+    std::optional<long long> residue,previous;std::size_t used=0;
+    for(const auto& e:raw){
+        poll.tick();if(e.frame>=extent)return false;
+        const double offset=double(e.frame)-double(origin);
+        const auto slot=std::llround(offset/step);
+        if(std::abs(offset-slot*step)>tol||(previous&&slot<=*previous))return false;
+        previous=slot;
+        const unsigned half=unsigned(e.frame>=extent/2),phase=unsigned((slot%4+4)%4);
+        const unsigned lane=unsigned(std::binary_search(rival.begin(),rival.end(),e.frame));
+        if(lane){
+            const auto mod=(slot%stride+stride)%stride;
+            if(residue&&*residue!=mod)return false;
+            residue=mod;++used;
+        }
+        double total=0;for(double v:e.flux){if(!std::isfinite(v)||v<0)return false;total+=v;}
+        if(!std::isfinite(total)||total<=1e-12)return false;
+        ++count[half][phase][lane];
+        for(unsigned j=0;j<bands;++j)sums[half][phase][lane][j]+=e.flux[j]/total;
+    }
+    if(used!=rival.size())return false;
+    unsigned phases=0;
+    for(unsigned p=0;p<4;++p){
+        if(!count[0][p][1]&&!count[1][p][1])continue;
+        ++phases;
+        for(unsigned h=0;h<2;++h){
+            if(count[h][p][0]<2||count[h][p][1]<2)return false;
+            double distance=0;
+            for(unsigned j=0;j<bands;++j)
+                distance+=std::abs(sums[h][p][0][j]/count[h][p][0]-sums[h][p][1][j]/count[h][p][1]);
+            if(.5*distance>.15)return false;
+        }
+    }
+    poll.check();return phases>=2;
+}
+
+// Narrow recovery of a delayed recurring bass motif. The observed selected
+// beat source determines a stable phase correction; no new BPM or attack.
+// Every additional bass attack must be an observed halfbeat of its primary
+// attack, never a second independent clock.
+inline bool recovered_displaced_motif(const std::vector<Event>& bass,const std::vector<Event>& raw,
+                                     const Pulse& beat,Frame extent,unsigned rate,WorkPoll& poll){
+    poll.check();
+    if(!rate||bass.size()<24||raw.size()<bass.size()||beat.matched.size()<12||
+       !std::isfinite(beat.bpm)||beat.bpm<30||beat.bpm>360)return false;
+    const double period=60.*rate/beat.bpm,step=period/4;
+    const Frame hop=feature_geometry(rate).hop,tol=2*hop;
+    if(tol>=step/2||bass.front().frame>period||bass.back().frame>=extent||
+       extent-bass.back().frame>1.5*period)return false;
+    std::vector<Frame> low,observed;
+    for(const auto& e:bass){poll.tick();low.push_back(e.frame);}
+    for(const auto& e:raw){poll.tick();observed.push_back(e.frame);}
+    auto valid=[&](const std::vector<Frame>& ts){
+        for(std::size_t i=0;i<ts.size();++i){
+            poll.tick();if(ts[i]>=extent||(i&&ts[i]<=ts[i-1]))return false;
+        }
+        return true;
+    };
+    if(!valid(low)||!valid(observed)||!valid(beat.matched)||
+       !std::includes(observed.begin(),observed.end(),beat.matched.begin(),beat.matched.end()))return false;
+    std::vector<double> errors[2];
+    for(auto t:beat.matched){
+        poll.tick();const double d=std::remainder(double(t)-double(low.front()),period);
+        if(std::abs(d)>tol)return false;
+        errors[t>=extent/2].push_back(d);
+    }
+    double centers[2]{};
+    for(unsigned h=0;h<2;++h){
+        auto& e=errors[h];if(e.size()<6)return false;
+        std::sort(e.begin(),e.end());poll.check();
+        const auto n=e.size();centers[h]=(e[(n-1)/2]+e[n/2])/2;
+        if(std::abs(centers[h])>hop)return false;
+    }
+    if(std::abs(centers[0]-centers[1])>hop)return false;
+    const double origin=double(low.front())+(centers[0]+centers[1])/2;
+    auto slots=[&](const std::vector<Frame>& ts,std::vector<long long>& out){
+        for(auto t:ts){
+            poll.tick();const double d=double(t)-origin;
+            const auto i=std::llround(d/step);
+            if(std::abs(d-i*step)>tol||(!out.empty()&&i<=out.back()))return false;
+            out.push_back(i);
+        }
+        return true;
+    };
+    std::vector<long long> bs,rs,ms;
+    if(!slots(low,bs)||!slots(observed,rs)||!slots(beat.matched,ms)||
+       bs.front()!=0||rs.front()<0)return false;
+    for(auto i:ms){poll.tick();if(i%4)return false;}
+    const auto projected=project_frames(low,raw,tol,poll);
+    if(projected.size()!=low.size())return false;
+    for(std::size_t i=0,j=0;i<projected.size();++i){
+        poll.tick();while(j<observed.size()&&observed[j]<projected[i]){++j;poll.tick();}
+        if(j==observed.size()||observed[j]!=projected[i]||rs[j]!=bs[i])return false;
+    }
+    std::vector<int> phases;std::vector<Frame> normal;
+    std::size_t count[2][3]{},i=0;
+    for(long long index=0;i<bs.size();++index){
+        poll.tick();
+        if(bs[i]/4!=index)return false;
+        const auto phase=int(bs[i]%4);const auto frame=projected[i];
+        if(phase<0||phase>1||
+           (phase==0)!=std::binary_search(beat.matched.begin(),beat.matched.end(),frame))return false;
+        const unsigned half=unsigned(frame>=extent/2);
+        ++count[half][phase];phases.push_back(phase);
+        if(!phase)normal.push_back(frame);
+        ++i;
+        if(i<bs.size()&&bs[i]/4==index){
+            poll.tick();
+            if(bs[i]%4!=phase+2||
+               std::binary_search(beat.matched.begin(),beat.matched.end(),projected[i]))return false;
+            ++count[half][2];++i;
+            if(i<bs.size()&&bs[i]/4==index)return false;
+        }
+    }
+    if(normal!=beat.matched||phases.size()<24)return false;
+    for(const auto& h:count)if(h[0]<6||h[1]<2||h[0]<=h[1]||h[2]>=h[1])return false;
+    for(std::size_t n=2;n<=8&&3*n<=phases.size();++n){
+        bool same=true;
+        for(std::size_t j=n;j<phases.size();++j){poll.tick();if(phases[j]!=phases[j-n]){same=false;break;}}
+        if(same){poll.check();return true;}
+    }
+    return false;
+}
+
 inline bool single_displaced_clock(const ShadowResult& r, const Pulse& beat,
                                   const Checkpoint& cp = {}) {
     WorkPoll poll(cp);
-    return displaced_beat_motif(r.views.at(1).global.onsets.at(0),
-                               r.views.at(4).global.onsets.at(0), beat,
-                               r.decoded, r.rate, poll) &&
-           !independent_compound_clock(r, beat, cp);
+    const auto& bass=r.views.at(1).global.onsets.at(0);
+    const auto& raw=r.views.at(4).global.onsets.at(0);
+    if(!displaced_beat_motif(bass,raw,beat,r.decoded,r.rate,poll)){
+        // The extra-bass/phase repair is deliberately not combined with
+        // the spectral-alias relaxation. A compound clock still vetoes.
+        return recovered_displaced_motif(bass,raw,beat,r.decoded,r.rate,poll)&&
+               !independent_compound_clock(r,beat,cp);
+    }
+    if(!independent_compound_clock(r,beat,cp))return true;
+    const Frame tol=2*feature_geometry(r.rate).hop;
+    for(unsigned view:{2u,3u,4u})for(const auto& p:r.views.at(view).global.pulses){
+        poll.tick();
+        if(!std::isfinite(p.bpm)||p.bpm<30||p.bpm>360)continue;
+        const double ratio=std::max(p.bpm,beat.bpm)/std::min(p.bpm,beat.bpm);
+        if(!compound_ratio(ratio)||!repeated_intervals(p,r.decoded,r.rate,poll))continue;
+        measured_source(r,view,p.id);
+        // Never reinterpret a complete independent band clock.
+        if(view!=4&&p.matched.size()==r.views.at(view).global.onsets.at(0).size())return false;
+        const auto projected=project_band(p,raw,tol,poll);
+        if(projected.size()!=p.matched.size()||
+           !quarter_grid_alias(raw,projected,bass.front().frame,beat.bpm,p.bpm,r.decoded,r.rate,poll))
+            return false;
+    }
+    return true;
 }
 
 // Context-only recovery: prove the entire observed half-beat clock without

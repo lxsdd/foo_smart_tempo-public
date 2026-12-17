@@ -243,12 +243,129 @@ int main(){unsigned n=0;
   return preview::displaced_beat_motif(low,raw,beat,384000,16000,band_poll);
  };
  check(motif_test(motif_bass,motif_raw,motif_beat),"repeated actual displaced bass clock");
+ {
+  auto low=motif_bass;low.insert(low.begin()+9,{motif_bass[8].frame+4000,1.,{}});
+  auto proof=[&](const auto& b,const auto& r,const auto& q){
+   return preview::recovered_displaced_motif(b,r,q,384000,16000,band_poll);
+  };
+  check(proof(low,motif_raw,motif_beat),"observed extra bass halfbeat preserves recurring motif");
+  auto missing=low;missing.erase(missing.begin()+10);
+  check(!proof(missing,motif_raw,motif_beat),"missing primary cannot be recovered");
+  auto missing_raw=motif_raw;missing_raw.erase(missing_raw.begin()+17);
+  check(!proof(low,missing_raw,motif_beat),"extra bass attack requires raw counterpart");
+  auto unmatched=motif_beat;unmatched.matched.erase(unmatched.matched.begin());
+  check(!proof(low,motif_raw,unmatched),"all measured primary source identities required");
+  auto shifted=motif_raw;auto selected=motif_beat;
+  for(auto& e:shifted)e.frame+=80;
+  for(auto& t:selected.matched)t+=80;
+  check(proof(motif_bass,shifted,selected),"phase correction uses actual selected source in both halves");
+  auto duplicate=motif_raw;duplicate.insert(duplicate.begin()+1,{880,1.,{}});
+  check(!proof(low,duplicate,motif_beat),"duplicate raw slot veto");
+ }
  auto motif_missing=motif_bass;motif_missing.erase(motif_missing.begin()+8);
  check(!motif_test(motif_missing,motif_raw,motif_beat),"missing bass onset cannot be synthesized");
  auto motif_foreign=motif_raw;motif_foreign.insert(motif_foreign.begin()+1,{1700,1.,{}});
  check(!motif_test(motif_bass,motif_foreign,motif_beat),"independent off-grid onset blocks selection");
  auto motif_unbound=motif_beat;motif_unbound.matched.erase(motif_unbound.matched.begin());
  check(!motif_test(motif_bass,motif_raw,motif_unbound),"normal beat must retain measured source");
+ {
+  std::vector<Event> raw;std::vector<Frame> alias;
+  for(Frame t=800;t<384000;t+=2000){
+   const auto i=(t-800)/2000;Event e{t,1.,{}};e.flux[i%4]=1.;raw.push_back(e);
+   if(i%6==0)alias.push_back(t);
+  }
+  auto proof=[&](const auto& events,const auto& rival,double other=80.){
+   return preview::quarter_grid_alias(events,rival,800,120.,other,384000,16000,band_poll);
+  };
+  check(proof(raw,alias),"quarter grid integer decimation retains spectral roles");
+  check(!proof(raw,alias,90.),"noninteger rival remains independent");
+  auto shifted=alias;shifted[1]+=2000;
+  check(!proof(raw,shifted),"rival cannot change its residue");
+  auto half=alias;half.resize(half.size()/2);
+  check(!proof(raw,half),"both halves must support the same roles");
+  auto distinct=raw;
+  for(auto& e:distinct)if(std::binary_search(alias.begin(),alias.end(),e.frame)){e.flux={};e.flux[5]=1.;}
+  check(!proof(distinct,alias),"distinct spectrum preserves veto");
+  auto duplicate=raw;duplicate.insert(duplicate.begin()+1,{880,1.,raw.front().flux});
+  check(!proof(duplicate,alias),"duplicate quarter slot is not independent evidence");
+ }
+ // Exercise observed-frame proof at native sample clocks and realistic
+ // track lengths. This is a helper regression, not a decoded audio claim.
+ {
+  constexpr unsigned rates[]{8000,16000,44100,48000,96000,192000};
+  constexpr double tempos[]{48,72,102,120,156,180,240};
+  unsigned motif_count=0,alias_count=0;
+  auto frame=[](double t){return Frame(std::llround(t));};
+  auto sorted=[](std::vector<Event>& v){
+   std::sort(v.begin(),v.end(),[](const Event& a,const Event& b){return a.frame<b.frame;});
+  };
+  auto require=[](bool pass,const char* tag,unsigned sr,double bpm,unsigned beats){
+   if(!pass)throw std::runtime_error(std::string(tag)+" rate="+std::to_string(sr)+
+                                   " bpm="+std::to_string(bpm)+" beats="+std::to_string(beats));
+  };
+  for(unsigned sr:rates)for(double bpm:tempos){
+   const auto hop=sr/200;const double period=60.*sr/bpm,quarter=period/4;
+   const Frame origin=frame(.10*sr);
+   for(unsigned repeat:{4u,5u,7u})for(unsigned target:{48u,240u}){
+    const auto beats=target-target%repeat;
+    const auto extent=frame(beats*period);
+    std::vector<Event> bass,raw;std::vector<Frame> selected,extras;
+    for(unsigned i=0;i<beats;++i){
+     const auto t=frame(origin+i*period+(i%repeat==2?quarter:0.));
+     bass.push_back({t,1.,{}});raw.push_back({t,1.,{}});
+     const auto extra=frame(t+period/2);
+     if(extra<extent)raw.push_back({extra,1.,{}});
+     if(i%repeat!=2)selected.push_back(t);
+     if((i==2*repeat||i==beats/2+repeat)&&i%repeat!=2)extras.push_back(extra);
+    }
+    auto low=bass;for(auto t:extras)low.push_back({t,1.,{}});sorted(low);sorted(raw);
+    for(int delay:{-int(hop/2),0,int(hop/2)}){
+     auto hits=raw;Pulse q{};q.bpm=bpm;q.matched=selected;
+     auto move=[&](Frame t){return Frame(static_cast<long long>(t)+delay);};
+     for(auto& e:hits)e.frame=move(e.frame);
+     for(auto& t:q.matched)t=move(t);
+     auto proof=[&](const auto& b,const auto& r,const auto& p){
+      return preview::recovered_displaced_motif(b,r,p,extent,sr,band_poll);
+     };
+     auto verify=[&](bool pass,const char* tag){require(pass,tag,sr,bpm,beats);++motif_count;};
+     verify(proof(low,hits,q),"valid displaced frame motif");
+     auto missing=low;missing.erase(missing.begin()+1);
+     verify(!proof(missing,hits,q),"missing primary");
+     auto unbound=q;unbound.matched.erase(unbound.matched.begin());
+     verify(!proof(low,hits,unbound),"missing selected source");
+     auto duplicate=hits;duplicate.push_back({hits.front().frame+std::max(1u,hop/4),1.,{}});sorted(duplicate);
+     verify(!proof(low,duplicate,q),"duplicate grid slot");
+     auto off=hits;off.push_back({hits.front().frame+frame(quarter/2),1.,{}});sorted(off);
+     verify(!proof(low,off,q),"off grid");
+     auto absent=hits;absent.erase(std::remove_if(absent.begin(),absent.end(),
+          [&](const Event& e){return e.frame==move(extras.front());}),absent.end());
+     verify(!proof(low,absent,q),"missing extra raw halfbeat");
+    }
+   }
+   for(unsigned beats:{42u,45u,48u,238u,240u})for(unsigned stride:{6u,10u}){
+    const double other=4*bpm/stride;if(other<30)continue;
+    const Frame extent=frame(beats*period);std::vector<Event> raw;std::vector<Frame> rival;
+    for(unsigned i=0;i<4*beats;++i){
+     const auto t=frame(origin+i*quarter);if(t>=extent)break;
+     Event e{t,1.,{}};e.flux[i%4]=1.;raw.push_back(e);
+     if(i%stride==0)rival.push_back(t);
+    }
+    auto proof=[&](const auto& r,const auto& v,double candidate){
+     return preview::quarter_grid_alias(r,v,origin,bpm,candidate,extent,sr,band_poll);
+    };
+    auto verify=[&](bool pass,const char* tag){require(pass,tag,sr,bpm,beats);++alias_count;};
+    verify(proof(raw,rival,other),"valid quarter alias");
+    auto shifted=rival;shifted[0]=raw[1].frame;
+    verify(!proof(raw,shifted,other),"changed residue");
+    auto distinct=raw;for(auto& e:distinct)if(std::binary_search(rival.begin(),rival.end(),e.frame)){e.flux={};e.flux[5]=1.;}
+    verify(!proof(distinct,rival,other),"distinct spectral role");
+    auto half=rival;half.erase(std::lower_bound(half.begin(),half.end(),extent/2),half.end());
+    verify(!proof(raw,half,other),"one sided alias");
+    verify(!proof(raw,rival,4*bpm/(stride+.3)),"noninteger alias");
+   }
+  }
+  check(motif_count==4536&&alias_count==1800,"6336 multi-rate observed-frame and spectral controls");
+ }
  // Two regions with real alternating attacks. The gap itself is never
  // counted as support for either the pulse or the subdivision.
  std::vector<Event> phrase_events;

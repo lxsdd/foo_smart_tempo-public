@@ -42,6 +42,98 @@ def active():
 
 
 class PreviewVerification(unittest.TestCase):
+    def test_displaced_proofs_across_native_sample_clocks(self):
+        from music_terminal_composition import recovered_displaced_motif, quarter_grid_alias
+        motif_count=alias_count=0
+        for rate in (8000,16000,44100,48000,96000,192000):
+            hop=rate//200
+            for bpm in (48.,72.,102.,120.,156.,180.,240.):
+                period=60*rate/bpm;step=period/4;origin=round(rate*.10)
+                for repeat in (4,5,7):
+                    for target in (48,240):
+                        n=target-target%repeat;extent=round(n*period)
+                        bass=[round(origin+i*period+(step if i%repeat==2 else 0)) for i in range(n)]
+                        selected=[v for i,v in enumerate(bass) if i%repeat!=2]
+                        raw=sorted(bass+[round(v+period/2) for v in bass if round(v+period/2)<extent])
+                        extras=[round(bass[i]+period/2) for i in (repeat*2,n//2+repeat) if i%repeat!=2]
+                        low=sorted(bass+extras)
+                        for delay in (-hop//2,0,hop//2):
+                            hits=[t+delay for t in raw];matched=[t+delay for t in selected]
+                            for tag,b,r,m,expected in (
+                                ("valid",low,hits,matched,True),
+                                ("missing primary",low[:1]+low[2:],hits,matched,False),
+                                ("missing selected",low,hits,matched[1:],False),
+                                ("duplicate",low,sorted(hits+[hits[0]+max(1,hop//4)]),matched,False),
+                                ("off grid",low,sorted(hits+[hits[0]+round(step/2)]),matched,False),
+                                ("missing extra",low,[t for t in hits if t!=extras[0]+delay],matched,False)):
+                                self.assertEqual(recovered_displaced_motif(b,r,m,bpm,rate,extent),expected,
+                                                 (tag,rate,bpm,n,delay))
+                                motif_count+=1
+                for n in (42,45,48,238,240):
+                    extent=round(n*period)
+                    raw=[round(origin+i*step) for i in range(4*n) if round(origin+i*step)<extent]
+                    spectra={t:[float(j==i%4) for j in range(6)] for i,t in enumerate(raw)}
+                    for stride in (6,10):
+                        other=4*bpm/stride
+                        if other<30:
+                            continue
+                        rival=raw[::stride]
+                        for tag,r,sp,value,expected in (
+                            ("valid",rival,spectra,other,True),
+                            ("residue",sorted(rival[1:]+[raw[1]]),spectra,other,False),
+                            ("spectral role",rival,{**spectra,**{t:[0,0,0,0,0,1] for t in rival}},other,False),
+                            ("one half",[t for t in rival if t<extent//2],spectra,other,False),
+                            ("noninteger",rival,spectra,4*bpm/(stride+.3),False)):
+                            self.assertEqual(quarter_grid_alias(raw,r,sp,origin,bpm,value,rate,extent),expected,
+                                             (tag,rate,bpm,n,stride))
+                            alias_count+=1
+        self.assertEqual((motif_count,alias_count),(4536,1800))
+
+    def test_recovered_displaced_motif_keeps_every_observed_source_and_veto(self):
+        from music_terminal_composition import recovered_displaced_motif, syncopated_clock
+        extent,rate=384000,16000
+        bass=[800+8000*i+(2000 if i%4==2 else 0) for i in range(48)]
+        raw=sorted(bass+[t+4000 for t in bass if t+4000<extent])
+        matched=[t for i,t in enumerate(bass) if i%4!=2]
+        low=sorted(bass+[bass[8]+4000])
+        def proof(b=low,r=raw,m=matched):
+            return recovered_displaced_motif(b,r,m,120.,rate,extent)
+        self.assertTrue(proof())
+        self.assertFalse(proof(b=sorted(low+[bass[9]+2000]),r=sorted(raw+[bass[9]+2000])))
+        self.assertFalse(proof(b=[t for t in low if t!=bass[9]]))
+        self.assertFalse(proof(r=[t for t in raw if t!=bass[8]+4000]))
+        self.assertFalse(proof(m=matched[1:]))
+        self.assertFalse(proof(r=sorted(raw+[1700])))
+        shifted=[t+80 for t in raw]
+        selected=[t+80 for t in matched]
+        self.assertTrue(proof(b=bass,r=shifted,m=selected))
+        self.assertFalse(proof(r=sorted(raw+[raw[0]+80])))
+        rival=(2,16385,2);board={A:120.,rival:90.}
+        arm=((None,"base_unchanged",board),None,None,None,True)
+        hold=dict(source=None,bpm=None,route="base")
+        trial=dict(strict=list(A),edges=[{}],grid_roles=dict(source=list(A),profiles=[{}],switches=[]))
+        def decide(other):
+            return syncopated_clock(hold,(arm,arm),trial,{"gaps":[]},False,
+                                    {A:matched,rival:other},{1:low,4:raw},rate,extent)
+        self.assertEqual(decide([800])["route"],"syncopated_clock")
+        self.assertEqual(decide([round(800+16000*60/90*i) for i in range(36)]),hold)
+
+    def test_quarter_grid_alias_requires_both_halves_and_each_measured_role(self):
+        from music_terminal_composition import quarter_grid_alias
+        origin,rate,extent=800,16000,384000
+        raw=list(range(origin,extent,2000))
+        alias=[t for i,t in enumerate(raw) if i%6==0]
+        spectra={t:[float(j==i%4) for j in range(6)] for i,t in enumerate(raw)}
+        def proof(rival=alias,values=spectra,other=80.,hits=raw):
+            return quarter_grid_alias(hits,rival,values,origin,120.,other,rate,extent)
+        self.assertTrue(proof())
+        self.assertFalse(proof(other=90.))
+        self.assertFalse(proof(rival=alias[:len(alias)//2]))
+        self.assertFalse(proof(rival=sorted(alias[1:]+[raw[1]])))
+        self.assertFalse(proof(values={**spectra,**{t:[0,0,0,0,0,1] for t in alias}}))
+        self.assertFalse(proof(values={t:v for t,v in spectra.items() if t!=alias[0]}))
+        self.assertFalse(proof(hits=sorted(raw+[origin+80]),values={**spectra,origin+80:spectra[origin]}))
+
     def test_displaced_clock_requires_a_complete_recurring_bass_motif(self):
         from music_terminal_composition import displaced_beat_motif, syncopated_clock
         extent, rate = 384000, 16000

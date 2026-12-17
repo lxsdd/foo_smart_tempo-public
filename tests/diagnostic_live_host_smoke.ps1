@@ -64,6 +64,75 @@ public static class STUI {
     ReadMessage(control,0x000D,new IntPtr(text.Capacity),text);
     return text.ToString();
   }
+  // List-view messages >= WM_USER do not marshal pointers across processes.
+  // Use only the temporary test host's memory; no private or live media host.
+  [DllImport("kernel32.dll",SetLastError=true)] private static extern IntPtr OpenProcess(uint a,bool inherit,uint pid);
+  [DllImport("kernel32.dll",SetLastError=true)] private static extern IntPtr VirtualAllocEx(IntPtr p,IntPtr addr,UIntPtr size,uint type,uint protect);
+  [DllImport("kernel32.dll",SetLastError=true)] private static extern bool VirtualFreeEx(IntPtr p,IntPtr addr,UIntPtr size,uint type);
+  [DllImport("kernel32.dll",SetLastError=true)] private static extern bool WriteProcessMemory(IntPtr p,IntPtr addr,byte[] buf,UIntPtr size,out UIntPtr written);
+  [DllImport("kernel32.dll",SetLastError=true)] private static extern bool ReadProcessMemory(IntPtr p,IntPtr addr,byte[] buf,UIntPtr size,out UIntPtr read);
+  [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
+  private static void Put32(byte[] b,int at,int v) { Buffer.BlockCopy(BitConverter.GetBytes(v),0,b,at,4); }
+  private static void WithListBuffer(IntPtr list,int expected,Action<IntPtr,IntPtr> run) {
+    uint pid;
+    GetWindowThreadProcessId(list,out pid);
+    if(list==IntPtr.Zero || pid!=(uint)expected) throw new InvalidOperationException("Not the isolated test list");
+    var p=OpenProcess(0x38,false,pid);
+    if(p==IntPtr.Zero) throw new InvalidOperationException("Open isolated test list");
+    var addr=IntPtr.Zero;
+    try {
+      addr=VirtualAllocEx(p,IntPtr.Zero,new UIntPtr(4096),0x3000,4);
+      if(addr==IntPtr.Zero) throw new InvalidOperationException("Allocate test list buffer");
+      run(p,addr);
+    } finally {
+      if(addr!=IntPtr.Zero) VirtualFreeEx(p,addr,UIntPtr.Zero,0x8000);
+      CloseHandle(p);
+    }
+  }
+  private static void WriteBuffer(IntPtr p,IntPtr a,byte[] b) {
+    UIntPtr n;
+    if(!WriteProcessMemory(p,a,b,new UIntPtr((uint)b.Length),out n) || n.ToUInt64()!=(ulong)b.Length)
+      throw new InvalidOperationException("Write test list buffer");
+  }
+  public static void SelectFirstV3Result(IntPtr dialog,int expected) {
+    var list=GetDlgItem(dialog,1006);
+    WithListBuffer(list,expected,(p,a)=>{
+      byte[] b=new byte[128];
+      Put32(b,0,8); Put32(b,12,0); Put32(b,16,3);
+      WriteBuffer(p,a,b);
+      SendMessage(list,0x102B,new IntPtr(-1),a);
+      Put32(b,12,3);
+      WriteBuffer(p,a,b);
+      if(SendMessage(list,0x102B,IntPtr.Zero,a)==IntPtr.Zero)
+        throw new InvalidOperationException("Select first result");
+      if((SendMessage(list,0x102C,IntPtr.Zero,new IntPtr(2)).ToInt64()&2)==0)
+        throw new InvalidOperationException("Result not selected");
+    });
+  }
+  public static int CandidateRows(IntPtr dialog) {
+    return (int)SendMessage(GetDlgItem(dialog,1143),0x1004,IntPtr.Zero,IntPtr.Zero);
+  }
+  public static string CandidateCell(IntPtr dialog,int expected,bool x64,int row,int column) {
+    string value=null;
+    var list=GetDlgItem(dialog,1143);
+    WithListBuffer(list,expected,(p,a)=>{
+      byte[] b=new byte[128];
+      Put32(b,0,1);Put32(b,4,row);Put32(b,8,column);
+      var dest=IntPtr.Add(a,128);
+      if(x64) Buffer.BlockCopy(BitConverter.GetBytes(dest.ToInt64()),0,b,24,8);
+      else Put32(b,20,unchecked((int)dest.ToInt64()));
+      Put32(b,x64?32:24,256);
+      WriteBuffer(p,a,b);
+      var n=SendMessage(list,0x1073,new IntPtr(row),a).ToInt64();
+      if(n<=0 || n>=256) throw new InvalidOperationException("Empty or truncated test list text");
+      byte[] chars=new byte[512];UIntPtr read;
+      if(!ReadProcessMemory(p,dest,chars,new UIntPtr(512),out read)||read.ToUInt64()!=512)
+        throw new InvalidOperationException("Read test list text");
+      value=Encoding.Unicode.GetString(chars,0,(int)n*2);
+    });
+    return value;
+  }
   public static bool V3ReviewControls(IntPtr h) {
     foreach(int id in new int[]{1,1033,1034,1104,1126}) {
       var control=GetDlgItem(h,id);
@@ -463,6 +532,64 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
       $summary=[STUI]::ControlText($dialog,1026)
       if ($summary -cne ($expectedSummary+"`r`nRead-only: no tags or playlists changed.")) {
         throw 'V3 visible result counts disagree with actual native observation'
+      }
+      # Exercise the actual modal candidate review for scalar, layer and
+      # silence/input holds, with labels confined to this host-side audit.
+      if ($label -cin @('V3_PREVIEW_PULSE','V3_PREVIEW_SILENCE','V3_PREVIEW_CUE','V3_AUDIO_4')) {
+        [STUI]::SelectFirstV3Result($dialog,$hostProcess.Id)
+        $detailsButton=[STUI]::GetDlgItem($dialog,1041)
+        if (-not [STUI]::IsWindowEnabled($detailsButton)) { throw 'Single selection cannot open V3 details' }
+        if (-not [STUI]::PostMessage($dialog,0x111,[IntPtr]1041,$detailsButton)) { throw 'Cannot open V3 details' }
+        $details=[IntPtr]::Zero
+        for ($attempt=0;$attempt -lt 100;$attempt++) {
+          $details=[STUI]::Find($hostProcess.Id,'Smart Tempo V3 - Decision details')
+          if ($details -ne [IntPtr]::Zero) { break }
+          Start-Sleep -Milliseconds 50
+        }
+        if ($details -eq [IntPtr]::Zero) { throw 'Actual V3 details dialog unavailable' }
+        try {
+          $decisionText=[STUI]::ControlText($details,1142)
+          if (-not $decisionText.Contains($observed[0].method)) { throw 'Details lost terminal decision identity' }
+          $n=[STUI]::CandidateRows($details)
+          $roles=@();$ids=[Collections.Generic.HashSet[string]]::new()
+          if ($n -lt 0 -or $n -gt 8192) { throw 'Invalid actual candidate list cardinality' }
+          for ($j=0;$j -lt $n;$j++) {
+            $bpmText=[STUI]::CandidateCell($details,$hostProcess.Id,($Architecture -ceq 'x64'),$j,0)
+            $view=[STUI]::CandidateCell($details,$hostProcess.Id,($Architecture -ceq 'x64'),$j,1)
+            $id=[STUI]::CandidateCell($details,$hostProcess.Id,($Architecture -ceq 'x64'),$j,2)
+            $support=[STUI]::CandidateCell($details,$hostProcess.Id,($Architecture -ceq 'x64'),$j,3)
+            $role=[STUI]::CandidateCell($details,$hostProcess.Id,($Architecture -ceq 'x64'),$j,4)
+            if ($id -cnotmatch '^([1-9][0-9]*):([1-9][0-9]*)$' -or -not $ids.Add($id) -or
+                $view -cnotmatch '^[0-7] (?:Filtered|Raw) (?:full|low|mid|high)$' -or
+                $support -cnotmatch '^[1-9][0-9]* / [1-9][0-9]*$' -or
+                $role -cnotin @('Selected','Layer A','Layer B','Candidate')) { throw 'Invalid visible V3 candidate source' }
+            $parts=$support.Split('/')
+            if ([long]$parts[0] -gt [long]$parts[1]) { throw 'Invalid visible V3 support' }
+            $value=[double]::Parse($bpmText,[Globalization.CultureInfo]::InvariantCulture)
+            if (-not [double]::IsFinite($value) -or $value -lt 30 -or $value -gt 360) { throw 'Invalid candidate BPM' }
+            if ($role -cne 'Candidate') { $roles+=@([pscustomobject]@{Role=$role;Id=$id;Bpm=$value}) }
+          }
+          if ($measured -eq 1) {
+            if ($roles.Count -ne 1 -or $roles[0].Role -cne 'Selected' -or
+                -not $observed[0].method.EndsWith('source '+$roles[0].Id) -or
+                [Math]::Abs($roles[0].Bpm-[double]::Parse($observed[0].bpm,[Globalization.CultureInfo]::InvariantCulture)) -gt 0.000001) {
+              throw 'Visible selected candidate disagrees with native source'
+            }
+          } elseif ($layers -eq 1) {
+            $a=@($roles|Where-Object Role -CEQ 'Layer A');$b=@($roles|Where-Object Role -CEQ 'Layer B')
+            if ($roles.Count -ne 2 -or $a.Count -ne 1 -or $b.Count -ne 1 -or
+                $observed[0].method -cne ('V3 preview | layers '+$a[0].Id+' '+$b[0].Id)) { throw 'Visible layer source mismatch' }
+          } elseif ($roles.Count -ne 0) { throw 'Held input has a selected candidate' }
+          if ([STUI]::IsWindowEnabled([STUI]::GetDlgItem($details,1145))) { throw 'Audition started without user action' }
+          if ($n -eq 0 -and [STUI]::IsWindowEnabled([STUI]::GetDlgItem($details,1144))) { throw 'Empty review can start audition' }
+          Write-Host ("V3_CANDIDATE_UI_{0}_{1}=PASS;ROWS={2};TERMINAL_ROLES={3}" -f $Architecture,$label,$n,$roles.Count)
+        } finally {
+          [void][STUI]::PostMessage($details,0x111,[IntPtr]2,[STUI]::GetDlgItem($details,2))
+          for ($attempt=0;$attempt -lt 100 -and [STUI]::IsWindow($details);$attempt++) { Start-Sleep -Milliseconds 50 }
+          if ([STUI]::IsWindow($details)) { throw 'V3 details did not close' }
+        }
+        if (-not [STUI]::IsWindow($dialog) -or -not [STUI]::IsWindowEnabled($dialog)) { throw 'V3 parent result was not restored' }
+        foreach ($file in $files) { if ((Stamp $file) -cne $baseline[$file]) { throw 'V3 details changed media' } }
       }
       Write-Host ("V3_REVIEW_UI_{0}_{1}=PASS;MEASURED={2};LAYERS={3};REVIEW={4};UNAVAILABLE={5}" -f $Architecture,$label,$measured,$layers,$review,$unavailable)
       Write-Host ("SMART_TEMPO_V3_PREVIEW_{0}_{1}=PASS" -f $Architecture,$label)
