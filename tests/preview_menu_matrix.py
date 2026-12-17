@@ -148,7 +148,7 @@ def score_public(receipts):
             raise ValueError("lost simultaneous pulses")
     # Freeze the portable preview's minimum coverage on this public subset.
     # An all-Hold implementation must not pass a no-wrong-tempo check.
-    if correct + held != 240 or correct < 200 or paired != 80 or no_tempo != 80:
+    if correct + held != 240 or correct < 212 or paired != 80 or no_tempo != 80:
         raise ValueError("public preview coverage regression")
     return dict(correct=correct, held=held, both_layers=paired, no_tempo=no_tempo)
 

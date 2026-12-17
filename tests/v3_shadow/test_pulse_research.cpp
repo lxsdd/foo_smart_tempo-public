@@ -198,6 +198,10 @@ int main(){unsigned n=0;
  check(preview::repeated_intervals(gap,span.end,rate,band_poll),"integer gap keeps observed phase");
  auto displaced=gap;for(auto& t:displaced.matched)if(t>rate*12)t+=2000;
  check(!preview::repeated_intervals(displaced,span.end,rate,band_poll),"post-gap phase change blocks band veto");
+ check(preview::repeated_intervals(displaced,span.end,rate,band_poll,true),
+       "an independent regular rival remains evidence across a phase reset");
+ check(!preview::repeated_intervals(lost,span.end,rate,band_poll,true),
+       "phase reset option does not forgive a short missing beat");
  // A measured displaced bass motif must remain one complete repeated
  // clock; neither interpolation nor an off-grid event is allowed.
  std::vector<Event> motif_bass,motif_raw;
@@ -227,6 +231,17 @@ int main(){unsigned n=0;
   return preview::subdivided_sections(raw,beat,sub,regions,rate,band_poll);
  };
  check(confirmed(phrase_events,interrupted_slow,interrupted_fast),"corroborated phrases preserve a measured beat");
+ auto reset_slow=interrupted_slow,reset_fast=interrupted_fast;
+ auto reset_events=phrase_events;
+ for(auto& t:reset_slow.matched)if(t>=12*rate)t+=1000;
+ for(auto& t:reset_fast.matched)if(t>=12*rate)t+=1000;
+ for(auto& e:reset_events)if(e.frame>=12*rate)e.frame+=1000;
+ check(confirmed(reset_events,reset_slow,reset_fast),"same observed tempo after silence with a fresh phase");
+ auto reset_bad=reset_slow;reset_bad.matched.back()+=400;
+ check(!confirmed(reset_events,reset_bad,reset_fast),"phase reset never authorizes an unmatched beat");
+ auto offgrid=reset_events;
+ offgrid.insert(offgrid.begin()+28,{rate*9,1.,{}});
+ check(!confirmed(offgrid,reset_slow,reset_fast),"phase reset never hides an attack inside the measured gap");
  auto fewer=interrupted_fast;fewer.matched.erase(fewer.matched.begin()+3);
  auto incomplete=phrase_events;incomplete.erase(incomplete.begin()+3);
  check(!confirmed(incomplete,interrupted_slow,fewer),"one unobserved midpoint blocks pause recovery");

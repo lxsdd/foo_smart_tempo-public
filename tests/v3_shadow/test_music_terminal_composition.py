@@ -97,6 +97,45 @@ class PreviewVerification(unittest.TestCase):
             self.assertEqual(verify(e={**events, 4: sorted(sub+[t])}), hold)
         miss = sub[:3]+sub[4:]
         self.assertEqual(verify(m={**frames, B: miss}, e={**events, 4: miss}), hold)
+        # Same measured rate, fresh phase after the verified pause.
+        reset = lambda ts: [t + (1000 if t >= 192000 else 0) for t in ts]
+        restarted = {k: reset(v) for k,v in frames.items()}
+        restarted_events = {k: reset(v) for k,v in events.items()}
+        self.assertEqual(verify(m=restarted, e=restarted_events), expected)
+        # One misplaced beat or an unrelated raw attack still cannot pass.
+        off = {**restarted, A: restarted[A][:-1] + [restarted[A][-1] + 400]}
+        self.assertEqual(verify(m=off, e=restarted_events), hold)
+        self.assertEqual(verify(m=restarted, e={**restarted_events,
+            4: sorted(restarted_events[4] + [150000])}), hold)
+        # A stable octave incumbent can be corrected only by the very
+        # same complete independent proof, not by the local proposal alone.
+        incumbent = dict(source=list(B), bpm=240., route="base")
+        stable = ((240., "base_unchanged", board), None, None, None, False)
+        conflict = dict(hold, route="pause_octave_conflict")
+        correction = dict(source=list(A), bpm=120., route="pause_correction")
+        proof = dict(pause_gate="correct_existing_scalar", p4p6=incumbent,
+                     pause_correction=correction)
+        def resolve(m=frames, e=events, state=conflict, p=proof):
+            return pause_consensus(state,(stable,stable),witness,p,False,m,e,16000,384000)
+        self.assertEqual(resolve(), expected)
+        self.assertEqual(resolve(m=restarted, e=restarted_events), expected)
+        self.assertEqual(resolve(m=off, e=restarted_events), conflict)
+        self.assertEqual(resolve(state=veto), veto)
+        self.assertEqual(resolve(p={**proof,"p4p6":{**incumbent,"route":"section"}}), conflict)
+        with self.assertRaises(ValueError):
+            resolve(p={**proof,"pause_correction":{**correction,"source":list(B)}})
+        rival = (2,16385,2)
+        board[rival] = 90.
+        competing = {**frames, rival: [round(800+16000*60/90*i) for i in range(36)]}
+        self.assertEqual(resolve(m=competing), conflict)
+        self.assertEqual(verify(m=competing), hold)
+        # A second regular train can restart too. Do not ignore it simply
+        # because its phase on either side of the break is different.
+        rival_restart = [round(800+16000*60/90*i) for i in range(10)] + [
+            round(193000+16000*60/90*i) for i in range(17)]
+        self.assertEqual(resolve(m={**frames,rival:rival_restart}), conflict)
+        self.assertEqual(verify(m={**frames,rival:rival_restart}), hold)
+        del board[rival]
         board[D] = 240.
         self.assertEqual(verify(m={**frames, D: sub}), hold)
 

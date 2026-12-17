@@ -245,14 +245,28 @@ def pause_consensus(decision, receipt, pause, composed, partial, matches, events
     from bisect import bisect_left, bisect_right
     base, _, _, layers, unresolved = receipt[1]
     bpm, reason, board = base
-    if (not partial or bpm is not None or reason != "base_unchanged" or layers or unresolved or
-            decision["source"] is not None or decision["route"] != "base" or
-            composed["pause_gate"] != "hold_preserved"):
+    held = (partial and bpm is None and decision["route"] == "base" and
+            composed["pause_gate"] == "hold_preserved")
+    octave = (bpm is not None and decision["route"] == "pause_octave_conflict" and
+              composed["pause_gate"] == "correct_existing_scalar" and
+              composed["p4p6"]["route"] == "base")
+    if (not (held or octave) or reason != "base_unchanged" or layers or unresolved or
+            decision["source"] is not None or decision["bpm"] is not None):
         return decision
     key = _source(board, pause["source"])
+    if octave:
+        old = _source(board, composed["p4p6"]["source"])
+        replacement = composed["pause_correction"]
+        ratio = board[key] / board[old]
+        if (board[old] != bpm or composed["p4p6"]["bpm"] != bpm or
+                replacement["source"] != list(key) or replacement["bpm"] != board[key] or
+                min(abs(math.log(ratio / 2)), abs(math.log(ratio * 2))) > .008):
+            raise ValueError("pause octave source binding")
     if (key[0] != 4 or pause["source"] != pause["proposed"] or not pause["gaps"] or
             pause["reason"] != "unique_role"):
         raise ValueError("partial pause source")
+    if independent_compound_clock(board, matches, key, rate, extent, allow_phase_reset=True):
+        return decision
     beat = matches[key]
     bass = events[1]
     raw = events[4]
@@ -267,10 +281,6 @@ def pause_consensus(decision, receipt, pause, composed, partial, matches, events
            for t, u in zip(bass, beat)):
         return decision
     fast = matches[faster[0]]
-    def near_phase(times, step):
-        return all(abs(t - beat[0] - round((t - beat[0]) / step) * step) <= tol for t in times)
-    if not (near_phase(beat, period) and near_phase(fast, period / 2) and near_phase(raw, period / 4)):
-        return decision
     starts = [0] + [g["end"] for g in pause["gaps"]]
     ends = [g["begin"] for g in pause["gaps"]] + [extent]
     count = 0
@@ -278,9 +288,15 @@ def pause_consensus(decision, receipt, pause, composed, partial, matches, events
         def region(times):
             return times[bisect_left(times, start):bisect_left(times, end)]
         train, sub, hits = map(region, (beat, fast, raw))
-        if (len(train) < 8 or not sub or sub[0] != hits[0] or sub[-1] != hits[-1] or
+        if (len(train) < 8 or not sub or not hits or sub[0] != hits[0] or sub[-1] != hits[-1] or
                 sub[0] - start > period or end - sub[-1] > period or
                 train not in (sub[::2], sub[1::2])):
+            return decision
+        # The candidate rate must fit each complete observed phrase;
+        # its phase may restart only at an already verified silence.
+        def near_phase(times, step):
+            return all(abs(math.remainder(t - train[0], step)) <= tol for t in times)
+        if not (near_phase(train, period) and near_phase(sub, period / 2) and near_phase(hits, period / 4)):
             return decision
         count += len(hits)
         for left, right in zip(sub, sub[1:]):
@@ -352,15 +368,22 @@ def syncopated_clock(decision, receipt, trial, pause, partial, matches, events, 
         raise ValueError("displaced clock source or frame inventory")
     if not displaced_beat_motif(events[1],events[4],matches[key],board[key],rate,extent):
         return decision
+    if independent_compound_clock(board, matches, key, rate, extent):
+        return decision
+    return _decision(board,key,"syncopated_clock")
+
+
+def independent_compound_clock(board, matches, key, rate, extent, *, allow_phase_reset=False):
+    """Reject a distinct measured noninteger clock before any promotion."""
     ratios = [n/d for n in range(3,6) for d in range(2,n) if math.gcd(n,d)==1]
     for k, value in board.items():
         if k[0] not in (2,3,4) or not math.isfinite(value) or not 30 <= value <= 360:
             continue
         ratio = max(value,board[key])/min(value,board[key])
         if (any(abs(math.log(ratio/r)) <= .015 for r in ratios)
-                and regular_intervals(matches[k],value,rate,extent)):
-            return decision
-    return _decision(board,key,"syncopated_clock")
+                and regular_intervals(matches[k],value,rate,extent,allow_phase_reset=allow_phase_reset)):
+            return True
+    return False
 
 
 def opposing_drift(times, period, rate):
@@ -383,7 +406,7 @@ def opposing_drift(times, period, rate):
     return min(errors) < -2 * tol and max(errors) > 2 * tol
 
 
-def regular_intervals(times, bpm, rate, extent):
+def regular_intervals(times, bpm, rate, extent, *, allow_phase_reset=False):
     if len(times) < 8:
         return False
     period = rate * 60. / bpm
@@ -393,7 +416,7 @@ def regular_intervals(times, bpm, rate, extent):
         if abs(n - 1.) <= .10:
             if (x < extent // 2) == (y < extent // 2):
                 direct[int(y >= extent // 2)] += 1
-        elif y - x < 2 * rate or abs(n - round(n)) > .10:
+        elif y - x < 2 * rate or (not allow_phase_reset and abs(n - round(n)) > .10):
             return False
     return min(direct) >= 3
 
@@ -613,7 +636,7 @@ def summarize_preview(corpus, rows):
     # A denser fitted grid can make intermediate fusion more octave-prone.
     # Require the final read-only decision to preserve the qualified coverage
     # floor of 36d158d on each fixed corpus and admit no wrong scalar.
-    if after["wrong"] or after["correct"] < {"original": 484, "prospective": 147}[corpus]:
+    if after["wrong"] or after["correct"] < {"original": 547, "prospective": 147}[corpus]:
         raise ValueError("preview wrong scalar or reduced qualified coverage")
     if after["correct"] <= before["correct"] or after["wrong"] >= before["wrong"]:
         raise ValueError("no demonstrated paired preview improvement")

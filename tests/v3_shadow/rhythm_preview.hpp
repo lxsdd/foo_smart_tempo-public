@@ -202,7 +202,8 @@ inline bool simultaneous_roles(const ShadowResult& r, const rhythm_pause_trial::
 // Compare the actual matched clocks in non-overlapping spectral bands.
 // Only complete direct intervals count as evidence. A long interruption
 // contributes no beats and must leave the measured phase intact.
-inline bool repeated_intervals(const Pulse& p, Frame end, unsigned rate, WorkPoll& poll) {
+inline bool repeated_intervals(const Pulse& p, Frame end, unsigned rate, WorkPoll& poll,
+                               bool allow_phase_reset = false) {
     if (p.matched.size() < 8) return false;
     const auto period = 60. * rate / p.bpm;
     std::size_t direct[2]{};
@@ -212,7 +213,8 @@ inline bool repeated_intervals(const Pulse& p, Frame end, unsigned rate, WorkPol
         const auto cycles = (y - x) / period;
         if (std::abs(cycles - 1.) <= .10) {
             if ((x < end / 2) == (y < end / 2)) ++direct[y >= end / 2];
-        } else if (y - x < Frame(rate) * 2 || std::abs(cycles - std::round(cycles)) > .10)
+        } else if (y - x < Frame(rate) * 2 ||
+                   (!allow_phase_reset && std::abs(cycles - std::round(cycles)) > .10))
             return false;
     }
     return direct[0] >= 3 && direct[1] >= 3;
@@ -326,7 +328,6 @@ inline bool subdivided_sections(const std::vector<Event>& raw, const Pulse& beat
         !tempo_log_near(fast.bpm, 2 * beat.bpm, .008)) return false;
     const auto period = 60. * rate / beat.bpm;
     const auto tolerance = 2. * feature_geometry(rate).hop;
-    const double origin = double(beat.matched.front());
     std::size_t next = 0, slow = 0, sub = 0;
     for (const auto& region : spans) {
         poll.tick();
@@ -334,6 +335,11 @@ inline bool subdivided_sections(const std::vector<Event>& raw, const Pulse& beat
             raw[next].frame >= region.end || raw[next].frame - region.begin > period)
             return false;
         const auto start = slow;
+        // A verified silence may reset phase, not tempo. Anchor each
+        // phrase to its own actually matched beat, never an extrapolation.
+        if (slow == beat.matched.size() || beat.matched[slow] < region.begin ||
+            beat.matched[slow] >= region.end) return false;
+        const double origin = double(beat.matched[slow]);
         Frame previous = 0;
         bool first = true, last_beat = false;
         while (next < raw.size() && raw[next].frame < region.end) {
@@ -600,26 +606,32 @@ inline bool displaced_beat_motif(const std::vector<Event>& bass,
     return true;
 }
 
-inline bool single_displaced_clock(const ShadowResult& r, const Pulse& beat,
-                                  const Checkpoint& cp = {}) {
+// A genuinely repeated noninteger pulse in any independent upper
+// band or in the raw signal is still a conflict, even if its events
+// happen to fit a finer common subdivision (e.g. 4:3).
+inline bool independent_compound_clock(const ShadowResult& r, const Pulse& beat,
+                                       const Checkpoint& cp = {}, bool allow_phase_reset = false) {
     WorkPoll poll(cp);
-    if (!displaced_beat_motif(r.views.at(1).global.onsets.at(0),
-                              r.views.at(4).global.onsets.at(0), beat,
-                              r.decoded, r.rate, poll)) return false;
-    // A genuinely repeated noninteger pulse in any independent upper
-    // band or in the raw signal is still a conflict, even if its events
-    // happen to fit a finer common subdivision (e.g. 4:3).
     for (unsigned view : {2u, 3u, 4u}) for (const auto& p : r.views.at(view).global.pulses) {
         poll.tick();
         if (!std::isfinite(p.bpm) || p.bpm < 30 || p.bpm > 360) continue;
         const auto ratio = std::max(p.bpm,beat.bpm)/std::min(p.bpm,beat.bpm);
-        if (compound_ratio(ratio) && repeated_intervals(p,r.decoded,r.rate,poll)) {
+        if (compound_ratio(ratio) && repeated_intervals(p,r.decoded,r.rate,poll,allow_phase_reset)) {
             measured_source(r,view,p.id);
-            return false;
+            return true;
         }
     }
     poll.check();
-    return true;
+    return false;
+}
+
+inline bool single_displaced_clock(const ShadowResult& r, const Pulse& beat,
+                                  const Checkpoint& cp = {}) {
+    WorkPoll poll(cp);
+    return displaced_beat_motif(r.views.at(1).global.onsets.at(0),
+                               r.views.at(4).global.onsets.at(0), beat,
+                               r.decoded, r.rate, poll) &&
+           !independent_compound_clock(r, beat, cp);
 }
 
 inline Decision compose(const ShadowResult& r, const research::ResearchEvidence& evidence,
@@ -687,15 +699,21 @@ inline Decision compose(const ShadowResult& r, const research::ResearchEvidence&
     if (out.source && density_switch(base.source ? evidence.sections : evidence.research_sections,
                                      *out.source, out.bpm, r.rate, cp))
         return {Route::density_veto, 0, std::nullopt, 0, std::nullopt};
-    // Only a corroborated, unanimous local role across a measured gap
-    // can dispute a global octave. It never replaces a BPM or lifts a hold.
+    // A unanimous local role alone can only dispute a global octave.
+    // Replace a baseline scalar only with the independent complete
+    // three-clock proof, on both sides of actual measured silence.
     if (out.source && pause.source) {
         const auto& q = measured_source(r, 4, *pause.source);
         if (pause.gaps.empty() || !(pause.proposed == pause.source) ||
             std::string_view(pause.reason) != "unique_role")
             throw std::logic_error("preview pause provenance");
-        if (octave_rival(q.bpm, out.bpm))
-            return {Route::pause_veto, 0, std::nullopt, 0, std::nullopt};
+        if (octave_rival(q.bpm, out.bpm)) {
+            if (!base.source || base.reason != "base_unchanged" || out.route != Route::base || grid.proposed ||
+                !pause_consensus(r, pause, q, cp) || independent_compound_clock(r, q, cp, true))
+                return {Route::pause_veto, 0, std::nullopt, 0, std::nullopt};
+            out = {};
+            select(Route::pause_consensus, 4, q.id, q.bpm);
+        }
     }
     if (grid.proposed) {
         if (out.source || out.layers || !strict.unresolved_layers ||
@@ -714,7 +732,7 @@ inline Decision compose(const ShadowResult& r, const research::ResearchEvidence&
         if (pause.gaps.empty() || !(pause.proposed == pause.source) ||
             std::string_view(pause.reason) != "unique_role")
             throw std::logic_error("preview partial pause provenance");
-        if (pause_consensus(r, pause, q, cp))
+        if (pause_consensus(r, pause, q, cp) && !independent_compound_clock(r, q, cp, true))
             select(Route::pause_consensus, 4, q.id, q.bpm);
     }
     // Do not change the existing grid or layer policy. This is a separate
