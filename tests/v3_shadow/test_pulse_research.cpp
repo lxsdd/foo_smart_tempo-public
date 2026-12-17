@@ -179,35 +179,6 @@ int main(){unsigned n=0;
  cancelled=false;
  try{(void)preview::sparse_octave_conflict(interrupted,fast.id,rate,[]{throw Cancelled{};});}catch(const Cancelled&){cancelled=true;}
  check(cancelled,"cancellable sparse section review");
- // A complete actual raw half-grid may contain real subdivisions which
- // were not matched by a faster histogram candidate. No raw onset is added.
- {
-  auto half=interrupted_fast;
-  half.matched.erase(half.matched.begin()+4,half.matched.begin()+6);
-  check(preview::observed_halfgrid(phrase_events,interrupted_slow,half,regions,rate,band_poll),
-        "observed half-grid corroborates existing incomplete faster candidate");
-  auto lost_raw=phrase_events;lost_raw.erase(lost_raw.begin()+4);
-  check(!preview::observed_halfgrid(lost_raw,interrupted_slow,half,regions,rate,band_poll),
-        "missing actual raw slot cannot be synthesized");
-  auto spectral=phrase_events;std::vector<Frame> alias;
-  for(std::size_t i=0;i<spectral.size();++i){
-   const auto t=spectral[i].frame;
-   spectral[i].flux[std::binary_search(interrupted_slow.matched.begin(),interrupted_slow.matched.end(),t)?0:5]=1.;
-   if(i%3==0)alias.push_back(t);
-  }
-  check(preview::decimated_slots(spectral,alias,regions,120.,80.,band_poll),
-        "regular decimation has one observed residue per phrase");
-  auto shifted_alias=alias;shifted_alias[2]+=4000;
-  check(!preview::decimated_slots(spectral,shifted_alias,regions,120.,80.,band_poll),
-        "an interior phase switch cannot masquerade as decimation");
-  check(!preview::decimated_slots(spectral,alias,regions,120.,90.,band_poll),
-        "noninteger stride remains a competing clock");
-  check(preview::same_role_spectra(spectral,interrupted_slow.matched,alias,span.end,band_poll),
-        "decimated slots retain the same measured spectral role");
-  for(auto& e:spectral)if(std::binary_search(alias.begin(),alias.end(),e.frame)){e.flux={};e.flux[2]=1.;}
-  check(!preview::same_role_spectra(spectral,interrupted_slow.matched,alias,span.end,band_poll),
-        "a genuinely distinct shared-grid spectral role still vetoes");
- }
  // Contextual quiet evidence uses three distinct measured attack windows,
  // never a weaker global noise threshold or a single neighboring peak.
  {
@@ -287,6 +258,35 @@ int main(){unsigned n=0;
   return preview::subdivided_sections(raw,beat,sub,regions,rate,band_poll,reset);
  };
  check(confirmed(phrase_events,interrupted_slow,interrupted_fast),"corroborated phrases preserve a measured beat");
+ // A complete actual raw half-grid may contain real subdivisions which
+ // were not matched by a faster histogram candidate. No raw onset is added.
+ {
+  auto half=interrupted_fast;
+  half.matched.erase(half.matched.begin()+4,half.matched.begin()+6);
+  check(preview::observed_halfgrid(phrase_events,interrupted_slow,half,regions,rate,band_poll),
+        "observed half-grid corroborates existing incomplete faster candidate");
+  auto lost_raw=phrase_events;lost_raw.erase(lost_raw.begin()+4);
+  check(!preview::observed_halfgrid(lost_raw,interrupted_slow,half,regions,rate,band_poll),
+        "missing actual raw slot cannot be synthesized");
+  auto spectral=phrase_events;std::vector<Frame> alias;
+  for(std::size_t i=0;i<spectral.size();++i){
+   const auto t=spectral[i].frame;
+   spectral[i].flux[std::binary_search(interrupted_slow.matched.begin(),interrupted_slow.matched.end(),t)?0:5]=1.;
+   if(i%3==0)alias.push_back(t);
+  }
+  check(preview::decimated_slots(spectral,alias,regions,120.,80.,band_poll),
+        "regular decimation has one observed residue per phrase");
+  auto shifted_alias=alias;shifted_alias[2]+=4000;
+  check(!preview::decimated_slots(spectral,shifted_alias,regions,120.,80.,band_poll),
+        "an interior phase switch cannot masquerade as decimation");
+  check(!preview::decimated_slots(spectral,alias,regions,120.,90.,band_poll),
+        "noninteger stride remains a competing clock");
+  check(preview::same_role_spectra(spectral,interrupted_slow.matched,alias,span.end,band_poll),
+        "decimated slots retain the same measured spectral role");
+  for(auto& e:spectral)if(std::binary_search(alias.begin(),alias.end(),e.frame)){e.flux={};e.flux[2]=1.;}
+  check(!preview::same_role_spectra(spectral,interrupted_slow.matched,alias,span.end,band_poll),
+        "a genuinely distinct shared-grid spectral role still vetoes");
+ }
  auto reset_slow=interrupted_slow,reset_fast=interrupted_fast;
  auto reset_events=phrase_events;
  for(auto& t:reset_slow.matched)if(t>=12*rate)t+=1000;
