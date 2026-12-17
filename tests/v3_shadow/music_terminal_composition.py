@@ -852,6 +852,7 @@ def summarize_preview(corpus, rows):
     before, after, routes = Counter(), Counter(), Counter()
     ledger, ids, pcms = [], set(), set()
     transitions, families = Counter(), {}
+    floor_stats, floor_ledger = Counter(), []
     for row in rows:
         a, b = score_preview(row)
         cid, pcm = row["case_id"], row["pcm_sha256"]
@@ -868,6 +869,16 @@ def summarize_preview(corpus, rows):
         decision = row["verified_preview"]
         routes[decision["route"]] += 1
         ledger.append([cid, pcm, decision])
+        floor = row.get("stationary_floor")
+        if floor is not None:
+            floor_stats["captures"] += 1
+            floor_stats["eligible"] += int(floor["eligible"])
+            if floor["witness"] is not None:
+                if not floor["eligible"]:
+                    raise ValueError("ineligible stationary floor")
+                floor_stats["observed"] += 1
+                floor_ledger.append({"case_id":cid,"pcm_sha256":pcm,
+                                     "family":row["family"],"witness":floor["witness"]})
     # A denser fitted grid can make intermediate fusion more octave-prone.
     # Require the final read-only decision to preserve the qualified coverage
     # floor of f2b8728 (run 50170745569) on each fixed corpus; no wrong scalar.
@@ -877,6 +888,16 @@ def summarize_preview(corpus, rows):
     if after["correct"] <= before["correct"] or after["wrong"] >= before["wrong"]:
         raise ValueError("no demonstrated paired preview improvement")
     digest = hashlib.sha256(json.dumps(ledger, sort_keys=True, allow_nan=False).encode("ascii"))
+    # Diagnostic-only acoustic witnesses; no selection or original gap changed.
+    if floor_stats:
+        if floor_stats["captures"] != len(rows):
+            raise ValueError("incomplete stationary floor inventory")
+        for record in floor_ledger:
+            print(json.dumps({"schema":"v3_stationary_floor_row_v1","corpus":corpus,
+                              **record},sort_keys=True,allow_nan=False),flush=True)
+        print(json.dumps({"schema":"v3_stationary_floor_v1","corpus":corpus,
+                          "counts":floor_stats,"scope":"ACOUSTIC_EVIDENCE_ONLY",
+                          "bpm_policy_change":"NONE"},sort_keys=True,allow_nan=False),flush=True)
     # Already verified public synthetic decisions only. The existing digest
     # still binds the exact ordered entries; no audio or new scoring input.
     for offset in range(0, len(ledger), 20):

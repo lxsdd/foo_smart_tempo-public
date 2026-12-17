@@ -18,6 +18,7 @@ import music_layer_conflict_trial as conflicts
 import music_conflict_frame_witness as frame_witness
 import music_late_trial as late_trial
 import music_pause_trial as pause_trial
+import music_stationary_floor as stationary_floor
 import music_pause_conflict as active_conflict
 import music_role_context as roles
 import music_terminal_composition as composition
@@ -430,6 +431,9 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     output=p.stdout.decode("ascii").splitlines()
     partial=output.pop(1) if len(output)>1 and output[1].startswith("BASE_PARTIAL ") else None
     preview=output.pop(1) if len(output)>1 and output[1].startswith("PREVIEW ") else None
+    floor_line=output.pop(1) if len(output)>1 and output[1].startswith("FLOOR_WITNESS ") else None
+    if (preview is None)!=(floor_line is None):
+        raise ValueError("stationary floor capture scope")
     frame_clean,frame_rows=composition.split_spectral_frames("\n".join(output)+"\n")
     clean,terminal_rows=split_terminal_grid(frame_clean)
     text,role_rows=roles.split(clean)
@@ -443,7 +447,7 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     receipt,profile,actual,transition_witness,observed,trace,trial=admit_grid_research(text)
     terminal=admit_terminal_grid(terminal_rows,receipt,trial)
     late=None if late_rows is None else late_trial.admit(late_rows,receipt[0][0][2])
-    pause=None;active=None;role=None
+    pause=None;active=None;role=None;floor=None
     if pause_rows is not None:
         base,metric,preference,_,unresolved=receipt[1]
         context=(not role_context_expected and partial=="BASE_PARTIAL 1" and
@@ -451,6 +455,11 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
                  metric is None and preference is None and
                  not unresolved and not receipt[0][4])
         pause=pause_trial.admit(pause_rows,receipt[0][0][2],pcm,allow_contextual=context)
+        if floor_line is not None:
+            eligible=base[0] is None and base[1]=="base_unchanged" and not pause["gaps"]
+            floor={"eligible":eligible,"witness":stationary_floor.admit_floor(
+                floor_line,pcm,list(map(int,pause_rows[1].split()[2:])),
+                matrix.RATE,matrix.FRAMES,eligible)}
         active=active_conflict.admit_capture(active_rows,pause,receipt[0][0][2],
                                              list(map(int,pause_rows[1].split()[2:])),pcm)
         if role_rows is not None:
@@ -516,6 +525,9 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     base=receipt[0][0]
     outcome=matrix.outcome(case,(terminal["bpm"],"grid_terminal_trial" if terminal["route"]=="promote" else base[1],base[2]))
     if preview is not None:
+        if floor is None:
+            raise ValueError("missing stationary floor replay")
+        result["stationary_floor"]=floor
         result["verified_preview"]={**expected_preview,"outcome":matrix.outcome(case,(
             expected_preview["bpm"],expected_preview["route"],base[2]))["result"]}
     result["terminal_grid"]={**terminal,"before":row["baseline"]["result"],"after":outcome["result"]}

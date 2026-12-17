@@ -42,6 +42,48 @@ def active():
 
 
 class PreviewVerification(unittest.TestCase):
+    def test_stationary_floor_independent_pcm_and_receipt(self):
+        import hashlib
+        from array import array
+        import music_matrix as matrix
+        from music_stationary_floor import replay_floor, admit_floor, floor_from_rms
+        pcm = matrix.render(matrix.cases()[544])
+        self.assertEqual(hashlib.sha256(pcm).hexdigest(),
+                         "55ab30b2334cff7cb3f71c6d2c3af49a548cf849576449151ec1bb8062131436")
+        witness = replay_floor(pcm, matrix.RATE, matrix.FRAMES)
+        self.assertIsNotNone(witness)
+        lo, hi = (256+80*x for x in witness[:2])
+        self.assertEqual(hi-lo, 2*matrix.RATE)
+        events = [lo-1, lo, hi-1, hi]
+        line = "FLOOR_WITNESS FOUND " + " ".join(map(str,witness)) + " 2"
+        result = admit_floor(line,pcm,events,matrix.RATE,matrix.FRAMES,True)
+        self.assertEqual((result["begin"],result["end"],result["residual_events"]),(lo,hi,2))
+        for bad, eligible in ((line[:-1]+"3",True),("FLOOR_WITNESS NONE",True),
+                              (line,False),(line.replace(str(witness[0]),str(witness[0]+1),1),True)):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                admit_floor(bad,pcm,events,matrix.RATE,matrix.FRAMES,eligible)
+        self.assertIsNone(admit_floor("FLOOR_WITNESS SKIP",pcm,[],matrix.RATE,matrix.FRAMES,False))
+        for rate in (8000,16000,44100,48000,96000,192000):
+            hop = rate//200
+            rms = [.3 if (i<8*rate//hop or i>=12*rate//hop) and i%70<5 else .003
+                   for i in range(24*rate//hop)]
+            self.assertIsNotNone(floor_from_rms(rms,rate,hop))
+            for i in range(8*rate//hop,12*rate//hop):
+                if i%70<5:
+                    rms[i]=.009
+            self.assertIsNone(floor_from_rms(rms,rate,hop))
+        # A low-gain uninterrupted actual PCM clock must not be a quiet-floor proof.
+        continuous = array("h")
+        continuous.frombytes(matrix.render(matrix.cases()[44]))
+        import sys
+        if sys.byteorder!="little":
+            continuous.byteswap()
+        for i in range(8*matrix.RATE,12*matrix.RATE):
+            continuous[i]=round(.03*continuous[i])
+        if sys.byteorder!="little":
+            continuous.byteswap()
+        self.assertIsNone(replay_floor(continuous.tobytes(),matrix.RATE,matrix.FRAMES))
+
     def test_preview_ledger_preserves_exact_order_and_digest(self):
         import hashlib
         import json

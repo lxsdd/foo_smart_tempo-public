@@ -12,6 +12,7 @@
 #include "rhythm_late_selection.hpp"
 #include "rhythm_pause_trial.hpp"
 #include "rhythm_pause_conflict.hpp"
+#include "rhythm_stationary_floor.hpp"
 #endif
 #include <iostream>
 #include <iomanip>
@@ -36,6 +37,10 @@ int main(){try{
  smart_tempo::rhythm_pause_conflict::Report active_conflict;
 #ifdef ST3_TRIAL_ROLE_CONTEXT
  smart_tempo::rhythm_pause_conflict::RoleGuard role_guard;
+#else
+ std::optional<smart_tempo::rhythm_stationary_floor::Witness> floor;
+ bool floor_tested=false;
+ std::size_t floor_residual=0;
 #endif
 #endif
  // Portable-only direct comparisons; the original engine and P9 guard are unchanged.
@@ -48,6 +53,23 @@ int main(){try{
   pause=smart_tempo::rhythm_pause_trial::collect(captured,raw,measured,evidence,checkpoint);
 #else
   pause=smart_tempo::rhythm_pause_trial::collect(captured,raw,measured,evidence,checkpoint,true);
+  // Same complete raw features, no additional decoder, no event removal.
+  // This witness is not fed into pause selection or preview composition.
+  floor_tested=!captured.decision.source&&captured.decision.reason=="base_unchanged"&&pause.gaps.empty();
+  if(floor_tested){
+   WorkPoll poll(checkpoint);poll.check();
+   std::vector<double> rms;rms.reserve(raw.frames.size());
+   for(const auto& f:raw.frames){poll.tick();rms.push_back(f.rms);}
+   floor=smart_tempo::rhythm_stationary_floor::observe(rms,captured.rate,
+      feature_geometry(captured.rate).hop,[&]{poll.tick();});
+   if(floor){
+    const auto lo=raw.frames.at(floor->begin).center,hi=raw.frames.at(floor->end).center;
+    for(const auto& event:captured.views.at(4).global.onsets.at(0)){
+     poll.tick();if(event.frame>=lo&&event.frame<hi)++floor_residual;
+    }
+   }
+   poll.check();
+  }
 #endif
   active_conflict=smart_tempo::rhythm_pause_conflict::collect(captured,pause,measured,evidence,checkpoint);
 #ifdef ST3_TRIAL_ROLE_CONTEXT
@@ -72,6 +94,12 @@ int main(){try{
  std::cout<<"PREVIEW "<<smart_tempo::rhythm_preview::name(preview.route);
  if(preview.source)std::cout<<' '<<preview.view<<' '<<preview.source->analysis<<' '<<preview.source->serial<<' '<<preview.bpm;
  else std::cout<<" HOLD";
+ std::cout<<'\n';
+ std::cout<<"FLOOR_WITNESS ";
+ if(!floor_tested)std::cout<<"SKIP";
+ else if(!floor)std::cout<<"NONE";
+ else std::cout<<"FOUND "<<floor->begin<<' '<<floor->end<<' '<<floor->peak<<' '<<floor->median<<' '
+               <<floor->mad<<' '<<floor->left<<' '<<floor->right<<' '<<floor_residual;
  std::cout<<'\n';
 #endif
  std::set<std::pair<std::uint64_t,std::uint64_t>> ids;

@@ -2,6 +2,7 @@
 #include "rhythm_single_grid_role.hpp"
 #include "rhythm_grid_terminal_trial.hpp"
 #include "rhythm_preview.hpp"
+#include "rhythm_stationary_floor.hpp"
 #include <iostream>
 using namespace smart_tempo::rhythm_pulse_research;
 int main(){unsigned n=0;
@@ -205,6 +206,32 @@ int main(){unsigned n=0;
   for(auto& f:single.frames)if(f.center<6*rate&&
     std::max(f.center,Frame(4.5*rate))-std::min(f.center,Frame(4.5*rate))>geo.hop)f.rms=.02;
   check(smart_tempo::rhythm_pause_trial::find_gaps(single,onset,rate,{},true).empty(),"one loud attack cannot establish a phrase reference");
+ }
+ // Stationary floor is separate acoustic evidence, never a beat selection.
+ for(unsigned sample_rate:{8000u,16000u,44100u,48000u,96000u,192000u}){
+  using smart_tempo::rhythm_stationary_floor::observe;
+  const auto hop=sample_rate/200;
+  const std::size_t extent=24*sample_rate/hop;
+  std::vector<double> signal(extent,.003);
+  for(std::size_t i=0;i<extent;++i)if(i<8*sample_rate/hop||i>=12*sample_rate/hop){
+   if(i%70<5)signal[i]=.3;
+  }
+  auto w=observe(signal,sample_rate,hop,[]{});
+  check(w&&w->end-w->begin==(2*sample_rate+hop-1)/hop,"stationary floor duration and flanks");
+  auto attenuated=signal;
+  for(std::size_t i=8*sample_rate/hop;i<12*sample_rate/hop;++i)if(i%70<5)attenuated[i]=.009;
+  check(!observe(attenuated,sample_rate,hop,[]{}),"quiet continuing attacks are not a stationary floor");
+  std::vector<double> flat(extent,.003);
+  check(!observe(flat,sample_rate,hop,[]{}),"flat track has no acoustic flanks");
+  auto noisy=signal;
+  for(std::size_t i=8*sample_rate/hop;i<12*sample_rate/hop;++i)noisy[i]+=.00003*(int(i%11)-5);
+  check(bool(observe(noisy,sample_rate,hop,[]{})),"small stationary residual variation");
+  auto bad=signal;bad[100]=std::numeric_limits<double>::quiet_NaN();bool fail=false;
+  try{(void)observe(bad,sample_rate,hop,[]{});}catch(const std::invalid_argument&){fail=true;}
+  check(fail,"nonfinite floor observation rejected");
+  bool stopped=false;
+  try{(void)observe(signal,sample_rate,hop,[]{throw Cancelled{};});}catch(const Cancelled&){stopped=true;}
+  check(stopped,"stationary floor scan remains cancellable");
  }
  // A missing event cannot be filled in or shared between observations.
  const Checkpoint band_checkpoint{};WorkPoll band_poll(band_checkpoint);
