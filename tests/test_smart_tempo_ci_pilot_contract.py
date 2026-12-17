@@ -68,6 +68,24 @@ class PilotContract(unittest.TestCase):
                 rows.append([shard, slot, case[0], None, bpm, method])
         self.assertEqual(menu.score_public(rows),
                          dict(correct=240, held=0, both_layers=80, no_tempo=80))
+        # Exact prior native holds remain permitted; equal-total case swapping
+        # must fail the current gate but stay readable by the historical scorer.
+        baseline = [row.copy() for row in rows]
+        for row in baseline:
+            if row[2] in menu.QUALIFIED_HELD_CASES:
+                row[4:] = [None, "V3 baseline preview | hold ambiguous | reason base_unchanged"]
+        self.assertEqual(menu.score_public(baseline, preserve_qualified=True),
+                         dict(correct=218, held=22, both_layers=80, no_tempo=80))
+        lost = next(i for i, row in enumerate(baseline) if row[4] is not None)
+        recovered = next(i for i, row in enumerate(baseline)
+                         if row[2] in menu.QUALIFIED_HELD_CASES)
+        baseline[lost][4:] = [None, "V3 baseline preview | hold ambiguous | reason base_unchanged"]
+        baseline[recovered] = rows[recovered].copy()
+        self.assertEqual(menu.score_public(baseline)["correct"], 218)
+        with self.assertRaisesRegex(ValueError, "previously qualified case lost"):
+            menu.score_public(baseline, preserve_qualified=True)
+        baseline[lost] = rows[lost].copy()
+        self.assertEqual(menu.score_public(baseline, preserve_qualified=True)["correct"], 219)
         for index, field, value in ((0, 4, rows[0][4] + .21), (0, 1, 1),
                                     (24, 5, "V3 preview | layers 32769:2 32769:3 | bpm 61.00 72.00"),
                                     (24, 5, rows[32][5]), (24, 4, 72.), (32, 4, 120.)):

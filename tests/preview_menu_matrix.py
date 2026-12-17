@@ -30,6 +30,18 @@ PINS = (
     "ddc89b1ebfd52326435429736d343fdf30ccc21850d896c0c1d823c168cddf33",
 )
 COUNT = 40
+# Actual dual-architecture public synthetic capture, run 50170745569:
+# 96a5bf478961c03a550f9e0830cd5bc2755a663bd2ae24b48c87df59b6db4ba6.
+# Offline regression oracle only, never an analyzer input. A recovered case
+# cannot compensate for losing an already qualified one.
+QUALIFIED_HELD_CASES = frozenset((
+    "m1_0207", "m1_0225", "m1_0236", "m1_0262",
+    "m1_0266", "m1_0269", "m1_0500", "m1_0503",
+    "m1_0544", "m1_0548", "m1_0555", "m1_0558",
+    "m1_0570", "m1_0573", "m1_0577", "m1_0584",
+    "m1_0585", "m1_0588", "m1_0592", "m1_0595",
+    "m1_0596", "m1_0599",
+))
 
 
 def plan(shard):
@@ -118,12 +130,13 @@ def decision(row, slot):
     return bpm
 
 
-def score_public(receipts):
+def score_public(receipts, *, preserve_qualified=False):
     """Score only after host exit. Never give either tempo to the component."""
     plan_rows = [case for shard in range(10) for case in plan(shard)]
     if len(receipts) != len(plan_rows):
         raise ValueError("incomplete public comparison")
     correct = held = paired = no_tempo = 0
+    held_cases = set()
     for i, (record, case) in enumerate(zip(receipts, plan_rows)):
         shard, slot, cid, _, bpm, method = record
         if (shard, slot) != divmod(i, COUNT) or cid != case[0]:
@@ -142,6 +155,7 @@ def score_public(receipts):
             correct += 1
         elif len(refs) == 1:
             held += 1
+            held_cases.add(cid)
         elif not refs:
             no_tempo += 1
         else:
@@ -151,6 +165,9 @@ def score_public(receipts):
     if correct + held != 240 or correct < 215 or paired != 80 or no_tempo != 80:
         raise ValueError(f"public preview coverage regression: correct={correct}, held={held}, "
                          f"paired={paired}, no_tempo={no_tempo}")
+    if preserve_qualified and (held_cases - QUALIFIED_HELD_CASES or correct < 218):
+        raise ValueError("native previously qualified case lost: " +
+                         ", ".join(sorted(held_cases - QUALIFIED_HELD_CASES)))
     return dict(correct=correct, held=held, both_layers=paired, no_tempo=no_tempo)
 
 
@@ -177,7 +194,7 @@ def audit(root, arch):
         print("V3_MENU_CAPTURE_" + arch + "=" + json.dumps(item, separators=(",", ":")))
     fingerprint = digest(json.dumps(receipts, separators=(",", ":")).encode("ascii"))
     print(f"V3_MENU_COMPLETE_{arch}=400;SHA256={fingerprint}")
-    print("V3_MENU_PUBLIC_" + arch + "=" + json.dumps(score_public(receipts), sort_keys=True))
+    print("V3_MENU_PUBLIC_" + arch + "=" + json.dumps(score_public(receipts, preserve_qualified=True), sort_keys=True))
 
 
 if __name__ == "__main__":
