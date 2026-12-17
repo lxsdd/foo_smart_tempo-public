@@ -41,7 +41,7 @@ index 9491257..621ea9a 100644
 +   auto pause=rhythm_pause_trial::collect(r,raw,measured,*evidence,cp);
     grid=smart_tempo::rhythm_grid_research::collect(r,raw,measured,*evidence,std::move(trace),cp);
     terminal_grid=smart_tempo::rhythm_grid_terminal_trial::collect(r,raw,measured,*evidence,*grid,cp);
-+   auto decision=rhythm_preview::compose(r,*evidence,*terminal_grid,pause,cp);
++   auto decision=rhythm_preview::compose(r,*evidence,*terminal_grid,pause,cp,&*grid);
 +   auto active=rhythm_pause_conflict::collect(r,pause,measured,*evidence,cp);
 +   preview.emplace(preview_receipt::Evidence{decision,std::move(pause),std::move(active)});
    }

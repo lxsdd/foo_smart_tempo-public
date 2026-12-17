@@ -33,6 +33,18 @@ class PreviewReceipt(unittest.TestCase):
         with self.assertRaises(ValueError):
             preview.verify_decision(e, d, None, {})
 
+    def test_syncopated_route_requires_exact_measured_source(self):
+        d = dict(route="syncopated_clock", source=list(self.key), bpm=self.scalar[3])
+        e = dict(self.evidence, route=d["route"], scalar=self.scalar)
+        row = preview.verify_decision(e, d, None, self.matches)
+        self.assertEqual(preview.menu_fields(row), [120., "V3 preview | syncopated_clock | view 4 | source 32769:3"])
+        for bad in (dict(e, route="grid_promote"), dict(e, scalar=[*self.other, self.scalar[3]]),
+                    dict(e, scalar=None), dict(e, layers=[self.scalar, self.layer])):
+            with self.assertRaises(ValueError):
+                preview.verify_decision(bad, d, None, self.matches)
+        with self.assertRaises(ValueError):
+            preview.verify_decision(e, self.hold, None, self.matches)
+
     def test_no_scalar_or_layer_on_hold(self):
         h = preview.verify_decision(self.evidence, self.hold, None, self.matches)
         self.assertIsNone(h["matched_sha256"])
@@ -84,5 +96,10 @@ class PreviewReceipt(unittest.TestCase):
         self.assertNotIn("continue-on-error", steps)
         self.assertLess(patch.index("rhythm_pause_trial::collect"), patch.index("rhythm_grid_research::collect"))
         self.assertLess(patch.index("rhythm_grid_terminal_trial::collect"), patch.index("rhythm_preview::compose"))
+        self.assertIn("rhythm_preview::compose(r,*evidence,*terminal_grid,pause,cp,&*grid)", patch)
+        import inspect
+        replay = inspect.getsource(preview.replay)
+        self.assertLess(replay.index("composition.pause_consensus"), replay.index("composition.syncopated_clock"))
+        self.assertLess(replay.index("composition.syncopated_clock"), replay.index("composition.preview_conflicts"))
         self.assertIn("preview_receipt::write", patch)
         self.assertNotIn("reference", patch)

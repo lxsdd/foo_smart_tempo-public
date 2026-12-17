@@ -42,6 +42,33 @@ def active():
 
 
 class PreviewVerification(unittest.TestCase):
+    def test_displaced_clock_requires_a_complete_recurring_bass_motif(self):
+        from music_terminal_composition import displaced_beat_motif, syncopated_clock
+        extent, rate = 384000, 16000
+        bass = [800+8000*i+(2000 if i%4==2 else 0) for i in range(48)]
+        raw = sorted(bass+[t+4000 for t in bass if t+4000<extent])
+        matched = [t for i,t in enumerate(bass) if i%4!=2]
+        self.assertTrue(displaced_beat_motif(bass,raw,matched,120.,rate,extent))
+        for low, hits, own in ((bass[0:8]+bass[9:],raw,matched),
+                (bass,sorted(raw+[1700]),matched),(bass,raw,matched[1:]),
+                (list(range(800,extent,8000)),raw,matched)):
+            self.assertFalse(displaced_beat_motif(low,hits,own,120.,rate,extent))
+        rival = (2,16385,2)
+        board = {A:120.,rival:90.}
+        arm = ((None,"base_unchanged",board),None,None,None,True)
+        hold = {"source":None,"bpm":None,"route":"base"}
+        trial = {"strict":list(A),"edges":[{}],"grid_roles":
+                 {"source":list(A),"profiles":[{}],"switches":[]}}
+        def check(other, t=trial, state=hold, gaps=None):
+            return syncopated_clock(state,(arm,arm),t,{"gaps":gaps or []},False,
+                                    {A:matched,rival:other},{1:bass,4:raw},rate,extent)
+        self.assertEqual(check([800])["route"],"syncopated_clock")
+        self.assertEqual(check([round(800+16000*60/90*i) for i in range(36)]),hold)
+        self.assertEqual(check([800],gaps=[{}]),hold)
+        self.assertEqual(check([800],t={**trial,"grid_roles":{**trial["grid_roles"],"switches":[{}]}}),hold)
+        veto = dict(hold,route="grid_veto")
+        self.assertEqual(check([800],state=veto),veto)
+
     def test_partial_requires_complete_independent_clocks(self):
         from music_terminal_composition import pause_consensus
         key = (1, 8193, 2)

@@ -3,6 +3,7 @@
 #include "rhythm_frontend_trial.hpp"
 #include "rhythm_pause_trial.hpp"
 #include <string_view>
+#include <iterator>
 
 // Read-only R01 preview. Consume the same evidence as the independent
 // P4/P6 + guarded terminal grid replay. Fusion and writer policy stay intact.
@@ -13,11 +14,12 @@ namespace terminal = rhythm_grid_terminal_trial;
 
 enum class Route { base, section, metric_phase, strict_pulse, grid_promote,
                    transition_veto, grid_veto, density_veto, pause_veto, sparse_veto, layers_veto,
-                   band_layers, alternating, restart_change, pause_consensus };
+                   band_layers, alternating, restart_change, pause_consensus, syncopated_clock };
 
 inline const char* name(Route via) {
     switch (via) {
     case Route::pause_consensus: return "pause_consensus";
+    case Route::syncopated_clock: return "syncopated_clock";
     case Route::base: return "base";
     case Route::band_layers: return "cross_band_layers";
     case Route::alternating: return "alternating_bands";
@@ -520,9 +522,110 @@ inline bool alternating_break(const ShadowResult& r, const Pulse& fast, WorkPoll
     return true;
 }
 
+// A recurring displaced bass onset is not necessarily a second clock.
+// Require every observed low-band attack to belong to one consecutive
+// beat cell, with a repeated quarter-beat displacement pattern and a
+// measured raw candidate at the undisplaced attacks. Every raw onset
+// must fit a subdivision of that same clock. No interpolated event can
+// stand in for an absent beat.
+inline bool displaced_beat_motif(const std::vector<Event>& bass,
+                                const std::vector<Event>& raw, const Pulse& beat,
+                                Frame extent, unsigned rate, WorkPoll& poll) {
+    poll.check();
+    if (!rate || bass.size() < 24 || raw.size() < bass.size() ||
+        beat.matched.size() < 12 || !std::isfinite(beat.bpm) ||
+        beat.bpm < 30 || beat.bpm > 360 || bass.back().frame >= extent)
+        return false;
+    const double period = 60. * rate / beat.bpm;
+    const auto tol = Frame(2 * feature_geometry(rate).hop);
+    const double origin = double(bass.front().frame);
+    if (tol >= period / 8 || origin > period ||
+        extent - bass.back().frame > 1.5 * period) return false;
+    std::vector<int> phases;
+    std::size_t counts[2][2]{};
+    int direction = 0;
+    for (std::size_t i = 0; i < bass.size(); ++i) {
+        poll.tick();
+        const auto t = bass[i].frame;
+        if (t >= extent || (i && t <= bass[i-1].frame)) return false;
+        const double delta = double(t) - origin - i * period;
+        int phase = 0;
+        if (std::abs(delta) > tol) {
+            if (std::abs(std::abs(delta) - period / 4) > tol) return false;
+            phase = delta > 0 ? 1 : -1;
+            if (direction && direction != phase) return false;
+            direction = phase;
+        }
+        phases.push_back(phase);
+        ++counts[t >= extent / 2][phase != 0];
+        const auto lo = t > tol ? t - tol : 0;
+        const auto first = std::lower_bound(raw.begin(), raw.end(), lo,
+            [](const Event& e, Frame f) { return e.frame < f; });
+        if (first == raw.end() || std::abs(double(first->frame)-double(t)) > tol)
+            return false;
+        const auto next = std::next(first);
+        if (next != raw.end() && std::abs(double(next->frame)-double(t)) <= tol)
+            return false;
+        if (!phase && !std::binary_search(beat.matched.begin(), beat.matched.end(), first->frame))
+            return false;
+    }
+    for (const auto& half : counts)
+        if (half[0] < 6 || half[1] < 2 || half[0] <= half[1]) return false;
+    bool repeats = false;
+    for (std::size_t n = 2; n <= 8 && 3*n <= phases.size(); ++n) {
+        poll.tick();
+        bool same = true;
+        for (std::size_t i = n; i < phases.size(); ++i) {
+            poll.tick();
+            if (phases[i] != phases[i-n]) { same = false; break; }
+        }
+        if (same) { repeats = true; break; }
+    }
+    if (!repeats) return false;
+    Frame previous = 0;
+    bool initial = true;
+    for (const auto& e : raw) {
+        poll.tick();
+        if (e.frame >= extent || (!initial && e.frame <= previous) ||
+            std::abs(std::remainder(double(e.frame)-origin, period/4)) > tol)
+            return false;
+        previous = e.frame; initial = false;
+    }
+    for (auto t : beat.matched) {
+        poll.tick();
+        if (std::abs(std::remainder(double(t)-origin, period)) > tol)
+            return false;
+    }
+    poll.check();
+    return true;
+}
+
+inline bool single_displaced_clock(const ShadowResult& r, const Pulse& beat,
+                                  const Checkpoint& cp = {}) {
+    WorkPoll poll(cp);
+    if (!displaced_beat_motif(r.views.at(1).global.onsets.at(0),
+                              r.views.at(4).global.onsets.at(0), beat,
+                              r.decoded, r.rate, poll)) return false;
+    // A genuinely repeated noninteger pulse in any independent upper
+    // band or in the raw signal is still a conflict, even if its events
+    // happen to fit a finer common subdivision (e.g. 4:3).
+    for (unsigned view : {2u, 3u, 4u}) for (const auto& p : r.views.at(view).global.pulses) {
+        poll.tick();
+        if (!std::isfinite(p.bpm) || p.bpm < 30 || p.bpm > 360) continue;
+        const auto ratio = std::max(p.bpm,beat.bpm)/std::min(p.bpm,beat.bpm);
+        if (compound_ratio(ratio) && repeated_intervals(p,r.decoded,r.rate,poll)) {
+            measured_source(r,view,p.id);
+            return false;
+        }
+    }
+    poll.check();
+    return true;
+}
+
 inline Decision compose(const ShadowResult& r, const research::ResearchEvidence& evidence,
                         const terminal::Decision& grid, const rhythm_pause_trial::Trial& pause,
-                        const Checkpoint& cp = {}) {
+                        const Checkpoint& cp = {},
+                        const rhythm_grid_research::GridEvidence* conflict = nullptr) {
     if (!r.complete || !r.rate || !r.decoded || r.decoded != r.expected || r.views.size() != 8)
         throw std::logic_error("preview incomplete capture");
     const auto& base = r.decision;
@@ -614,6 +717,22 @@ inline Decision compose(const ShadowResult& r, const research::ResearchEvidence&
         if (pause_consensus(r, pause, q, cp))
             select(Route::pause_consensus, 4, q.id, q.bpm);
     }
+    // Do not change the existing grid or layer policy. This is a separate
+    // positive temporal proof only for an unresolved, already qualified
+    // raw source, with no measured gap or sustained role switch.
+    if (!out.source && !out.layers && out.route == Route::base && !grid.proposed &&
+        base.status == Track::Status::ambiguous && base.reason == "base_unchanged" &&
+        !base.spectral_cover_conflict && strict.unresolved_layers && pause.gaps.empty() &&
+        conflict && conflict->trial && conflict->trial->strict &&
+        !conflict->trial->edges.empty() && !conflict->grid_roles.empty() &&
+        std::none_of(conflict->grid_roles.begin(), conflict->grid_roles.end(),
+                     [](const auto& role) { return role.changed; })) {
+        const auto& candidate = *conflict->trial->strict;
+        const auto& q = measured_source(r,4,candidate.source);
+        if (q.bpm != candidate.bpm) throw std::logic_error("displaced clock source");
+        if (single_displaced_clock(r,q,cp))
+            select(Route::syncopated_clock,4,q.id,q.bpm);
+    }
     if (out.source && out.route == Route::base &&
         sparse_octave_conflict(evidence.sections, *out.source, r.rate, cp))
         return {Route::sparse_veto, 0, std::nullopt, 0, std::nullopt};
@@ -664,6 +783,6 @@ inline Decision evaluate(const ShadowResult& r, const FeatureRun& raw,
     const auto evidence = research::collect_research(r, raw, measured, cp, &trace);
     const auto pause = rhythm_pause_trial::collect(r, raw, measured, evidence, cp);
     const auto grid = rhythm_grid_research::collect(r, raw, measured, evidence, std::move(trace), cp);
-    return compose(r, evidence, terminal::collect(r, raw, measured, evidence, grid, cp), pause, cp);
+    return compose(r, evidence, terminal::collect(r, raw, measured, evidence, grid, cp), pause, cp, &grid);
 }
 }

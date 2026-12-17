@@ -64,7 +64,7 @@ int main(){try{
  // R01 uses the exact product composition on this capture. Replay every
  // choice against the independent source-bound Python decision before scoring.
  std::cout<<"BASE_PARTIAL "<<(d.status==Track::Status::partial?1:0)<<'\n';
- const auto preview=smart_tempo::rhythm_preview::compose(r,evidence,terminal_grid,pause);
+ const auto preview=smart_tempo::rhythm_preview::compose(r,evidence,terminal_grid,pause,{},&grid);
  std::cout<<"PREVIEW "<<smart_tempo::rhythm_preview::name(preview.route);
  if(preview.source)std::cout<<' '<<preview.view<<' '<<preview.source->analysis<<' '<<preview.source->serial<<' '<<preview.bpm;
  else std::cout<<" HOLD";
@@ -80,7 +80,7 @@ int main(){try{
  // Preserve the R03 active-only scope and the original active ledger.
  bool need_frames=active_conflict.active;
 #ifndef ST3_TRIAL_ROLE_CONTEXT
- need_frames=need_frames||bool(d.source);
+ need_frames=need_frames||bool(d.source)||(grid.trial&&grid.trial->strict);
 #endif
  if(need_frames)for(const auto& v:r.views){
   const auto& events=v.global.onsets.at(0);
