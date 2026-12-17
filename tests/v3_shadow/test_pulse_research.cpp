@@ -227,8 +227,8 @@ int main(){unsigned n=0;
  std::vector<Event> phrase_events;
  for(auto t:interrupted_fast.matched)phrase_events.push_back({t,1.,{}});
  const std::vector<Span> regions{{0,rate*7},{rate*12,span.end}};
- const auto confirmed=[&](const auto& raw,const auto& beat,const auto& sub){
-  return preview::subdivided_sections(raw,beat,sub,regions,rate,band_poll);
+ const auto confirmed=[&](const auto& raw,const auto& beat,const auto& sub,bool reset=false){
+  return preview::subdivided_sections(raw,beat,sub,regions,rate,band_poll,reset);
  };
  check(confirmed(phrase_events,interrupted_slow,interrupted_fast),"corroborated phrases preserve a measured beat");
  auto reset_slow=interrupted_slow,reset_fast=interrupted_fast;
@@ -236,12 +236,13 @@ int main(){unsigned n=0;
  for(auto& t:reset_slow.matched)if(t>=12*rate)t+=1000;
  for(auto& t:reset_fast.matched)if(t>=12*rate)t+=1000;
  for(auto& e:reset_events)if(e.frame>=12*rate)e.frame+=1000;
- check(confirmed(reset_events,reset_slow,reset_fast),"same observed tempo after silence with a fresh phase");
+ check(!confirmed(reset_events,reset_slow,reset_fast),"continuous-phase proof remains unchanged");
+ check(confirmed(reset_events,reset_slow,reset_fast,true),"same observed tempo after silence with a fresh phase");
  auto reset_bad=reset_slow;reset_bad.matched.back()+=400;
- check(!confirmed(reset_events,reset_bad,reset_fast),"phase reset never authorizes an unmatched beat");
+ check(!confirmed(reset_events,reset_bad,reset_fast,true),"phase reset never authorizes an unmatched beat");
  auto offgrid=reset_events;
  offgrid.insert(offgrid.begin()+28,{rate*9,1.,{}});
- check(!confirmed(offgrid,reset_slow,reset_fast),"phase reset never hides an attack inside the measured gap");
+ check(!confirmed(offgrid,reset_slow,reset_fast,true),"phase reset never hides an attack inside the measured gap");
  auto fewer=interrupted_fast;fewer.matched.erase(fewer.matched.begin()+3);
  auto incomplete=phrase_events;incomplete.erase(incomplete.begin()+3);
  check(!confirmed(incomplete,interrupted_slow,fewer),"one unobserved midpoint blocks pause recovery");

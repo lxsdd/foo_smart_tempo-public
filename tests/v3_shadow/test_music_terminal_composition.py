@@ -128,13 +128,15 @@ class PreviewVerification(unittest.TestCase):
         board[rival] = 90.
         competing = {**frames, rival: [round(800+16000*60/90*i) for i in range(36)]}
         self.assertEqual(resolve(m=competing), conflict)
-        self.assertEqual(verify(m=competing), hold)
+        self.assertEqual(verify(m=competing), expected)
+        self.assertEqual(verify(m={**restarted,rival:competing[rival]},e=restarted_events), hold)
         # A second regular train can restart too. Do not ignore it simply
         # because its phase on either side of the break is different.
         rival_restart = [round(800+16000*60/90*i) for i in range(10)] + [
             round(193000+16000*60/90*i) for i in range(17)]
         self.assertEqual(resolve(m={**frames,rival:rival_restart}), conflict)
-        self.assertEqual(verify(m={**frames,rival:rival_restart}), hold)
+        self.assertEqual(verify(m={**frames,rival:rival_restart}), expected)
+        self.assertEqual(verify(m={**restarted,rival:rival_restart},e=restarted_events), hold)
         del board[rival]
         board[D] = 240.
         self.assertEqual(verify(m={**frames, D: sub}), hold)

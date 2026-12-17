@@ -323,7 +323,7 @@ inline Route band_conflict(const ShadowResult& r, const Pulse& picked, bool acti
 // Never extend either train through a gap or use a computed rate as output.
 inline bool subdivided_sections(const std::vector<Event>& raw, const Pulse& beat,
                                 const Pulse& fast, const std::vector<Span>& spans,
-                                unsigned rate, WorkPoll& poll) {
+                                unsigned rate, WorkPoll& poll, bool allow_phase_reset = false) {
     if (spans.size() < 2 || beat.matched.empty() || !rate ||
         !tempo_log_near(fast.bpm, 2 * beat.bpm, .008)) return false;
     const auto period = 60. * rate / beat.bpm;
@@ -339,7 +339,7 @@ inline bool subdivided_sections(const std::vector<Event>& raw, const Pulse& beat
         // phrase to its own actually matched beat, never an extrapolation.
         if (slow == beat.matched.size() || beat.matched[slow] < region.begin ||
             beat.matched[slow] >= region.end) return false;
-        const double origin = double(beat.matched[slow]);
+        const double origin = double(allow_phase_reset ? beat.matched[slow] : beat.matched.front());
         Frame previous = 0;
         bool first = true, last_beat = false;
         while (next < raw.size() && raw[next].frame < region.end) {
@@ -374,7 +374,8 @@ inline bool subdivided_sections(const std::vector<Event>& raw, const Pulse& beat
 }
 
 inline bool pause_consensus(const ShadowResult& r, const rhythm_pause_trial::Trial& pause,
-                            const Pulse& beat, const Checkpoint& cp = {}) {
+                            const Pulse& beat, const Checkpoint& cp = {},
+                            bool allow_phase_reset = false) {
     WorkPoll poll(cp);
     poll.check();
     const auto spans = rhythm_pause_trial::active_spans({0, r.decoded}, pause.gaps, r.rate, cp);
@@ -405,7 +406,7 @@ inline bool pause_consensus(const ShadowResult& r, const rhythm_pause_trial::Tri
         if (fast) return false;
         fast = &measured_source(r, 4, p.id);
     }
-    return fast && subdivided_sections(raw.onsets.at(0), beat, *fast, spans, r.rate, poll);
+    return fast && subdivided_sections(raw.onsets.at(0), beat, *fast, spans, r.rate, poll, allow_phase_reset);
 }
 
 // Look for two observed phrases that drift in opposite directions from the
@@ -709,7 +710,7 @@ inline Decision compose(const ShadowResult& r, const research::ResearchEvidence&
             throw std::logic_error("preview pause provenance");
         if (octave_rival(q.bpm, out.bpm)) {
             if (!base.source || base.reason != "base_unchanged" || out.route != Route::base || grid.proposed ||
-                !pause_consensus(r, pause, q, cp) || independent_compound_clock(r, q, cp, true))
+                !pause_consensus(r, pause, q, cp, true) || independent_compound_clock(r, q, cp, true))
                 return {Route::pause_veto, 0, std::nullopt, 0, std::nullopt};
             out = {};
             select(Route::pause_consensus, 4, q.id, q.bpm);
@@ -732,7 +733,10 @@ inline Decision compose(const ShadowResult& r, const research::ResearchEvidence&
         if (pause.gaps.empty() || !(pause.proposed == pause.source) ||
             std::string_view(pause.reason) != "unique_role")
             throw std::logic_error("preview partial pause provenance");
-        if (pause_consensus(r, pause, q, cp) && !independent_compound_clock(r, q, cp, true))
+        // Preserve the independently qualified continuous-phase proof.
+        // The extra rival gate is required only for newly admitted resets.
+        if (pause_consensus(r, pause, q, cp) ||
+            (pause_consensus(r, pause, q, cp, true) && !independent_compound_clock(r, q, cp, true)))
             select(Route::pause_consensus, 4, q.id, q.bpm);
     }
     // Do not change the existing grid or layer policy. This is a separate

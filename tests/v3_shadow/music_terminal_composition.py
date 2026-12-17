@@ -265,8 +265,6 @@ def pause_consensus(decision, receipt, pause, composed, partial, matches, events
     if (key[0] != 4 or pause["source"] != pause["proposed"] or not pause["gaps"] or
             pause["reason"] != "unique_role"):
         raise ValueError("partial pause source")
-    if independent_compound_clock(board, matches, key, rate, extent, allow_phase_reset=True):
-        return decision
     beat = matches[key]
     bass = events[1]
     raw = events[4]
@@ -283,7 +281,8 @@ def pause_consensus(decision, receipt, pause, composed, partial, matches, events
     fast = matches[faster[0]]
     starts = [0] + [g["end"] for g in pause["gaps"]]
     ends = [g["begin"] for g in pause["gaps"]] + [extent]
-    count = 0
+    count = beat_count = sub_count = 0
+    continuous_phase = local_phase = True
     for start, end in zip(starts, ends):
         def region(times):
             return times[bisect_left(times, start):bisect_left(times, end)]
@@ -294,18 +293,27 @@ def pause_consensus(decision, receipt, pause, composed, partial, matches, events
             return decision
         # The candidate rate must fit each complete observed phrase;
         # its phase may restart only at an already verified silence.
-        def near_phase(times, step):
-            return all(abs(math.remainder(t - train[0], step)) <= tol for t in times)
-        if not (near_phase(train, period) and near_phase(sub, period / 2) and near_phase(hits, period / 4)):
-            return decision
+        def near_phase(times, step, origin):
+            return all(abs(math.remainder(t - origin, step)) <= tol for t in times)
+        continuous = all(near_phase(ts, step, beat[0]) for ts, step in
+                         ((train, period), (sub, period / 2), (hits, period / 4)))
+        continuous_phase &= continuous
+        local_phase &= all(near_phase(ts, step, train[0]) for ts, step in
+                           ((train, period), (sub, period / 2), (hits, period / 4)))
         count += len(hits)
+        beat_count += len(train)
+        sub_count += len(sub)
         for left, right in zip(sub, sub[1:]):
             middle = hits[bisect_right(hits, left):bisect_left(hits, right)]
             if (abs(right - left - period / 2) > tol or len(middle) > 1 or
                     middle and abs(middle[0] - (left + right) / 2) > tol):
                 return decision
-    if count != len(raw):
+    if (count != len(raw) or beat_count != len(beat) or sub_count != len(fast)):
         return decision
+    if octave or not continuous_phase:
+        if not local_phase or independent_compound_clock(
+                board, matches, key, rate, extent, allow_phase_reset=True):
+            return decision
     return _decision(board, key, "pause_consensus")
 
 
@@ -637,7 +645,8 @@ def summarize_preview(corpus, rows):
     # Require the final read-only decision to preserve the qualified coverage
     # floor of 36d158d on each fixed corpus and admit no wrong scalar.
     if after["wrong"] or after["correct"] < {"original": 547, "prospective": 147}[corpus]:
-        raise ValueError("preview wrong scalar or reduced qualified coverage")
+        raise ValueError(f"preview wrong scalar or reduced qualified coverage: {corpus}, "
+                         f"counts={dict(after)}, routes={dict(routes)}")
     if after["correct"] <= before["correct"] or after["wrong"] >= before["wrong"]:
         raise ValueError("no demonstrated paired preview improvement")
     digest = hashlib.sha256(json.dumps(ledger, sort_keys=True, allow_nan=False).encode("ascii"))
