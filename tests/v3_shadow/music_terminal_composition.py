@@ -317,6 +317,99 @@ def pause_consensus(decision, receipt, pause, composed, partial, matches, events
     return _decision(board, key, "pause_consensus")
 
 
+def contextual_grid_recovery(decision, receipt, pause, composed, partial, matches, events,
+                             rate, extent, active_rows):
+    """Replay the complete actual half-grid and distinguish spectral aliases."""
+    from bisect import bisect_left, bisect_right
+    base, metric, preference, layers, unresolved = receipt[1]
+    bpm, reason, board = base
+    if (not partial or bpm is not None or reason != "base_unchanged" or
+            metric or preference or layers or unresolved or receipt[0][4] or
+            decision["route"] != "base" or decision["source"] is not None or
+            composed["pause_gate"] != "hold_preserved" or not pause["gaps"] or
+            not all(g.get("contextual",False) for g in pause["gaps"])):
+        return decision
+    key = _source(board,pause["source"])
+    if key[0]!=4 or pause["source"]!=pause["proposed"] or pause["reason"]!="unique_role":
+        raise ValueError("contextual grid source")
+    beat, raw = matches[key], events[4]
+    period=60.*rate/board[key]
+    tol=2*max(1,rate//200)
+    def project(times):
+        out=[]
+        for t in times:
+            group=raw[bisect_left(raw,t-tol):bisect_right(raw,t+tol)]
+            if len(group)!=1 or (out and out[-1]>=group[0]):
+                return []
+            out.append(group[0])
+        return out
+    anchors=[k for k in board if k[0]==1 and abs(math.log(board[k]/board[key]))<=.008
+             and len(matches[k])==len(beat) and project(matches[k])==beat]
+    faster=[k for k in board if k[0]==4 and abs(math.log(board[k]/(2*board[key])))<=.008]
+    low=project(events[1])
+    if not beat or len(anchors)!=1 or len(faster)!=1 or len(low)!=len(events[1]) or not set(beat)<=set(low):
+        return decision
+    fast=matches[faster[0]]
+    starts=[0]+[g["end"] for g in pause["gaps"]]
+    ends=[g["begin"] for g in pause["gaps"]]+[extent]
+    count=beat_count=fast_count=0
+    for start,end in zip(starts,ends):
+        def clip(ts):return ts[bisect_left(ts,start):bisect_left(ts,end)]
+        hits,train,sub=map(clip,(raw,beat,fast))
+        if (len(train)<8 or not hits or hits[0]-start>period or end-hits[-1]>period or
+                train not in (hits[::2],hits[1::2]) or not set(sub)<=set(hits) or len(sub)<.8*len(hits)):
+            return decision
+        if (any(abs(math.remainder(t-train[0],period/2))>tol for t in hits) or
+                any(abs(math.remainder(t-train[0],period))>tol for t in train) or
+                any(abs(b-a-period/2)>tol for a,b in zip(hits,hits[1:]))):
+            return decision
+        count+=len(hits);beat_count+=len(train);fast_count+=len(sub)
+    if (count,beat_count,fast_count)!=(len(raw),len(beat),len(fast)):
+        return decision
+    spectra={int(f[1]):list(map(float,f[2:])) for line in active_rows
+             if (f:=line.split())[0]=="ACTIVE_EVENT"}
+    if set(spectra)!=set(raw):
+        return decision
+    normalized={}
+    for t,x in spectra.items():
+        total=sum(x)
+        if len(x)!=6 or not math.isfinite(total) or total<=1e-12 or any(not math.isfinite(z) or z<0 for z in x):
+            return decision
+        normalized[t]=[z/total for z in x]
+    beat_set=set(beat)
+    ratios=[n/d for n in range(3,6) for d in range(2,n) if math.gcd(n,d)==1]
+    for k,value in board.items():
+        if k[0] not in (2,3,4) or not math.isfinite(value) or not 30<=value<=360:
+            continue
+        ratio=max(value,board[key])/min(value,board[key])
+        if not any(abs(math.log(ratio/r))<=.015 for r in ratios) or not regular_intervals(
+                matches[k],value,rate,extent,allow_phase_reset=True):
+            continue
+        if k[0]!=4 and len(matches[k])==len(events[k[0]]):
+            return decision
+        projected=project(matches[k])
+        if len(projected)!=len(matches[k]):
+            return decision
+        step=2*board[key]/value
+        if not 2.5<=step<=12 or abs(math.log(step/round(step)))>.008:
+            return decision
+        stride=round(step);rival=set(projected)
+        for start,end in zip(starts,ends):
+            observed=raw[bisect_left(raw,start):bisect_left(raw,end)]
+            if len({i%stride for i,t in enumerate(observed) if t in rival})!=1:
+                return decision
+        for half in (False,True):
+            for phase in (False,True):
+                groups=[[normalized[t] for t in raw if (t>=extent//2)==half and
+                         (t in beat_set)==phase and (t in rival)==lane] for lane in (False,True)]
+                if min(map(len,groups))<2:
+                    return decision
+                means=[[sum(z[j] for z in group)/len(group) for j in range(6)] for group in groups]
+                if .5*sum(abs(a-b) for a,b in zip(*means))>.15:
+                    return decision
+    return _decision(board,key,"pause_consensus")
+
+
 def displaced_beat_motif(bass, raw, matched, bpm, rate, extent):
     """Positive timing witness from the actual two observed onset clocks."""
     from bisect import bisect_left, bisect_right

@@ -222,12 +222,12 @@ inline bool repeated_intervals(const Pulse& p, Frame end, unsigned rate, WorkPol
 
 // Require one unambiguous raw onset per band observation. Never coalesce
 // two observations or interpolate a missing event from a grid position.
-inline std::vector<Frame> project_band(const Pulse& p, const std::vector<Event>& events,
-                                       Frame tol, WorkPoll& poll) {
+inline std::vector<Frame> project_frames(const std::vector<Frame>& frames, const std::vector<Event>& events,
+                                         Frame tol, WorkPoll& poll) {
     std::vector<Frame> out;
-    out.reserve(p.matched.size());
+    out.reserve(frames.size());
     std::size_t i = 0;
-    for (const auto t : p.matched) {
+    for (const auto t : frames) {
         poll.tick();
         while (i < events.size() && events[i].frame < t && t - events[i].frame > tol) {
             ++i;
@@ -243,6 +243,11 @@ inline std::vector<Frame> project_band(const Pulse& p, const std::vector<Event>&
         out.push_back(x);
     }
     return out;
+}
+
+inline std::vector<Frame> project_band(const Pulse& p, const std::vector<Event>& events,
+                                       Frame tol, WorkPoll& poll) {
+    return project_frames(p.matched, events, tol, poll);
 }
 
 // On each side of the midpoint require repeated coincidences AND
@@ -635,6 +640,142 @@ inline bool single_displaced_clock(const ShadowResult& r, const Pulse& beat,
            !independent_compound_clock(r, beat, cp);
 }
 
+// Context-only recovery: prove the entire observed half-beat clock without
+// pretending the faster histogram candidate matched every observed attack.
+// The selected BPM and all matched source frames remain unchanged.
+inline bool observed_halfgrid(const std::vector<Event>& raw, const Pulse& beat,
+                              const Pulse& fast, const std::vector<Span>& spans,
+                              unsigned rate, WorkPoll& poll) {
+    if (spans.size()<2 || !rate || beat.matched.empty() ||
+        !tempo_log_near(fast.bpm,2*beat.bpm,.008)) return false;
+    const double period=60.*rate/beat.bpm, tol=2.*feature_geometry(rate).hop;
+    std::size_t i=0,b=0,f=0;
+    for(const auto& region:spans){
+        poll.tick();
+        if(i==raw.size() || b==beat.matched.size() || raw[i].frame<region.begin ||
+           raw[i].frame>=region.end || raw[i].frame-region.begin>period ||
+           beat.matched[b]<region.begin || beat.matched[b]>=region.end) return false;
+        const auto start=i, bs=b, fs=f;
+        const double origin=double(beat.matched[b]);
+        Frame prev=0;bool last=false;
+        while(i<raw.size() && raw[i].frame<region.end){
+            poll.tick();const auto t=raw[i].frame;
+            const bool hit=b<beat.matched.size() && beat.matched[b]==t;
+            if(std::abs(std::remainder(double(t)-origin,period/2))>tol ||
+               (i>start && (hit==last || t<=prev || std::abs(double(t-prev)-period/2)>tol))) return false;
+            if(hit){if(std::abs(std::remainder(double(t)-origin,period))>tol)return false;++b;}
+            if(f<fast.matched.size()&&fast.matched[f]==t)++f;
+            prev=t;last=hit;++i;
+        }
+        // Every raw slot must be observed; at least four fifths of those
+        // actual observations must also be on the existing fast source.
+        if(b-bs<8 || region.end-prev>period || double(f-fs)<.8*double(i-start))return false;
+    }
+    return i==raw.size() && b==beat.matched.size() && f==fast.matched.size();
+}
+
+// A regular decimation can look like a 3:2 clock even in a single grid.
+// Prove similarity within each metrical phase, separately in both halves.
+// Insufficient evidence, off-grid projection, or a distinct spectral role
+// is a veto. The .15 margin is stricter than the existing .20 separation.
+// A slower rival must be an integer decimation of the fully observed
+// half-grid, with a single residue per independently measured phrase.
+// Only the observed quiet boundaries may reset the residue.
+inline bool decimated_slots(const std::vector<Event>& raw,const std::vector<Frame>& rival,
+                            const std::vector<Span>& spans,double beat,double other,WorkPoll& poll){
+    const double ratio=2*beat/other;
+    if(!std::isfinite(ratio)||ratio<2.5||ratio>12)return false;
+    const auto stride=std::size_t(std::llround(ratio));
+    if(!tempo_log_near(ratio,double(stride),.008))return false;
+    std::size_t i=0,k=0;
+    for(const auto& region:spans){
+        const auto start=i;std::optional<std::size_t> residue;
+        while(i<raw.size()&&raw[i].frame<region.end){
+            poll.tick();
+            if(raw[i].frame<region.begin)return false;
+            if(k<rival.size()&&rival[k]==raw[i].frame){
+                const auto r=(i-start)%stride;
+                if(residue&&*residue!=r)return false;
+                residue=r;++k;
+            }
+            ++i;
+        }
+        if(!residue)return false;
+    }
+    return i==raw.size()&&k==rival.size();
+}
+
+inline bool same_role_spectra(const std::vector<Event>& raw,const std::vector<Frame>& beat,
+                              const std::vector<Frame>& rival,Frame end,WorkPoll& poll){
+    if(beat.empty()||rival.empty())return false;
+    Band sums[2][2][2]{};std::size_t count[2][2][2]{};
+    for(const auto& e:raw){
+        poll.tick();
+        const unsigned half=unsigned(e.frame>=end/2);
+        const unsigned phase=unsigned(std::binary_search(beat.begin(),beat.end(),e.frame));
+        const unsigned lane=unsigned(std::binary_search(rival.begin(),rival.end(),e.frame));
+        double total=0;for(double v:e.flux){if(!std::isfinite(v)||v<0)return false;total+=v;}
+        if(!std::isfinite(total)||total<=1e-12)return false;
+        ++count[half][phase][lane];
+        for(unsigned j=0;j<bands;++j)sums[half][phase][lane][j]+=e.flux[j]/total;
+    }
+    for(unsigned h=0;h<2;++h)for(unsigned p=0;p<2;++p){
+        if(count[h][p][0]<2||count[h][p][1]<2)return false;
+        double distance=0;
+        for(unsigned j=0;j<bands;++j)
+            distance+=std::abs(sums[h][p][0][j]/count[h][p][0]-sums[h][p][1][j]/count[h][p][1]);
+        if(.5*distance>.15)return false;
+    }
+    poll.check();return true;
+}
+
+inline bool contextual_grid_recovery(const ShadowResult& r,const rhythm_pause_trial::Trial& pause,
+                                     const Pulse& beat,const Checkpoint& cp={}){
+    WorkPoll poll(cp);poll.check();
+    if(pause.gaps.empty()||!std::all_of(pause.gaps.begin(),pause.gaps.end(),
+         [](const auto& g){return g.contextual;}))return false;
+    const auto spans=rhythm_pause_trial::active_spans({0,r.decoded},pause.gaps,r.rate,cp);
+    const auto& bass=r.views.at(1).global;
+    const auto& raw=r.views.at(4).global;
+    const auto& events=raw.onsets.at(0);
+    const Frame tol=2*feature_geometry(r.rate).hop;
+    const Pulse *anchor=nullptr,*fast=nullptr;
+    for(const auto& p:bass.pulses){
+        poll.tick();
+        if(!tempo_log_near(p.bpm,beat.bpm,.008)||p.matched.size()!=beat.matched.size())continue;
+        if(project_band(p,events,tol,poll)!=beat.matched)continue;
+        if(anchor)return false;
+        anchor=&measured_source(r,1,p.id);
+    }
+    if(!anchor)return false;
+    // Extra bass-band attacks may be real subdivisions. All must have a
+    // unique observed raw counterpart; the candidate's beat set is intact.
+    std::vector<Frame> low;for(const auto& e:bass.onsets.at(0)){poll.tick();low.push_back(e.frame);}
+    const auto projected=project_frames(low,events,tol,poll);
+    if(projected.size()!=low.size()||
+       !std::includes(projected.begin(),projected.end(),beat.matched.begin(),beat.matched.end()))return false;
+    for(const auto& p:raw.pulses){
+        poll.tick();if(!tempo_log_near(p.bpm,2*beat.bpm,.008))continue;
+        if(fast)return false;
+        fast=&measured_source(r,4,p.id);
+    }
+    if(!fast||!observed_halfgrid(events,beat,*fast,spans,r.rate,poll))return false;
+    for(unsigned view:{2u,3u,4u})for(const auto& p:r.views.at(view).global.pulses){
+        poll.tick();
+        if(!std::isfinite(p.bpm)||p.bpm<30||p.bpm>360)continue;
+        const double ratio=std::max(p.bpm,beat.bpm)/std::min(p.bpm,beat.bpm);
+        if(!compound_ratio(ratio)||!repeated_intervals(p,r.decoded,r.rate,poll,true))continue;
+        measured_source(r,view,p.id);
+        // An entire sustained spectral-band clock is not an alias.
+        if(view!=4&&p.matched.size()==r.views.at(view).global.onsets.at(0).size())return false;
+        const auto rival=project_band(p,events,tol,poll);
+        if(rival.size()!=p.matched.size()||!decimated_slots(events,rival,spans,beat.bpm,p.bpm,poll)||
+           !same_role_spectra(events,beat.matched,rival,r.decoded,poll))
+            return false;
+    }
+    return true;
+}
+
 inline Decision compose(const ShadowResult& r, const research::ResearchEvidence& evidence,
                         const terminal::Decision& grid, const rhythm_pause_trial::Trial& pause,
                         const Checkpoint& cp = {},
@@ -738,7 +879,8 @@ inline Decision compose(const ShadowResult& r, const research::ResearchEvidence&
         const bool contextual = std::any_of(pause.gaps.begin(),pause.gaps.end(),
             [](const auto& g){return g.contextual;});
         if ((!contextual && pause_consensus(r, pause, q, cp)) ||
-            (pause_consensus(r, pause, q, cp, true) && !independent_compound_clock(r, q, cp, true)))
+            (pause_consensus(r, pause, q, cp, true) && !independent_compound_clock(r, q, cp, true)) ||
+            (contextual && contextual_grid_recovery(r,pause,q,cp)))
             select(Route::pause_consensus, 4, q.id, q.bpm);
     }
     // Do not change the existing grid or layer policy. This is a separate

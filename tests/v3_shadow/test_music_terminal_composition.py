@@ -141,6 +141,37 @@ class PreviewVerification(unittest.TestCase):
         board[D] = 240.
         self.assertEqual(verify(m={**frames, D: sub}), hold)
 
+    def test_context_grid_requires_full_observed_slots_and_spectral_alias(self):
+        from music_terminal_composition import contextual_grid_recovery
+        key=(1,8193,2);rival=(2,16385,2)
+        board={A:120.,B:240.,key:120.,rival:80.}
+        arm=((None,"base_unchanged",board),None,None,None,False)
+        hold=dict(source=None,bpm=None,route="base")
+        witness=dict(pause(),gaps=[dict(begin=112000,end=192000,contextual=True)])
+        raw=[t for t in range(800,384000,4000) if not 112000<=t<192000]
+        beats=raw[::2];alias=raw[::3]
+        frames={A:beats,B:raw[:4]+raw[6:],key:beats,rival:alias}
+        views={1:sorted(beats+[raw[3]]),2:sorted(set(alias+[raw[1]])),4:raw}
+        def spectrum(split=False):
+            return ["ACTIVE_EVENT "+str(t)+" "+" ".join(map(str,
+                [0,0,1,0,0,0] if split and t in alias else
+                [1,0,0,0,0,0] if t in beats else [0,0,0,0,0,1])) for t in raw]
+        def check(m=frames,e=views,p=witness,rows=None,state=hold):
+            return contextual_grid_recovery(state,(arm,arm),p,dict(pause_gate="hold_preserved"),
+                True,m,e,16000,384000,spectrum() if rows is None else rows)
+        expected=dict(source=list(A),bpm=120.,route="pause_consensus")
+        self.assertEqual(check(),expected)
+        self.assertEqual(check(rows=spectrum(True)),hold)
+        self.assertEqual(check(rows=spectrum()[:-1]),hold)
+        self.assertEqual(check(e={**views,2:alias}),hold)
+        self.assertEqual(check(e={**views,1:sorted(views[1]+[1700])}),hold)
+        self.assertEqual(check(e={**views,4:raw[:3]+raw[4:]}),hold)
+        self.assertEqual(check(e={**views,4:sorted(raw+[150000])}),hold)
+        self.assertEqual(check(m={**frames,B:raw[12:]}),hold)
+        self.assertEqual(check(p={**witness,"gaps":[dict(begin=112000,end=192000)]}),hold)
+        veto=dict(hold,route="grid_veto")
+        self.assertEqual(check(state=veto),veto)
+
     def test_drift_needs_a_consistent_slope_in_each_phrase(self):
         from music_terminal_composition import opposing_drift
         def drift(a, b, delta=0):
