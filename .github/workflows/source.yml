@@ -469,7 +469,7 @@ jobs:
             throw 'Package source differs from the original host-tested build source'
           }
           $component = 'build/foo_smart_tempo_2.2.0.fb2k-component'
-          $receipt = & ./tools/verify-fb2k-component.ps1 -ComponentPath $component `
+          $receipt = & ./tools/verify-smart-tempo-package-identity.ps1 -ComponentPath $component `
             -ExpectedWin32Sha256 $env:ST_PACKAGE_WIN32_SHA256 -ExpectedX64Sha256 $env:ST_PACKAGE_X64_SHA256
           if ($receipt.BuildIdentity -cne 'PASS') { throw 'Missing package build identity' }
           # Prove the same verifier refuses either incorrect architecture
@@ -481,7 +481,7 @@ jobs:
             else { $x = $(if ($x[0] -eq '0') {'1'} else {'0'}) + $x.Substring(1) }
             $rejected = $false
             try {
-              & ./tools/verify-fb2k-component.ps1 -ComponentPath $component -ExpectedWin32Sha256 $w -ExpectedX64Sha256 $x | Out-Null
+              & ./tools/verify-smart-tempo-package-identity.ps1 -ComponentPath $component -ExpectedWin32Sha256 $w -ExpectedX64Sha256 $x | Out-Null
             } catch {
               if ($_.Exception.Message -cne 'Packaged DLL bytes differ from the host-tested build identities.') { throw }
               $rejected = $true
@@ -490,7 +490,7 @@ jobs:
           }
           $rejected = $false
           try {
-            & ./tools/verify-fb2k-component.ps1 -ComponentPath $component -ExpectedWin32Sha256 $env:ST_PACKAGE_WIN32_SHA256 | Out-Null
+            & ./tools/verify-smart-tempo-package-identity.ps1 -ComponentPath $component -ExpectedWin32Sha256 $env:ST_PACKAGE_WIN32_SHA256 | Out-Null
           } catch {
             if ($_.Exception.Message -cne 'Both exact lower-case build DLL SHA256 identities are required.') { throw }
             $rejected = $true

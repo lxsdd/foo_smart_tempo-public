@@ -1,17 +1,10 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$ComponentPath,
-    [string]$DllName,
-    [string]$ExpectedWin32Sha256,
-    [string]$ExpectedX64Sha256
+    [string]$DllName
 )
 
 $ErrorActionPreference = 'Stop'
-$checkBuildIdentity = $PSBoundParameters.ContainsKey('ExpectedWin32Sha256') -or $PSBoundParameters.ContainsKey('ExpectedX64Sha256')
-if ($checkBuildIdentity -and ($ExpectedWin32Sha256 -cnotmatch '^[a-f0-9]{64}$' -or
-                            $ExpectedX64Sha256 -cnotmatch '^[a-f0-9]{64}$')) {
-    throw 'Both exact lower-case build DLL SHA256 identities are required.'
-}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 function Get-PeMachine {
@@ -57,11 +50,6 @@ try {
     if ($rootMachine -ne 0x014c) { throw ('Root DLL machine 0x{0:X4}; expected x86/I386 0x014C.' -f $rootMachine) }
     if ($x64Machine -ne 0x8664) { throw ('x64 DLL machine 0x{0:X4}; expected AMD64 0x8664.' -f $x64Machine) }
 
-    $rootHash = (Get-FileHash -LiteralPath $rootDll -Algorithm SHA256).Hash.ToLowerInvariant()
-    $x64Hash = (Get-FileHash -LiteralPath $x64Dll -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($checkBuildIdentity -and ($rootHash -cne $ExpectedWin32Sha256 -or $x64Hash -cne $ExpectedX64Sha256)) {
-        throw 'Packaged DLL bytes differ from the host-tested build identities.'
-    }
     $componentHash = (Get-FileHash -LiteralPath $component -Algorithm SHA256).Hash.ToLowerInvariant()
     [pscustomobject]@{
         Component = $component
@@ -69,9 +57,6 @@ try {
         RootMachine = ('0x{0:X4}' -f $rootMachine)
         X64Machine = ('0x{0:X4}' -f $x64Machine)
         Sha256 = $componentHash
-        Win32Sha256 = $rootHash
-        X64Sha256 = $x64Hash
-        BuildIdentity = $(if ($checkBuildIdentity) { 'PASS' } else { 'NOT_REQUESTED' })
         Status = 'PASS'
     }
 } finally {
