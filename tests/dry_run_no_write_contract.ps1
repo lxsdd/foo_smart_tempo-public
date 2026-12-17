@@ -15,7 +15,7 @@ function Require-Literal([string]$source, [string]$pattern, [string]$message) {
 Require-Literal $menu 'run_batch_dry_run(p_data);' 'Missing diagnostic context dispatch'
 Require-Literal $menu 'bpm_auto_analysis_thread>(p_data, false, true)' 'Diagnostic analysis not explicitly non-writing'
 Require-Literal $worker 'm_batchDryRunMode(p_batchDryRunMode || p_v3PreviewMode)' 'Worker did not retain diagnostic flag or force preview no-write'
-if (-not [regex]::IsMatch($worker, 'm_analysisElapsedSeconds,\s*m_batchDryRunMode,\s*m_v3PreviewMode\);')) { throw 'Worker did not transfer both no-write and preview flags' }
+if (-not [regex]::IsMatch($worker, 'm_analysisElapsedSeconds,\s*m_batchDryRunMode,\s*m_v3PreviewMode,\s*std::move\(m_v3_review_candidates\)\);')) { throw 'Worker did not transfer both no-write and preview flags' }
 Require-Literal $worker '!m_batchDryRunMode' 'Worker did not separate normal analysis path'
 Require-Literal $header 'bool m_batchDryRunMode = false;' 'Result dialog diagnostic mode missing'
 Require-Literal $results 'if (bpm_config_auto_write_tag && !m_batchDryRunMode)' 'Auto-write not bypassed'
