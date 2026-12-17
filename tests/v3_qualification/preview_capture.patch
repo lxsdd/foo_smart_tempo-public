@@ -11,7 +11,7 @@ index d7731e5..306c33a 100644
   if(captured.grid_research){
    check();
 diff --git a/tests/v3_shadow/rhythm_native_capture.hpp b/tests/v3_shadow/rhythm_native_capture.hpp
-index 9491257..c665acc 100644
+index 9491257..f40c377 100644
 --- a/tests/v3_shadow/rhythm_native_capture.hpp
 +++ b/tests/v3_shadow/rhythm_native_capture.hpp
 @@ -2,4 +2,5 @@
@@ -38,7 +38,7 @@ index 9491257..c665acc 100644
    evidence=smart_tempo::rhythm_pulse_research::collect_research(r,raw,measured,cp,grid_scope?&trace:nullptr);
    if(grid_scope){
 +   // Match rhythm_preview::evaluate in order, preserving the original grid evidence.
-+   auto pause=rhythm_pause_trial::collect(r,raw,measured,*evidence,cp);
++   auto pause=rhythm_pause_trial::collect(r,raw,measured,*evidence,cp,true);
     grid=smart_tempo::rhythm_grid_research::collect(r,raw,measured,*evidence,std::move(trace),cp);
     terminal_grid=smart_tempo::rhythm_grid_terminal_trial::collect(r,raw,measured,*evidence,*grid,cp);
 +   auto decision=rhythm_preview::compose(r,*evidence,*terminal_grid,pause,cp,&*grid);

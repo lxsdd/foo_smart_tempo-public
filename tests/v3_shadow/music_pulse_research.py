@@ -445,7 +445,12 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     late=None if late_rows is None else late_trial.admit(late_rows,receipt[0][0][2])
     pause=None;active=None;role=None
     if pause_rows is not None:
-        pause=pause_trial.admit(pause_rows,receipt[0][0][2],pcm)
+        base,metric,preference,_,unresolved=receipt[1]
+        context=(not role_context_expected and partial=="BASE_PARTIAL 1" and
+                 base[0] is None and base[1]=="base_unchanged" and
+                 metric is None and preference is None and
+                 not unresolved and not receipt[0][4])
+        pause=pause_trial.admit(pause_rows,receipt[0][0][2],pcm,allow_contextual=context)
         active=active_conflict.admit_capture(active_rows,pause,receipt[0][0][2],
                                              list(map(int,pause_rows[1].split()[2:])),pcm)
         if role_rows is not None:

@@ -83,6 +83,21 @@ class PreviewReceipt(unittest.TestCase):
         for z, kind in ((72., "correct_layers"), (72.201, "wrong_layers")):
             self.assertEqual(preview.classify(cases[600], dict(e, layers=[[*self.key, 48], [*self.other, z]])), kind)
 
+    def test_contextual_pause_scope_is_evidence_derived_and_fail_closed(self):
+        base = (None, "base_unchanged", {})
+        original = (base, None, None, None, False)
+        strict = (base, None, None, None, False)
+        self.assertTrue(preview.contextual_pause_scope((original, strict), "partial"))
+        for status in ("ambiguous", "stable_research", "variable_research", "insufficient"):
+            self.assertFalse(preview.contextual_pause_scope((original, strict), status))
+        for bad in (((120., "base_unchanged", {}), *strict[1:]),
+                    ((None, "recovery_conflict", {}), *strict[1:]),
+                    (base, object(), None, None, False),
+                    (base, None, object(), None, False),
+                    (base, None, None, None, True)):
+            self.assertFalse(preview.contextual_pause_scope((original, bad), "partial"))
+        self.assertFalse(preview.contextual_pause_scope(((*original[:4], True), strict), "partial"))
+
     def test_exact_observer_on_existing_gate_before_separate_score(self):
         yaml = (ROOT / ".github/workflows/smart-tempo-v3-qualification.yml").read_text()
         patch = (ROOT / "tests/v3_qualification/preview_capture.patch").read_text()
@@ -95,10 +110,12 @@ class PreviewReceipt(unittest.TestCase):
         self.assertIn("if ($LASTEXITCODE -ne 0) { throw 'Final native preview", steps)
         self.assertNotIn("continue-on-error", steps)
         self.assertLess(patch.index("rhythm_pause_trial::collect"), patch.index("rhythm_grid_research::collect"))
+        self.assertIn("rhythm_pause_trial::collect(r,raw,measured,*evidence,cp,true)", patch)
         self.assertLess(patch.index("rhythm_grid_terminal_trial::collect"), patch.index("rhythm_preview::compose"))
         self.assertIn("rhythm_preview::compose(r,*evidence,*terminal_grid,pause,cp,&*grid)", patch)
         import inspect
         replay = inspect.getsource(preview.replay)
+        self.assertLess(replay.index("contextual_pause_scope"), replay.index("composition.pause_consensus"))
         self.assertLess(replay.index("composition.pause_consensus"), replay.index("composition.syncopated_clock"))
         self.assertLess(replay.index("composition.syncopated_clock"), replay.index("composition.preview_conflicts"))
         self.assertIn("preview_receipt::write", patch)

@@ -47,12 +47,25 @@ def pcm_peak(pcm,begin,end):
         peak=max(peak,total)
     return math.sqrt(peak/n)/32768
 
-def replay_gaps(events,pcm):
+def context_reference(events,pcm,lo,hi,radius):
+    # Independent PCM replay, no engine-produced loudness anchor is trusted.
+    peaks=sorted(((-pcm_peak(pcm,max(0,t-radius),min(matrix.FRAMES,t+radius+1)),t)
+                  for t in events if lo<=t<=hi))
+    selected=[]
+    for neg,t in peaks:
+        if -neg<=1e-12 or any(abs(t-u)<=2*radius for _,u in selected):
+            continue
+        selected.append((neg,t))
+        if len(selected)==3:
+            return -selected[1][0]
+    return None
+
+def replay_gaps(events,pcm,*,allow_contextual=False):
     # Replay every adjacent pair on the emitted original raw event clock.
     # This proves gap completeness relative to that clock, not independent
     # onset extraction. All acoustic RMS values come from the input PCM.
     radius=int(.045*matrix.RATE);guard=2*radius
-    gaps=[]
+    gaps=[];contextual=[]
     for a,b in zip(events,events[1:]):
         if b-a<2*matrix.RATE+2*guard:
             continue
@@ -63,8 +76,13 @@ def replay_gaps(events,pcm):
             continue
         peak=pcm_peak(pcm,lo,hi)
         if peak<=.1*min(left,right):
-            gaps.append((a,b,lo,hi,peak,left,right))
-    return gaps
+            gaps.append((a,b,lo,hi,peak,left,right,False))
+        elif allow_contextual:
+            before=context_reference(events,pcm,max(0,a-2*matrix.RATE),a,radius)
+            after=context_reference(events,pcm,b,min(matrix.FRAMES,b+2*matrix.RATE),radius)
+            if before is not None and after is not None and peak<=.1*min(before,after):
+                contextual.append((a,b,lo,hi,peak,before,after,True))
+    return gaps or contextual
 
 def spans(gaps):
     if not gaps:
@@ -102,7 +120,7 @@ def choose(roles):
         source=best["source"]
     return source
 
-def admit(lines,board,pcm):
+def admit(lines,board,pcm,*,allow_contextual=False):
     if not lines:
         raise ValueError("pause receipt missing")
     h=lines[0].split()
@@ -128,14 +146,15 @@ def admit(lines,board,pcm):
             any(not 0<=f<matrix.FRAMES for f in events) or
             any(a>=b for a,b in zip(events,events[1:]))):
         raise ValueError("pause raw event clock")
-    expected_gaps=replay_gaps(events,pcm)
+    expected_gaps=replay_gaps(events,pcm,allow_contextual=allow_contextual)
     if ng!=len(expected_gaps):
         raise ValueError("pause complete quiet gap inventory")
     gaps=[];previous=-1
     radius=int(.045*matrix.RATE);guard=2*radius
     for line,expected_gap in zip(lines[2:2+ng],expected_gaps):
         f=line.split()
-        if len(f)!=8 or f[0]!="PAUSE_GAP":
+        tag="PAUSE_CONTEXT_GAP" if expected_gap[7] else "PAUSE_GAP"
+        if len(f)!=8 or f[0]!=tag:
             raise ValueError("pause gap row")
         a,b,lo,hi=map(int,f[1:5]);peak,left,right=map(float,f[5:8])
         if not (0<=a<b<matrix.FRAMES and a>=previous and lo==a+guard and hi==b-guard and hi-lo>=2*matrix.RATE and
@@ -143,9 +162,12 @@ def admit(lines,board,pcm):
             raise ValueError("pause gap geometry or energy")
         if (a,b,lo,hi)!=expected_gap[:4]:
             raise ValueError("pause adjacent raw event source")
-        if any(not math.isclose(x,y,rel_tol=1e-10,abs_tol=1e-12) for x,y in zip(expected_gap[4:],(peak,left,right))):
+        if any(not math.isclose(x,y,rel_tol=1e-10,abs_tol=1e-12) for x,y in zip(expected_gap[4:7],(peak,left,right))):
             raise ValueError("pause PCM energy mismatch")
-        gaps.append(dict(before=a,after=b,begin=lo,end=hi,peak=peak,left=left,right=right));previous=b
+        gap=dict(before=a,after=b,begin=lo,end=hi,peak=peak,left=left,right=right)
+        if expected_gap[7]:
+            gap["contextual"]=True
+        gaps.append(gap);previous=b
     active=spans(gaps)
     expected=[k for k in board if k[0]==4] if active else []
     if nr!=len(expected):

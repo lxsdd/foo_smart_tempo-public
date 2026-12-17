@@ -21,7 +21,7 @@ import music_pause_trial as pauses
 import music_pause_conflict as activity
 import music_terminal_composition as composition
 
-# Exact public PR45 menu job 151576685904, Win32 and x64. Includes slot,
+# Exact public PR45 menu job 154347043601, Win32 and x64. Includes slot,
 # case, PCM16 fingerprint, scalar (six decimals), source, route, layer
 # identities and both displayed layer values (two decimals), or hold reason.
 # SHA-256 of compact JSON of the ten ordered Windows manifest SHA-256s
@@ -71,6 +71,14 @@ def verify_decision(evidence, expected, pair, matches):
             "matched_sha256": digest(sources) if sources else None}
 
 
+def contextual_pause_scope(receipt, status):
+    # Reconstruct the preview-only scope from already admitted native evidence.
+    # A contextual marker must never be its own authorization.
+    base, metric, preference, _, unresolved = receipt[1]
+    return (status == "partial" and base[0] is None and base[1] == "base_unchanged"
+            and metric is None and preference is None and not unresolved and not receipt[0][4])
+
+
 def replay(result, proof, pcm):
     e = result["preview_evidence"]
     if (type(e) is not dict or set(e) != {"schema", "route", "scalar", "layers", "rows"} or
@@ -93,7 +101,8 @@ def replay(result, proof, pcm):
     if (set(matches) != set(board) or set(events) != set(range(8)) or
             list(map(int, pause_rows[1].split()[2:])) != events[4]):
         raise ValueError("preview raw event clock or board mismatch")
-    pause = pauses.admit(pause_rows, board, pcm)
+    pause = pauses.admit(pause_rows, board, pcm,
+                         allow_contextual=contextual_pause_scope(receipt, result["status"]))
     active = activity.admit_capture(active_rows, pause, board, events[4], pcm)
     if active["active_regions"]:
         for line in active_rows:

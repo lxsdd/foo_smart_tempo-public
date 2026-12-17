@@ -450,6 +450,43 @@ class FrontendTrialTests(unittest.TestCase):
         text="original\n"+"\n".join(good)+"\nCOMPLETE 384000"
         self.assertEqual(pause.split(text),("original\nCOMPLETE 384000",good))
 
+    def test_contextual_pause_requires_distinct_pcm_anchors_and_explicit_scope(self):
+        from array import array
+        import sys
+        rate=frontend.matrix.RATE
+        a,b=6*rate,10*rate
+        ts=[int(t*rate) for t in (4.5,5,5.5,6,10,10.5,11,11.5)]
+        samples=array("h",[655])*frontend.matrix.FRAMES
+        for t in ts:
+            samples[t-512:t+512]=array("h",[983 if t in (a,b) else 9830])*1024
+        def pcm_of(x):
+            copy=array("h",x)
+            if sys.byteorder!="little":
+                copy.byteswap()
+            return copy.tobytes()
+        pcm=pcm_of(samples)
+        self.assertEqual(pause.replay_gaps(ts,pcm),[])
+        gaps=pause.replay_gaps(ts,pcm,allow_contextual=True)
+        self.assertEqual(len(gaps),1)
+        self.assertTrue(gaps[0][7])
+        events="PAUSE_EVENTS "+str(len(ts))+" "+" ".join(map(str,ts))
+        gap="PAUSE_CONTEXT_GAP "+" ".join(map(str,gaps[0][:7]))
+        good=["PAUSE_HEADER no_unique_role 1 0 0 0 0 0",events,gap]
+        self.assertTrue(pause.admit(good,{},pcm,allow_contextual=True)["gaps"][0]["contextual"])
+        with self.assertRaises(ValueError):
+            pause.admit(good,{},pcm)
+        with self.assertRaises(ValueError):
+            pause.admit([good[0],events,gap.replace("PAUSE_CONTEXT_GAP","PAUSE_GAP")],{},pcm,allow_contextual=True)
+        with self.assertRaises(ValueError):
+            pause.admit(["PAUSE_HEADER no_observed_pause 0 0 0 0 0 0",events],{},pcm,allow_contextual=True)
+        loud=array("h",samples)
+        loud[8*rate:9*rate]=array("h",[1400])*rate
+        self.assertEqual(pause.replay_gaps(ts,pcm_of(loud),allow_contextual=True),[])
+        single=array("h",samples)
+        for t in ts[1:3]:
+            single[t-512:t+512]=array("h",[655])*1024
+        self.assertEqual(pause.replay_gaps(ts,pcm_of(single),allow_contextual=True),[])
+
     def test_active_conflict_exact_sources_and_region_support(self):
         rate=frontend.matrix.RATE
         import math

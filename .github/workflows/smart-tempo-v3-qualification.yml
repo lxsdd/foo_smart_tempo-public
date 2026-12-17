@@ -18,7 +18,7 @@ jobs:
     runs-on: windows-2025-vs2026
     timeout-minutes: 120
     env:
-      V3_ENGINE_SHA: 991e16cc7643fbdb5e28e4b31976a298fe64dfa5
+      V3_ENGINE_SHA: b2beba122823e38fd22a491653022992ffa0fa1a
     steps:
       - name: Checkout exact pushed qualification commit
         uses: actions/checkout@v4
@@ -34,7 +34,7 @@ jobs:
           if ($env:GITHUB_REF -cne 'refs/heads/work/smart-tempo-v3-qualification') { throw 'Wrong qualification branch' }
           if ($expected -notmatch '^[0-9a-f]{40}$' -or $expected -cne $actual) { throw "Exact source checkout mismatch: expected $expected, got $actual" }
           $tree = ((git rev-parse 'HEAD:tests/v3_shadow') | Out-String).Trim().ToLowerInvariant()
-          if ($tree -cne 'bd6df871d6ce794c0ec9f7f642a2001f412b5431') { throw "v3 source subtree differs from reviewed pin: $tree" }
+          if ($tree -cne '9cc79e2eeed562289bd034d95994f67390156273') { throw "v3 source subtree differs from reviewed pin: $tree" }
           Write-Host "SMART_TEMPO_QUALIFICATION_SHA=$actual"
           Write-Host "SMART_TEMPO_ENGINE_SHA=$env:V3_ENGINE_SHA"
           Write-Host "SMART_TEMPO_ENGINE_SUBTREE=$tree"
@@ -68,7 +68,7 @@ jobs:
           git apply --index --whitespace=error $patch
           if ($LASTEXITCODE -ne 0) { throw 'Preview observer patch does not match the reviewed capture' }
           $adapted = @{
-            'rhythm_native_capture.hpp' = 'c665acc08517027429a3071c91e591fa97d6247d'
+            'rhythm_native_capture.hpp' = 'f40c37754478fe661265b12e48f206fd1eef5b83'
             'rhythm_host_receipt.hpp' = '306c33abe58b4f79db8ff7ab2222694302ceffb5'
           }
           foreach ($file in $adapted.Keys) {

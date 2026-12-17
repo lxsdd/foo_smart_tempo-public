@@ -7,12 +7,39 @@ using namespace rhythm_pulse_research;
 // New, deliberately conservative research hypothesis: at least two seconds
 // of feature-observed energy <= one tenth of BOTH bounding event peaks.
 // The physical decoder extent and all original candidate IDs stay intact.
-struct Gap { Frame before,after; Span quiet; double peak,left,right; };
+struct Gap { Frame before,after; Span quiet; double peak,left,right; bool contextual=false; };
 struct Role { Identity source;double bpm;const char* gate="active_unqualified";
  std::vector<double> scores; bool local=false; };
 struct Trial { std::vector<Gap> gaps;std::vector<Role> roles;
  std::optional<Identity> proposed,source;const char* reason="no_observed_pause"; };
-inline std::vector<Gap> find_gaps(const FeatureRun& raw,const std::vector<Event>& events,unsigned rate,const Checkpoint& checkpoint={}){
+// Context alternative: use the middle of the three strongest disjoint
+// observed attack windows in a bounded neighboring phrase. A single loud
+// attack, an overlapping measurement or an inferred beat cannot establish
+// the reference. The original quiet-interior ratio and duration stay fixed.
+inline std::optional<double> context_reference(const FeatureRun& raw,const std::vector<Event>& events,
+ Frame lo,Frame hi,Frame radius,WorkPoll& poll){
+ std::vector<std::pair<double,Frame>> peaks;
+ auto it=std::lower_bound(events.begin(),events.end(),lo,[](const Event& e,Frame f){return e.frame<f;});
+ for(;it!=events.end()&&it->frame<=hi;++it){
+  poll.tick();const auto p=feature_detail::observed_rms_peak(raw,it->frame,radius,poll);
+  if(p&&*p>1e-12)peaks.emplace_back(*p,it->frame);
+ }
+ std::sort(peaks.begin(),peaks.end(),[&](const auto& a,const auto& b){
+  poll.tick();return a.first==b.first?a.second<b.second:a.first>b.first;
+ });
+ std::vector<std::pair<double,Frame>> selected;
+ for(const auto& p:peaks){
+  poll.tick();
+  if(std::any_of(selected.begin(),selected.end(),[&](const auto& q){
+     return std::max(p.second,q.second)-std::min(p.second,q.second)<=2*radius;
+  }))continue;
+  selected.push_back(p);
+  if(selected.size()==3)return selected[1].first;
+ }
+ return std::nullopt;
+}
+inline std::vector<Gap> find_gaps(const FeatureRun& raw,const std::vector<Event>& events,unsigned rate,
+ const Checkpoint& checkpoint={},bool allow_contextual=false){
  WorkPoll poll(checkpoint);poll.check();
  const auto geo=feature_geometry(rate);
  validate_feature_run(raw,geo.hop,checkpoint);validate_board_events(events,raw.decoded,checkpoint);
@@ -20,7 +47,7 @@ inline std::vector<Gap> find_gaps(const FeatureRun& raw,const std::vector<Event>
  if(raw.frames.size()!=complete_feature_count(length,geo)||
     (!raw.frames.empty()&&raw.frames.front().center!=raw.decoded.begin+geo.fft_size/2))
   throw std::invalid_argument("pause incomplete feature observation");
- std::vector<Gap> out;
+ std::vector<Gap> out,contextual;
  const Frame radius=Frame(.045*rate),guard=2*radius,min_quiet=Frame(rate)*2;
  for(std::size_t i=1;i<events.size();++i){
   poll.tick();const auto a=events[i-1].frame,b=events[i].frame;
@@ -34,8 +61,16 @@ inline std::vector<Gap> find_gaps(const FeatureRun& raw,const std::vector<Event>
   double peak=0;
   for(;it!=raw.frames.end()&&it->center<quiet.end;++it){poll.tick();peak=std::max(peak,it->rms);}
   if(peak<=.1*std::min(*left,*right))out.push_back({a,b,quiet,peak,*left,*right});
+  else if(allow_contextual){
+   const Frame width=Frame(rate)*2;
+   const auto before=context_reference(raw,events,a-std::min(width,a-raw.decoded.begin),a,radius,poll);
+   const auto after=context_reference(raw,events,b,b+std::min(width,raw.decoded.end-b),radius,poll);
+   if(before&&after&&peak<=.1*std::min(*before,*after))
+    contextual.push_back({a,b,quiet,peak,*before,*after,true});
+  }
  }
- poll.check();return out;
+ // Never replace, mix or change a previously admitted strict gap ledger.
+ poll.check();return out.empty()?contextual:out;
 }
 inline std::vector<Span> active_spans(Span extent,const std::vector<Gap>& gaps,unsigned rate,const Checkpoint& checkpoint={}){
  WorkPoll poll(checkpoint);poll.check();
@@ -96,13 +131,20 @@ inline std::optional<Identity> choose(const std::vector<Role>& roles,const Check
  poll.check();return best->source;
 }
 inline Trial collect(const ShadowResult& r,const FeatureRun& raw,GlobalMeasurements& measured,
- const ResearchEvidence& prior,const Checkpoint& checkpoint={}){
+ const ResearchEvidence& prior,const Checkpoint& checkpoint={},bool allow_contextual=false){
  WorkPoll poll(checkpoint);poll.check();
  if(!r.complete||!r.rate||r.views.size()!=8||!measured.bound(r.views,r.rate))throw std::invalid_argument("pause capture scope");
  const auto& v=r.views.at(4);const auto extent=v.global.observations.at(0).decoded;
  if(extent.begin!=raw.decoded.begin||extent.end!=raw.decoded.end)throw std::invalid_argument("pause capture extent");
  const auto& events=v.global.onsets.at(0);
- Trial out;out.gaps=find_gaps(raw,events,r.rate,checkpoint);
+ // Contextual admission is an additive proof for an otherwise unselected
+ // partial baseline. It cannot change any incumbent, metric, strict pulse
+ // or unresolved layer decision, or the pre-existing gap inventory.
+ const bool context=allow_contextual&&r.decision.status==Track::Status::partial&&
+  !r.decision.source&&r.decision.reason=="base_unchanged"&&
+  !(r.tactus&&r.tactus->preference)&&!prior.strict.preference&&
+  !prior.strict.unresolved_layers&&!prior.pulse.unresolved_layers;
+ Trial out;out.gaps=find_gaps(raw,events,r.rate,checkpoint,context);
  if(out.gaps.empty())return out;
  const auto active=active_spans(extent,out.gaps,r.rate,checkpoint);
  if(active.empty()){out.reason="insufficient_active";return out;}
@@ -150,7 +192,7 @@ inline void write(std::ostream& o,const Trial& t,const std::vector<Event>& event
  o<<"PAUSE_HEADER "<<t.reason<<' '<<t.gaps.size()<<' '<<t.roles.size()<<' ';id(t.proposed);o<<' ';id(t.source);o<<'\n';
  // Bind the gap inventory to the actual captured raw event clock, even on Hold.
  o<<"PAUSE_EVENTS "<<events.size();for(const auto& e:events)o<<' '<<e.frame;o<<'\n';
- for(const auto& g:t.gaps)o<<"PAUSE_GAP "<<g.before<<' '<<g.after<<' '<<g.quiet.begin<<' '<<g.quiet.end<<' '<<g.peak<<' '<<g.left<<' '<<g.right<<'\n';
+ for(const auto& g:t.gaps)o<<(g.contextual?"PAUSE_CONTEXT_GAP ":"PAUSE_GAP ")<<g.before<<' '<<g.after<<' '<<g.quiet.begin<<' '<<g.quiet.end<<' '<<g.peak<<' '<<g.left<<' '<<g.right<<'\n';
  for(const auto& r:t.roles){o<<"PAUSE_ROLE "<<r.source.analysis<<' '<<r.source.serial<<' '<<r.bpm<<' '<<r.gate<<' '<<r.local<<' '<<r.scores.size();for(auto s:r.scores)o<<' '<<s;o<<'\n';}
 }
 } // namespace
