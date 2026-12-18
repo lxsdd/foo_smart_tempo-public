@@ -316,6 +316,95 @@ int main(){unsigned n=0;
   auto duplicate=raw;duplicate.insert(duplicate.begin()+1,{880,1.,raw.front().flux});
   check(!proof(duplicate,alias),"duplicate quarter slot is not independent evidence");
  }
+ {
+  // A repeated displaced pair may perturb the measured rival intervals.
+  // Its nominal role, not the physical event timestamp, explains the alias.
+  std::vector<Event> bass,raw;std::vector<Frame> rival;
+  for(unsigned i=0;i<48;++i){
+   const Frame t=800+8000*i+(i%4==2?2000:0);
+   Event low{t,1.,{}};low.flux[0]=1.;bass.push_back(low);raw.push_back(low);
+   Event half{t+4000,1.,{}};half.flux[2]=1.;raw.push_back(half);
+   if((4*i)%10==0)rival.push_back(t);
+   if((4*i+2)%10==0)rival.push_back(t+4000);
+  }
+  std::sort(rival.begin(),rival.end());
+  auto proof=[&](const auto& b,const auto& r,const auto& v,double other=48.){
+   return preview::displaced_pair_alias(b,r,v,120.,other,384000,16000,band_poll);
+  };
+  check(proof(bass,raw,rival),"displaced pair preserves role and spectral decimation");
+  check(!preview::quarter_grid_alias(raw,rival,800,120.,48.,384000,16000,band_poll),
+        "physical rival phase is genuinely shifted");
+  check(!proof(bass,raw,rival,90.),"noninteger decimation is not an alias");
+  auto missing=raw;missing.erase(missing.begin()+5);
+  check(!proof(bass,missing,rival),"displaced pair requires every observed partner");
+  auto shifted=rival;shifted[1]=raw[3].frame;std::sort(shifted.begin(),shifted.end());
+  check(!proof(bass,raw,shifted),"inconsistent nominal residue");
+  auto distinct=raw;
+  for(auto& e:distinct)if(std::binary_search(rival.begin(),rival.end(),e.frame)){e.flux={};e.flux[5]=1.;}
+  check(!proof(bass,distinct,rival),"separate rival timbre remains a veto");
+  auto moved=raw;
+  for(auto& e:moved)if((e.frame-800)%32000==22000&&std::binary_search(rival.begin(),rival.end(),e.frame)){
+   e.flux={};e.flux[5]=1.;
+  }
+  check(!proof(bass,moved,rival),"moved role cannot conceal separate timbre");
+  auto first=rival;first.resize(first.size()/2);
+  check(!proof(bass,raw,first),"both halves must contain displaced rival evidence");
+ }
+ {
+  unsigned checked=0;
+  for(unsigned sr:{8000u,16000u,44100u,48000u,96000u,192000u})
+   for(double bpm:{80.,102.,120.,132.,156.,180.}){
+    const double period=60.*sr/bpm,origin=sr*.05;
+    const auto extent=Frame(std::llround(origin+48*period));
+    std::vector<Event> bass,raw;std::vector<Frame> rival;
+    for(unsigned i=0;i<48;++i){
+     const double t=origin+(i+(i%4==2?.25:0.))*period;
+     Event a{Frame(std::llround(t)),1.,{}},b{Frame(std::llround(t+.5*period)),1.,{}};
+     a.flux[0]=1.;b.flux[2]=1.;bass.push_back(a);raw.push_back(a);raw.push_back(b);
+     if((4*i)%10==0)rival.push_back(a.frame);
+     if((4*i+2)%10==0)rival.push_back(b.frame);
+    }
+    auto proof=[&](const auto& r,const auto& v){
+     return preview::displaced_pair_alias(bass,r,v,bpm,.4*bpm,extent,sr,band_poll);
+    };
+    if(!proof(raw,rival))throw std::runtime_error("multi-rate displaced pair positive");
+    auto missing=raw;missing.erase(missing.begin()+5);
+    if(proof(missing,rival))throw std::runtime_error("multi-rate missing partner");
+    auto distinct=raw;for(auto& e:distinct)if(std::binary_search(rival.begin(),rival.end(),e.frame)){
+     e.flux={};e.flux[5]=1.;
+    }
+    if(proof(distinct,rival))throw std::runtime_error("multi-rate independent timbre");
+    checked+=3;
+   }
+  check(checked==108,"108 multi-rate displaced-pair positive and adversarial controls");
+ }
+ {
+  // The onset detector is thresholded; a complete feature capture must
+  // still reject unexplained physical energy outside observed attack roles.
+  const unsigned sr=16000;const Frame extent=384000;
+  const auto geo=feature_geometry(sr);
+  std::vector<Event> bass,raw;
+  for(Frame t=800;t<extent;t+=8000){
+   Event e{t,1.,{}};e.flux[0]=1.;bass.push_back(e);raw.push_back(e);
+   if(t+4000<extent){e.frame=t+4000;e.flux={};e.flux[2]=1.;raw.push_back(e);}
+  }
+  FeatureRun capture{{0,extent},{}};
+  for(Frame t=geo.fft_size/2;t+geo.fft_size/2<=extent;t+=geo.hop){
+   Feature f{};f.center=t;f.rms=.001;
+   for(const auto& e:raw)if(t>=e.frame&&t-e.frame<=320){f.rms=.16;break;}
+   capture.frames.push_back(f);
+  }
+  auto proof=[&](const auto& c){return preview::pair_residual_quiet(c,bass,raw,extent,sr,band_poll);};
+  check(proof(capture),"quiet residual corroborates the complete pair");
+  auto extra=capture;for(auto& f:extra.frames)if(f.center>=2400&&f.center<=2640)f.rms=.05;
+  check(!proof(extra),"unassigned energy rejects a missed second clock");
+  auto late=capture;for(auto& f:late.frames)if(f.center>=202400&&f.center<=202640)f.rms=.05;
+  check(!proof(late),"quiet residual required independently in each half");
+  auto truncated=capture;truncated.frames.pop_back();
+  check(!proof(truncated),"quiet proof requires complete feature inventory");
+  auto wrong=capture;wrong.frames[20].center++;
+  check(!proof(wrong),"quiet proof binds the actual feature clock");
+ }
  // Exercise observed-frame proof at native sample clocks and realistic
  // track lengths. This is a helper regression, not a decoded audio claim.
  {

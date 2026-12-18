@@ -39,6 +39,7 @@ int main(){try{
  smart_tempo::rhythm_pause_conflict::RoleGuard role_guard;
 #else
  std::optional<smart_tempo::rhythm_stationary_floor::Witness> floor;
+ smart_tempo::rhythm_preview::Decision preview;
  bool floor_tested=false;
  std::size_t floor_residual=0;
 #endif
@@ -78,6 +79,9 @@ int main(){try{
 #endif
   grid=smart_tempo::rhythm_grid_research::collect(captured,raw,measured,evidence,std::move(trace),checkpoint);
   terminal_grid=smart_tempo::rhythm_grid_terminal_trial::collect(captured,raw,measured,evidence,grid,checkpoint);
+#if defined(ST3_TRIAL_LATE) && !defined(ST3_TRIAL_ROLE_CONTEXT)
+  preview=smart_tempo::rhythm_preview::compose(captured,evidence,terminal_grid,pause,checkpoint,&grid,&raw);
+#endif
  });
  if(!r.complete||r.decoded!=frames||r.views.size()!=8)throw std::logic_error("incomplete engine result");
  std::cout.imbue(std::locale::classic());std::cout<<std::setprecision(17);
@@ -90,7 +94,6 @@ int main(){try{
  // R01 uses the exact product composition on this capture. Replay every
  // choice against the independent source-bound Python decision before scoring.
  std::cout<<"BASE_PARTIAL "<<(d.status==Track::Status::partial?1:0)<<'\n';
- const auto preview=smart_tempo::rhythm_preview::compose(r,evidence,terminal_grid,pause,{},&grid);
  std::cout<<"PREVIEW "<<smart_tempo::rhythm_preview::name(preview.route);
  if(preview.source)std::cout<<' '<<preview.view<<' '<<preview.source->analysis<<' '<<preview.source->serial<<' '<<preview.bpm;
  else std::cout<<" HOLD";

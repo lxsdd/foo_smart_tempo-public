@@ -229,6 +229,69 @@ class PreviewVerification(unittest.TestCase):
         self.assertFalse(proof(values={t:v for t,v in spectra.items() if t!=alias[0]}))
         self.assertFalse(proof(hits=sorted(raw+[origin+80]),values={**spectra,origin+80:spectra[origin]}))
 
+    def test_displaced_pair_alias_uses_observed_roles_not_retimed_frames(self):
+        from music_terminal_composition import displaced_pair_alias,quarter_grid_alias
+        extent,rate=384000,16000
+        bass=[800+8000*i+(2000 if i%4==2 else 0) for i in range(48)]
+        raw=[t+d for t in bass for d in (0,4000)]
+        rival=[t+d for i,t in enumerate(bass) for j,d in enumerate((0,4000)) if (4*i+2*j)%10==0]
+        spectra={t:[float(j==2*(i%2)) for j in range(6)] for i,t in enumerate(raw)}
+        def proof(hits=raw,own=rival,values=spectra,tempo=48.,low=bass):
+            return displaced_pair_alias(low,hits,own,values,120.,tempo,rate,extent)
+        self.assertTrue(proof())
+        self.assertFalse(quarter_grid_alias(raw,rival,spectra,bass[0],120.,48.,rate,extent))
+        self.assertFalse(proof(tempo=90.))
+        missing=raw[:5]+raw[6:]
+        self.assertFalse(proof(hits=missing,values={t:spectra[t] for t in missing}))
+        self.assertFalse(proof(own=sorted(rival[:1]+[raw[3]]+rival[2:])))
+        self.assertFalse(proof(values={**spectra,**{t:[0,0,0,0,0,1] for t in rival}}))
+        moved=[t for t in rival if (t-800)%32000==22000]
+        self.assertTrue(moved)
+        self.assertFalse(proof(values={**spectra,**{t:[0,0,0,0,0,1] for t in moved}}))
+        self.assertFalse(proof(own=rival[:len(rival)//2]))
+
+    def test_displaced_pair_alias_multirate_controls(self):
+        from music_terminal_composition import displaced_pair_alias
+        for rate in (8000,16000,44100,48000,96000,192000):
+            for bpm in (80.,102.,120.,132.,156.,180.):
+                period=60*rate/bpm;origin=rate*.05;extent=round(origin+48*period)
+                times=[origin+(i+(.25 if i%4==2 else 0))*period for i in range(48)]
+                bass=list(map(round,times));raw=[round(t+d*period) for t in times for d in (0,.5)]
+                rival=[t for i,t in enumerate(raw) if (2*i)%10==0]
+                spectra={t:[float(j==2*(i%2)) for j in range(6)] for i,t in enumerate(raw)}
+                missing=raw[:5]+raw[6:]
+                distinct={**spectra,**{t:[0,0,0,0,0,1] for t in rival}}
+                with self.subTest(rate=rate,bpm=bpm):
+                    self.assertTrue(displaced_pair_alias(bass,raw,rival,spectra,bpm,.4*bpm,rate,extent))
+                    self.assertFalse(displaced_pair_alias(bass,missing,rival,{t:spectra[t] for t in missing},bpm,.4*bpm,rate,extent))
+                    self.assertFalse(displaced_pair_alias(bass,raw,rival,distinct,bpm,.4*bpm,rate,extent))
+
+    def test_pair_residual_quiet_checks_actual_pcm_between_onsets(self):
+        from array import array
+        import sys
+        from music_terminal_composition import pair_residual_quiet
+        rate,extent=16000,384000
+        bass=list(range(800,extent,8000))
+        raw=sorted(bass+[t+4000 for t in bass if t+4000<extent])
+        samples=array("h",[32])*extent
+        for t in raw:
+            for j in range(320):
+                if t+j<extent:
+                    samples[t+j]=8000 if j%2 else -8000
+        def pcm(a):
+            b=array("h",a)
+            if sys.byteorder!="little":
+                b.byteswap()
+            return b.tobytes()
+        self.assertTrue(pair_residual_quiet(pcm(samples),bass,raw,rate,extent))
+        for t in (2400,202400):
+            changed=array("h",samples)
+            for j in range(320):
+                changed[t+j]=2000 if j%2 else -2000
+            self.assertFalse(pair_residual_quiet(pcm(changed),bass,raw,rate,extent))
+        self.assertFalse(pair_residual_quiet(pcm(samples)[:-2],bass,raw,rate,extent))
+        self.assertFalse(pair_residual_quiet(pcm(samples),[],raw,rate,extent))
+
     def test_displaced_clock_requires_a_complete_recurring_bass_motif(self):
         from music_terminal_composition import displaced_beat_motif, syncopated_clock
         extent, rate = 384000, 16000
