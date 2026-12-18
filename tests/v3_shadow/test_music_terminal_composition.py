@@ -42,6 +42,101 @@ def active():
 
 
 class PreviewVerification(unittest.TestCase):
+    def test_stationary_floor_independent_pcm_and_receipt(self):
+        import hashlib
+        from array import array
+        import music_matrix as matrix
+        from music_stationary_floor import replay_floor, admit_floor, floor_from_rms
+        pcm = matrix.render(matrix.cases()[544])
+        self.assertEqual(hashlib.sha256(pcm).hexdigest(),
+                         "55ab30b2334cff7cb3f71c6d2c3af49a548cf849576449151ec1bb8062131436")
+        witness = replay_floor(pcm, matrix.RATE, matrix.FRAMES)
+        self.assertIsNotNone(witness)
+        lo, hi = (256+80*x for x in witness[:2])
+        self.assertEqual(hi-lo, 2*matrix.RATE)
+        events = [lo-1, lo, hi-1, hi]
+        line = "FLOOR_WITNESS FOUND " + " ".join(map(str,witness)) + " 2"
+        result = admit_floor(line,pcm,events,matrix.RATE,matrix.FRAMES,True)
+        self.assertEqual((result["begin"],result["end"],result["residual_events"]),(lo,hi,2))
+        for bad, eligible in ((line[:-1]+"3",True),("FLOOR_WITNESS NONE",True),
+                              (line,False),(line.replace(str(witness[0]),str(witness[0]+1),1),True)):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                admit_floor(bad,pcm,events,matrix.RATE,matrix.FRAMES,eligible)
+        self.assertIsNone(admit_floor("FLOOR_WITNESS SKIP",pcm,[],matrix.RATE,matrix.FRAMES,False))
+        for rate in (8000,16000,44100,48000,96000,192000):
+            hop = rate//200
+            rms = [.3 if (i<8*rate//hop or i>=12*rate//hop) and i%70<5 else .003
+                   for i in range(24*rate//hop)]
+            self.assertIsNotNone(floor_from_rms(rms,rate,hop))
+            for i in range(8*rate//hop,12*rate//hop):
+                if i%70<5:
+                    rms[i]=.009
+            self.assertIsNone(floor_from_rms(rms,rate,hop))
+        # A low-gain uninterrupted actual PCM clock must not be a quiet-floor proof.
+        continuous = array("h")
+        continuous.frombytes(matrix.render(matrix.cases()[44]))
+        import sys
+        if sys.byteorder!="little":
+            continuous.byteswap()
+        for i in range(8*matrix.RATE,12*matrix.RATE):
+            continuous[i]=round(.03*continuous[i])
+        if sys.byteorder!="little":
+            continuous.byteswap()
+        self.assertIsNone(replay_floor(continuous.tobytes(),matrix.RATE,matrix.FRAMES))
+
+    def test_preview_ledger_preserves_exact_order_and_digest(self):
+        import hashlib
+        import json
+        from music_terminal_composition import summarize_preview
+        def decision(outcome, source=None):
+            return {"outcome": outcome, "source": list(source) if source else None,
+                    "bpm": 72. if source else None, "route": "base"}
+        rows = []
+        for i in range(300):
+            if i < 147:
+                after = decision("correct", A)
+                before = decision("held_candidate_present") if i == 146 else after
+                family, pair = "scalar", False
+            elif i < 180:
+                after = decision("held_candidate_present")
+                before = decision("wrong_candidate_present", B) if i == 147 else after
+                family, pair = "scalar", False
+            else:
+                after = before = decision("non_scalar_hold")
+                family, pair = ("pair", True) if i >= 270 else ("non_scalar", False)
+            rows.append({"case_id": f"p5_{i:04d}", "pcm_sha256": hashlib.sha256(
+                str(i).encode("ascii")).hexdigest(), "family": family, "pair_reference": pair,
+                "terminal_composition": {"baseline": before}, "verified_preview": after})
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            summarize_preview("prospective", rows)
+        records = [json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual(len(records), 16)
+        chunks, report = records[:-1], records[-1]
+        entries = []
+        for chunk in chunks:
+            self.assertEqual(chunk["schema"], "v3_preview_ledger_v1")
+            self.assertEqual(chunk["corpus"], "prospective")
+            self.assertEqual(chunk["offset"], len(entries))
+            self.assertEqual(len(chunk["entries"]), 20)
+            entries.extend(chunk["entries"])
+        expected = [[r["case_id"], r["pcm_sha256"], r["verified_preview"]] for r in rows]
+        self.assertEqual(entries, expected)
+        self.assertEqual(report["decision_sha256"], hashlib.sha256(json.dumps(
+            entries, sort_keys=True, allow_nan=False).encode("ascii")).hexdigest())
+        self.assertEqual(report["transitions"]["held->correct"], 1)
+        self.assertEqual(report["transitions"]["wrong->held"], 1)
+        self.assertEqual(report["by_family_transitions"]["pair"]["pair_hold->pair_hold"], 30)
+        for key, value in (("case_id", rows[0]["case_id"]),
+                           ("pcm_sha256", rows[0]["pcm_sha256"]),
+                           ("pcm_sha256", "z"*64)):
+            mutated = copy.deepcopy(rows)
+            mutated[1][key] = value
+            rejected = io.StringIO()
+            with contextlib.redirect_stdout(rejected), self.assertRaises(ValueError):
+                summarize_preview("prospective", mutated)
+            self.assertEqual(rejected.getvalue(), "")
+
     def test_displaced_proofs_across_native_sample_clocks(self):
         from music_terminal_composition import recovered_displaced_motif, quarter_grid_alias
         motif_count=alias_count=0
@@ -133,6 +228,69 @@ class PreviewVerification(unittest.TestCase):
         self.assertFalse(proof(values={**spectra,**{t:[0,0,0,0,0,1] for t in alias}}))
         self.assertFalse(proof(values={t:v for t,v in spectra.items() if t!=alias[0]}))
         self.assertFalse(proof(hits=sorted(raw+[origin+80]),values={**spectra,origin+80:spectra[origin]}))
+
+    def test_displaced_pair_alias_uses_observed_roles_not_retimed_frames(self):
+        from music_terminal_composition import displaced_pair_alias,quarter_grid_alias
+        extent,rate=384000,16000
+        bass=[800+8000*i+(2000 if i%4==2 else 0) for i in range(48)]
+        raw=[t+d for t in bass for d in (0,4000)]
+        rival=[t+d for i,t in enumerate(bass) for j,d in enumerate((0,4000)) if (4*i+2*j)%10==0]
+        spectra={t:[float(j==2*(i%2)) for j in range(6)] for i,t in enumerate(raw)}
+        def proof(hits=raw,own=rival,values=spectra,tempo=48.,low=bass):
+            return displaced_pair_alias(low,hits,own,values,120.,tempo,rate,extent)
+        self.assertTrue(proof())
+        self.assertFalse(quarter_grid_alias(raw,rival,spectra,bass[0],120.,48.,rate,extent))
+        self.assertFalse(proof(tempo=90.))
+        missing=raw[:5]+raw[6:]
+        self.assertFalse(proof(hits=missing,values={t:spectra[t] for t in missing}))
+        self.assertFalse(proof(own=sorted(rival[:1]+[raw[3]]+rival[2:])))
+        self.assertFalse(proof(values={**spectra,**{t:[0,0,0,0,0,1] for t in rival}}))
+        moved=[t for t in rival if (t-800)%32000==22000]
+        self.assertTrue(moved)
+        self.assertFalse(proof(values={**spectra,**{t:[0,0,0,0,0,1] for t in moved}}))
+        self.assertFalse(proof(own=rival[:len(rival)//2]))
+
+    def test_displaced_pair_alias_multirate_controls(self):
+        from music_terminal_composition import displaced_pair_alias
+        for rate in (8000,16000,44100,48000,96000,192000):
+            for bpm in (80.,102.,120.,132.,156.,180.):
+                period=60*rate/bpm;origin=rate*.05;extent=round(origin+48*period)
+                times=[origin+(i+(.25 if i%4==2 else 0))*period for i in range(48)]
+                bass=list(map(round,times));raw=[round(t+d*period) for t in times for d in (0,.5)]
+                rival=[t for i,t in enumerate(raw) if (2*i)%10==0]
+                spectra={t:[float(j==2*(i%2)) for j in range(6)] for i,t in enumerate(raw)}
+                missing=raw[:5]+raw[6:]
+                distinct={**spectra,**{t:[0,0,0,0,0,1] for t in rival}}
+                with self.subTest(rate=rate,bpm=bpm):
+                    self.assertTrue(displaced_pair_alias(bass,raw,rival,spectra,bpm,.4*bpm,rate,extent))
+                    self.assertFalse(displaced_pair_alias(bass,missing,rival,{t:spectra[t] for t in missing},bpm,.4*bpm,rate,extent))
+                    self.assertFalse(displaced_pair_alias(bass,raw,rival,distinct,bpm,.4*bpm,rate,extent))
+
+    def test_pair_residual_quiet_checks_actual_pcm_between_onsets(self):
+        from array import array
+        import sys
+        from music_terminal_composition import pair_residual_quiet
+        rate,extent=16000,384000
+        bass=list(range(800,extent,8000))
+        raw=sorted(bass+[t+4000 for t in bass if t+4000<extent])
+        samples=array("h",[32])*extent
+        for t in raw:
+            for j in range(320):
+                if t+j<extent:
+                    samples[t+j]=8000 if j%2 else -8000
+        def pcm(a):
+            b=array("h",a)
+            if sys.byteorder!="little":
+                b.byteswap()
+            return b.tobytes()
+        self.assertTrue(pair_residual_quiet(pcm(samples),bass,raw,rate,extent))
+        for t in (2400,202400):
+            changed=array("h",samples)
+            for j in range(320):
+                changed[t+j]=2000 if j%2 else -2000
+            self.assertFalse(pair_residual_quiet(pcm(changed),bass,raw,rate,extent))
+        self.assertFalse(pair_residual_quiet(pcm(samples)[:-2],bass,raw,rate,extent))
+        self.assertFalse(pair_residual_quiet(pcm(samples),[],raw,rate,extent))
 
     def test_displaced_clock_requires_a_complete_recurring_bass_motif(self):
         from music_terminal_composition import displaced_beat_motif, syncopated_clock

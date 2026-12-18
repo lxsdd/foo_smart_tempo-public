@@ -491,12 +491,114 @@ def quarter_grid_alias(raw, rival, spectra, origin, bpm, other, rate, extent):
     return phases>=2
 
 
+def displaced_pair_alias(bass,raw,rival,spectra,bpm,other,rate,extent):
+    """Explain a rival through observed paired roles, not retimed events."""
+    if not bass or not raw or not rival or set(spectra)!=set(raw) or not rate or not 30<=bpm<=360 or not 30<=other<=360:
+        return False
+    ratio=4*bpm/other;step=15*rate/bpm;tol=2*max(1,rate//200)
+    if not 2.5<=ratio<=16 or abs(math.log(ratio/round(ratio)))>.008 or tol>=step/2:
+        return False
+    origin=bass[0];stride=round(ratio)
+    def slots(times):
+        ss=[round((t-origin)/step) for t in times]
+        if any(t>=extent or i<0 or abs(t-origin-i*step)>tol for t,i in zip(times,ss)) or any(a>=b for a,b in zip(ss,ss[1:])):
+            return None
+        return ss
+    bs,rs=slots(bass),slots(raw)
+    if bs is None or rs is None or any(k//4!=i or k%4>1 for i,k in enumerate(bs)) or not set(rival)<=set(raw) or any(a>=b for a,b in zip(rival,rival[1:])):
+        return False
+    shifts=[k%4 for k in bs];cells=[set() for _ in bs]
+    groups={};moved={False:[],True:[]};residues=set();moved_rival=set()
+    selected=set(rival)
+    for t,k in zip(raw,rs):
+        i,p=divmod(k,4)
+        if i>=len(cells):
+            return False
+        shift=shifts[i];cells[i].add(p)
+        lane=t in selected
+        if p not in (shift,shift+2):
+            if lane or shift or p!=1:
+                return False
+            continue
+        half=t>=extent//2;role=(p-shift)//2
+        if lane:
+            residues.add((k-shift)%stride)
+            if shift:
+                moved_rival.add(half)
+        x=spectra[t];total=sum(x)
+        if len(x)!=6 or not math.isfinite(total) or total<=1e-12 or any(not math.isfinite(z) or z<0 for z in x):
+            return False
+        normalized=[z/total for z in x]
+        groups.setdefault((half,role,lane),[]).append(normalized)
+        if shift and role==1:
+            moved[lane].append(normalized)
+    if len(residues)!=1 or len(moved_rival)!=2:
+        return False
+    for i,(shift,cell) in enumerate(zip(shifts,cells)):
+        if not {shift,shift+2}<=cell and (i+1!=len(cells) or cell!={shift} or origin+(4*i+shift+2)*step<extent-tol):
+            return False
+    def similar(a,b):
+        if min(len(a),len(b))<2:
+            return False
+        return .5*sum(abs(sum(x[j] for x in a)/len(a)-sum(x[j] for x in b)/len(b)) for j in range(6))<=.15
+    return (all(similar(groups.get((h,p,False),[]),groups.get((h,p,True),[])) for h in (False,True) for p in (0,1))
+            and similar(moved[False],moved[True]))
+
+
+def pair_residual_quiet(pcm,bass,raw,rate,extent):
+    """Audit the complete physical RMS inventory outside captured attacks."""
+    from array import array
+    from bisect import bisect_left,bisect_right
+    from statistics import median
+    import sys
+    if not 8000<=rate<=192000 or len(pcm)!=2*extent or not bass or not raw:
+        return False
+    n=256
+    while n<.025*rate:
+        n*=2
+    hop=rate//200
+    if extent<n:
+        return False
+    samples=array("h");samples.frombytes(pcm)
+    if sys.byteorder!="little":
+        samples.byteswap()
+    total=sum(x*x for x in samples[:n])
+    rms=[math.sqrt(total/n)/32768]
+    for start in range(hop,extent-n+1,hop):
+        total-=sum(x*x for x in samples[start-hop:start])
+        total+=sum(x*x for x in samples[start+n-hop:start+n])
+        rms.append(math.sqrt(total/n)/32768)
+    centers=range(n//2,n//2+hop*len(rms),hop)
+    before=rate//40;after=7*rate//100
+    peaks=[[],[]]
+    for t in bass:
+        if not 0<=t<extent:
+            return False
+        lo=bisect_left(centers,t-before);hi=bisect_right(centers,t+after)
+        peaks[int(t>=extent//2)].append(max(rms[lo:hi],default=0.))
+    if min(map(len,peaks))<6:
+        return False
+    thresholds=[.1*median(p) for p in peaks]
+    if min(thresholds)<=1e-12:
+        return False
+    quiet=[0,0]
+    for t,v in zip(centers,rms):
+        k=bisect_left(raw,t)
+        if (k and t-raw[k-1]<=after) or (k<len(raw) and raw[k]-t<=before):
+            continue
+        half=int(t>=extent//2)
+        if v>thresholds[half]:
+            return False
+        quiet[half]+=1
+    return min(quiet)>=2*rate//hop
+
+
 def syncopated_aliases(board,matches,key,events,rate,extent,pcm):
     from bisect import bisect_left,bisect_right
     import music_pcm_flux_replay as flux
     raw=events[4];origin=events[1][0];tol=2*max(1,rate//200)
     ratios=[n/d for n in range(3,6) for d in range(2,n) if math.gcd(n,d)==1]
-    spectra=None
+    spectra=None;quiet=None
     for k,value in board.items():
         if k[0] not in (2,3,4) or not math.isfinite(value) or not 30<=value<=360:
             continue
@@ -513,7 +615,13 @@ def syncopated_aliases(board,matches,key,events,rate,extent,pcm):
             projected.append(group[0])
         if spectra is None:
             spectra=flux.replay(pcm,raw,rate,extent)
-        if not quarter_grid_alias(raw,projected,spectra,origin,board[key],value,rate,extent):
+        if quarter_grid_alias(raw,projected,spectra,origin,board[key],value,rate,extent):
+            continue
+        if not displaced_pair_alias(events[1],raw,projected,spectra,board[key],value,rate,extent):
+            return False
+        if quiet is None:
+            quiet=pair_residual_quiet(pcm,events[1],raw,rate,extent)
+        if not quiet:
             return False
     return spectra is not None
 
@@ -850,26 +958,64 @@ def summarize_preview(corpus, rows):
     if len(rows) != {"original": 1000, "prospective": 300}[corpus]:
         raise ValueError("incomplete preview cohort")
     before, after, routes = Counter(), Counter(), Counter()
-    ledger = []
+    ledger, ids, pcms = [], set(), set()
+    transitions, families = Counter(), {}
+    floor_stats, floor_ledger = Counter(), []
     for row in rows:
         a, b = score_preview(row)
+        cid, pcm = row["case_id"], row["pcm_sha256"]
+        if (not isinstance(cid, str) or not cid or cid in ids or
+                not isinstance(pcm, str) or len(pcm) != 64 or
+                any(c not in "0123456789abcdef" for c in pcm) or pcm in pcms):
+            raise ValueError("preview duplicate case/PCM or invalid identity")
+        ids.add(cid); pcms.add(pcm)
+        transition = a + "->" + b
+        transitions[transition] += 1
+        families.setdefault(row["family"], Counter())[transition] += 1
         before[a] += 1
         after[b] += 1
         decision = row["verified_preview"]
         routes[decision["route"]] += 1
-        ledger.append([row["case_id"], row["pcm_sha256"], decision])
+        ledger.append([cid, pcm, decision])
+        floor = row.get("stationary_floor")
+        if floor is not None:
+            floor_stats["captures"] += 1
+            floor_stats["eligible"] += int(floor["eligible"])
+            if floor["witness"] is not None:
+                if not floor["eligible"]:
+                    raise ValueError("ineligible stationary floor")
+                floor_stats["observed"] += 1
+                floor_ledger.append({"case_id":cid,"pcm_sha256":pcm,
+                                     "family":row["family"],"witness":floor["witness"]})
     # A denser fitted grid can make intermediate fusion more octave-prone.
     # Require the final read-only decision to preserve the qualified coverage
-    # floor of b150a855 (run 50119276465) on each fixed corpus; no wrong scalar.
-    if after["wrong"] or after["correct"] < {"original": 551, "prospective": 147}[corpus]:
+    # floor of f2b8728 (run 50170745569) on each fixed corpus; no wrong scalar.
+    if after["wrong"] or after["correct"] < {"original": 557, "prospective": 147}[corpus]:
         raise ValueError(f"preview wrong scalar or reduced qualified coverage: {corpus}, "
                          f"counts={dict(after)}, routes={dict(routes)}")
     if after["correct"] <= before["correct"] or after["wrong"] >= before["wrong"]:
         raise ValueError("no demonstrated paired preview improvement")
     digest = hashlib.sha256(json.dumps(ledger, sort_keys=True, allow_nan=False).encode("ascii"))
+    # Diagnostic-only acoustic witnesses; no selection or original gap changed.
+    if floor_stats:
+        if floor_stats["captures"] != len(rows):
+            raise ValueError("incomplete stationary floor inventory")
+        for record in floor_ledger:
+            print(json.dumps({"schema":"v3_stationary_floor_row_v1","corpus":corpus,
+                              **record},sort_keys=True,allow_nan=False),flush=True)
+        print(json.dumps({"schema":"v3_stationary_floor_v1","corpus":corpus,
+                          "counts":floor_stats,"scope":"ACOUSTIC_EVIDENCE_ONLY",
+                          "bpm_policy_change":"NONE"},sort_keys=True,allow_nan=False),flush=True)
+    # Already verified public synthetic decisions only. The existing digest
+    # still binds the exact ordered entries; no audio or new scoring input.
+    for offset in range(0, len(ledger), 20):
+        print(json.dumps({"schema": "v3_preview_ledger_v1", "corpus": corpus,
+                          "offset": offset, "entries": ledger[offset:offset+20]},
+                         sort_keys=True, allow_nan=False), flush=True)
     print(json.dumps({"schema": "v3_preview_paired_v1", "arm": "R01", "corpus": corpus,
                       "support": "confirmed_refined_clock",
                       "fusion": before, "preview": after, "routes": routes,
+                      "transitions": transitions, "by_family_transitions": families,
                       "cases": len(rows), "decision_sha256": digest.hexdigest(),
                       "scope": "PORTABLE_SYNTHETIC", "original_release_comparison": "NOT_RUN"},
                      sort_keys=True), flush=True)

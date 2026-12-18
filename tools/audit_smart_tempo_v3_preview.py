@@ -21,13 +21,13 @@ import music_pause_trial as pauses
 import music_pause_conflict as activity
 import music_terminal_composition as composition
 
-# Exact public PR45 menu job 154717804648, Win32 and x64. Includes slot,
+# Exact public PR45 menu job 154983633397, Win32 and x64. Includes slot,
 # case, PCM16 fingerprint, scalar (six decimals), source, route, layer
 # identities and both displayed layer values (two decimals), or hold reason.
 # SHA-256 of compact JSON of the ten ordered Windows manifest SHA-256s
 # in the same commit's tests/preview_menu_matrix.py.
 MANIFESTS_SHA256 = "6b2583ea62e57bd1c85473353828b90d6b1c8fe7e0349dbe33f88369b267ee88"
-MENU_SHA256 = "96a5bf478961c03a550f9e0830cd5bc2755a663bd2ae24b48c87df59b6db4ba6"
+MENU_SHA256 = "3350c939b8987b4250a15ada06fbad17f2bc92163b235e608a23e0cc23845339"
 
 
 def compact(value):
@@ -251,7 +251,7 @@ def report(captures, args):
     if summary["x86"] != summary["x64"] or summary["x86"]["menu_sha256"] != MENU_SHA256:
         raise ValueError("preview differs from exact PR45 public native menu")
     c = summary["x86"]["counts"]
-    if (c["correct"] < 218 or c["correct"] + c["held"] != 240 or
+    if (c["correct"] < 221 or c["correct"] + c["held"] != 240 or
             c["correct_layers"] != 80 or c["non_scalar_hold"] != 80):
         raise ValueError("preview coverage or correctness regression")
 

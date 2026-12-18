@@ -1,8 +1,9 @@
 diff --git a/tests/v3_shadow/rhythm_host_receipt.hpp b/tests/v3_shadow/rhythm_host_receipt.hpp
-index d7731e5..306c33a 100644
+index d7731e5199fd8582b70906404c079a50c92a86a9..306c33abe58b4f79db8ff7ab2222694302ceffb5 100644
 --- a/tests/v3_shadow/rhythm_host_receipt.hpp
 +++ b/tests/v3_shadow/rhythm_host_receipt.hpp
-@@ -159,4 +159,7 @@ inline std::string host_result_data_json(const CapturedShadowData& captured,cons
+@@ -158,6 +158,9 @@ inline std::string host_result_data_json(const CapturedShadowData& captured,cons
+   smart_tempo::rhythm_pulse_research::write_research_rows(o,r,*captured.pulse_research,true,checkpoint);o<<'}';}
   if(captured.terminal_grid_trial.has_value()!=captured.grid_research.has_value())
    throw std::invalid_argument("terminal grid capture inventory");
 + if(captured.preview.has_value()!=captured.grid_research.has_value())
@@ -10,17 +11,21 @@ index d7731e5..306c33a 100644
 + if(captured.preview)preview_receipt::write(o,r,*captured.preview,checkpoint,limit);
   if(captured.grid_research){
    check();
+   if(!captured.pulse_research||r.rate!=16000||r.channels!=1||r.decoded!=384000)throw std::invalid_argument("grid research capture scope");
 diff --git a/tests/v3_shadow/rhythm_native_capture.hpp b/tests/v3_shadow/rhythm_native_capture.hpp
-index 9491257..f40c377 100644
+index 9491257ddb492e1523cd2e557fb6962752446c23..85f072aea9e6fc19a18c48f4a90f93bef378538c 100644
 --- a/tests/v3_shadow/rhythm_native_capture.hpp
 +++ b/tests/v3_shadow/rhythm_native_capture.hpp
-@@ -2,4 +2,5 @@
+@@ -1,6 +1,7 @@
+ #pragma once
  #include "rhythm_grid_terminal_trial.hpp"
  #include "pcm_digest.hpp"
 +#include "../v3_qualification/preview_receipt.hpp"
  #include <type_traits>
  #include <memory>
-@@ -20,5 +21,6 @@ struct CapturedShadowData {ShadowResult rhythm;std::string pcm_sha256;Format for
+ namespace smart_tempo::rhythm_r6b {
+@@ -19,7 +20,8 @@ enum class ResearchCapture { disabled,enabled };
+ struct CapturedShadowData {ShadowResult rhythm;std::string pcm_sha256;Format format;Frame frames;std::size_t data_blocks;bool eof_observed;
   std::optional<smart_tempo::rhythm_pulse_research::ResearchEvidence> pulse_research{};
   std::optional<smart_tempo::rhythm_grid_research::GridEvidence> grid_research{};
 - std::optional<smart_tempo::rhythm_grid_terminal_trial::Decision> terminal_grid_trial{};};
@@ -28,25 +33,28 @@ index 9491257..f40c377 100644
 + std::optional<preview_receipt::Evidence> preview{};};
  class CapturedShadow;
  template<class Pull> CapturedShadow capture(Pull&& pull,const CaptureContract& c,std::function<void()> checkpoint={},std::size_t feature_budget=360000,ResearchCapture research=ResearchCapture::disabled);
-@@ -103,4 +105,5 @@ template<class Pull> CapturedShadow capture(Pull&& pull,const CaptureContract& r
+ // Single owning, immutable snapshot. The private factory moves all analysis
+@@ -102,19 +104,25 @@ template<class Pull> CapturedShadow capture(Pull&& pull,const CaptureContract& r
+  // Limit the new expensive experimental arm to the existing native music
   // matrix geometry. Other opt-in captures retain their prior evidence.
   const bool grid_scope=c.format.rate==16000&&c.format.channels==1&&c.expected_frames==384000;
 + std::optional<preview_receipt::Evidence> preview;
   ShadowSession::ResearchObserver observe;
   if(research==ResearchCapture::enabled)observe=[&](const ShadowResult& r,const FeatureRun& raw,GlobalMeasurements& measured,const Checkpoint& cp){
-@@ -108,6 +111,11 @@ template<class Pull> CapturedShadow capture(Pull&& pull,const CaptureContract& r
+   smart_tempo::rhythm_pulse_research::AssessmentTrace trace;
    evidence=smart_tempo::rhythm_pulse_research::collect_research(r,raw,measured,cp,grid_scope?&trace:nullptr);
    if(grid_scope){
 +   // Match rhythm_preview::evaluate in order, preserving the original grid evidence.
 +   auto pause=rhythm_pause_trial::collect(r,raw,measured,*evidence,cp,true);
     grid=smart_tempo::rhythm_grid_research::collect(r,raw,measured,*evidence,std::move(trace),cp);
     terminal_grid=smart_tempo::rhythm_grid_terminal_trial::collect(r,raw,measured,*evidence,*grid,cp);
-+   auto decision=rhythm_preview::compose(r,*evidence,*terminal_grid,pause,cp,&*grid);
++   auto decision=rhythm_preview::compose(r,*evidence,*terminal_grid,pause,cp,&*grid,&raw);
 +   auto active=rhythm_pause_conflict::collect(r,pause,measured,*evidence,cp);
 +   preview.emplace(preview_receipt::Evidence{decision,std::move(pause),std::move(active)});
    }
   };
-@@ -116,5 +124,5 @@ template<class Pull> CapturedShadow capture(Pull&& pull,const CaptureContract& r
+  auto r=session.finish(observe);check();
+  if((research==ResearchCapture::enabled)!=evidence.has_value())throw std::logic_error("research capture missing");
   if(grid.has_value()!=(research==ResearchCapture::enabled&&grid_scope)||terminal_grid.has_value()!=grid.has_value())
    throw std::logic_error("grid research capture missing");
 - return CapturedShadow(CapturedShadowData{std::move(r),std::move(digest),c.format,next,blocks,true,std::move(evidence),std::move(grid),std::move(terminal_grid)});

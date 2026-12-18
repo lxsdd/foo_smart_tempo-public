@@ -12,6 +12,7 @@
 #include "rhythm_late_selection.hpp"
 #include "rhythm_pause_trial.hpp"
 #include "rhythm_pause_conflict.hpp"
+#include "rhythm_stationary_floor.hpp"
 #endif
 #include <iostream>
 #include <iomanip>
@@ -36,6 +37,11 @@ int main(){try{
  smart_tempo::rhythm_pause_conflict::Report active_conflict;
 #ifdef ST3_TRIAL_ROLE_CONTEXT
  smart_tempo::rhythm_pause_conflict::RoleGuard role_guard;
+#else
+ std::optional<smart_tempo::rhythm_stationary_floor::Witness> floor;
+ smart_tempo::rhythm_preview::Decision preview;
+ bool floor_tested=false;
+ std::size_t floor_residual=0;
 #endif
 #endif
  // Portable-only direct comparisons; the original engine and P9 guard are unchanged.
@@ -48,6 +54,23 @@ int main(){try{
   pause=smart_tempo::rhythm_pause_trial::collect(captured,raw,measured,evidence,checkpoint);
 #else
   pause=smart_tempo::rhythm_pause_trial::collect(captured,raw,measured,evidence,checkpoint,true);
+  // Same complete raw features, no additional decoder, no event removal.
+  // This witness is not fed into pause selection or preview composition.
+  floor_tested=!captured.decision.source&&captured.decision.reason=="base_unchanged"&&pause.gaps.empty();
+  if(floor_tested){
+   WorkPoll poll(checkpoint);poll.check();
+   std::vector<double> rms;rms.reserve(raw.frames.size());
+   for(const auto& f:raw.frames){poll.tick();rms.push_back(f.rms);}
+   floor=smart_tempo::rhythm_stationary_floor::observe(rms,captured.rate,
+      feature_geometry(captured.rate).hop,[&]{poll.tick();});
+   if(floor){
+    const auto lo=raw.frames.at(floor->begin).center,hi=raw.frames.at(floor->end).center;
+    for(const auto& event:captured.views.at(4).global.onsets.at(0)){
+     poll.tick();if(event.frame>=lo&&event.frame<hi)++floor_residual;
+    }
+   }
+   poll.check();
+  }
 #endif
   active_conflict=smart_tempo::rhythm_pause_conflict::collect(captured,pause,measured,evidence,checkpoint);
 #ifdef ST3_TRIAL_ROLE_CONTEXT
@@ -56,6 +79,9 @@ int main(){try{
 #endif
   grid=smart_tempo::rhythm_grid_research::collect(captured,raw,measured,evidence,std::move(trace),checkpoint);
   terminal_grid=smart_tempo::rhythm_grid_terminal_trial::collect(captured,raw,measured,evidence,grid,checkpoint);
+#if defined(ST3_TRIAL_LATE) && !defined(ST3_TRIAL_ROLE_CONTEXT)
+  preview=smart_tempo::rhythm_preview::compose(captured,evidence,terminal_grid,pause,checkpoint,&grid,&raw);
+#endif
  });
  if(!r.complete||r.decoded!=frames||r.views.size()!=8)throw std::logic_error("incomplete engine result");
  std::cout.imbue(std::locale::classic());std::cout<<std::setprecision(17);
@@ -68,10 +94,15 @@ int main(){try{
  // R01 uses the exact product composition on this capture. Replay every
  // choice against the independent source-bound Python decision before scoring.
  std::cout<<"BASE_PARTIAL "<<(d.status==Track::Status::partial?1:0)<<'\n';
- const auto preview=smart_tempo::rhythm_preview::compose(r,evidence,terminal_grid,pause,{},&grid);
  std::cout<<"PREVIEW "<<smart_tempo::rhythm_preview::name(preview.route);
  if(preview.source)std::cout<<' '<<preview.view<<' '<<preview.source->analysis<<' '<<preview.source->serial<<' '<<preview.bpm;
  else std::cout<<" HOLD";
+ std::cout<<'\n';
+ std::cout<<"FLOOR_WITNESS ";
+ if(!floor_tested)std::cout<<"SKIP";
+ else if(!floor)std::cout<<"NONE";
+ else std::cout<<"FOUND "<<floor->begin<<' '<<floor->end<<' '<<floor->peak<<' '<<floor->median<<' '
+               <<floor->mad<<' '<<floor->left<<' '<<floor->right<<' '<<floor_residual;
  std::cout<<'\n';
 #endif
  std::set<std::pair<std::uint64_t,std::uint64_t>> ids;

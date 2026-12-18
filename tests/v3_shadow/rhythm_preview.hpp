@@ -682,6 +682,83 @@ inline bool quarter_grid_alias(const std::vector<Event>& raw,const std::vector<F
     poll.check();return phases>=2;
 }
 
+// A compound candidate can follow a recurring displaced *pair* rather
+// than an independent clock. The strict bass motif has already passed.
+// Verify its raw halfbeat partner in every complete cell, then test the
+// rival's decimation in those observed roles (not in manufactured frames).
+// Only delayed pairs are admitted here; sparse, unrelated or whole-band
+// clocks remain vetoes. Preserve separate acoustic proof for the moved role.
+inline bool displaced_pair_alias(const std::vector<Event>& bass,const std::vector<Event>& raw,
+                                 const std::vector<Frame>& rival,double bpm,double other,
+                                 Frame extent,unsigned rate,WorkPoll& poll){
+    if(bass.empty()||raw.empty()||rival.empty()||!rate||
+       !std::isfinite(bpm)||bpm<30||bpm>360||!std::isfinite(other)||other<30||other>360)return false;
+    const double ratio=4*bpm/other,step=15.*rate/bpm,tol=2.*feature_geometry(rate).hop;
+    if(ratio<2.5||ratio>16||tol>=step/2)return false;
+    const auto stride=std::llround(ratio);
+    if(!tempo_log_near(ratio,double(stride),.008))return false;
+    const double origin=double(bass.front().frame);
+    auto slot=[&](Frame t){return std::llround((double(t)-origin)/step);};
+    auto fits=[&](Frame t,long long i){return t<extent&&std::abs(double(t)-origin-i*step)<=tol;};
+    std::vector<unsigned> shifts,mask(bass.size());
+    for(std::size_t i=0;i<bass.size();++i){
+        poll.tick();const auto k=slot(bass[i].frame);
+        if(!fits(bass[i].frame,k)||k<0||std::size_t(k/4)!=i||k%4>1)return false;
+        shifts.push_back(unsigned(k%4));
+    }
+    Band sums[2][2][2]{},moved[2]{};
+    std::size_t counts[2][2][2]{},moved_count[2]{},moved_rival[2]{};
+    std::optional<long long> residue,previous;
+    std::size_t used=0;
+    for(const auto& e:raw){
+        poll.tick();const auto k=slot(e.frame);
+        if(!fits(e.frame,k)||k<0||std::size_t(k/4)>=bass.size()||(previous&&k<=*previous))return false;
+        previous=k;
+        const auto i=std::size_t(k/4);const unsigned p=unsigned(k%4),shift=shifts[i];
+        mask[i]|=1u<<p;
+        const bool selected=std::binary_search(rival.begin(),rival.end(),e.frame);
+        if(p!=shift&&p!=shift+2){
+            // A non-rival extra quarter attack in an undisplaced cell
+            // does not contradict the observed pair; a shifted cell must
+            // consist exclusively of its displaced attacks.
+            if(selected||shift||p!=1)return false;
+            continue;
+        }
+        const unsigned half=unsigned(e.frame>=extent/2),role=(p-shift)/2,lane=unsigned(selected);
+        if(selected){
+            const auto mod=(k-shift)%stride;
+            if(residue&&*residue!=mod)return false;
+            residue=mod;++used;
+            if(shift)++moved_rival[half];
+        }
+        double total=0;for(double v:e.flux){if(!std::isfinite(v)||v<0)return false;total+=v;}
+        if(!std::isfinite(total)||total<=1e-12)return false;
+        ++counts[half][role][lane];
+        for(unsigned j=0;j<bands;++j)sums[half][role][lane][j]+=e.flux[j]/total;
+        // The shifted halfbeat has its own timbre check across the track.
+        if(shift&&role==1){
+            ++moved_count[lane];for(unsigned j=0;j<bands;++j)moved[lane][j]+=e.flux[j]/total;
+        }
+    }
+    if(used!=rival.size()||!moved_rival[0]||!moved_rival[1])return false;
+    for(std::size_t i=0;i<mask.size();++i){
+        poll.tick();const auto required=5u<<shifts[i];
+        if((mask[i]&required)!=required){
+            // Only a genuinely truncated trailing halfbeat is allowed.
+            if(i+1!=mask.size()||mask[i]!=(1u<<shifts[i])||
+               origin+(4.*i+shifts[i]+2)*step<double(extent)-tol)return false;
+        }
+    }
+    auto similar=[](const Band& a,const Band& b,std::size_t na,std::size_t nb){
+        if(na<2||nb<2)return false;
+        double distance=0;for(unsigned j=0;j<bands;++j)distance+=std::abs(a[j]/na-b[j]/nb);
+        return .5*distance<=.15;
+    };
+    for(unsigned h=0;h<2;++h)for(unsigned p=0;p<2;++p)
+        if(!similar(sums[h][p][0],sums[h][p][1],counts[h][p][0],counts[h][p][1]))return false;
+    poll.check();return similar(moved[0],moved[1],moved_count[0],moved_count[1]);
+}
+
 // Narrow recovery of a delayed recurring bass motif. The observed selected
 // beat source determines a stable phase correction; no new BPM or attack.
 // Every additional bass attack must be an observed halfbeat of its primary
@@ -770,8 +847,54 @@ inline bool recovered_displaced_motif(const std::vector<Event>& bass,const std::
     return false;
 }
 
+// A thresholded onset board can miss a real quieter rhythm. Before
+// releasing the *new* pair alias, require a quiet residual over all other
+// physical feature windows. This conservative admission does not remove
+// events or retime either source. Use the existing 10:1 quiet-floor
+// contrast, measured independently in both halves against median bass
+// attack peaks; reject unsupported or too densely covered captures.
+inline bool pair_residual_quiet(const FeatureRun& capture,const std::vector<Event>& bass,
+                                const std::vector<Event>& raw,Frame extent,unsigned rate,WorkPoll& poll){
+    if(!rate||bass.empty()||raw.empty()||capture.decoded.begin!=0||capture.decoded.end!=extent)return false;
+    const auto geo=feature_geometry(rate);
+    if(capture.frames.size()!=complete_feature_count(extent,geo))return false;
+    const Frame before=rate/40,after=7*Frame(rate)/100;
+    std::vector<double> reference[2];
+    for(const auto& e:bass){
+        poll.tick();if(e.frame>=extent)return false;
+        const auto begin=e.frame>before?e.frame-before:0;
+        auto it=std::lower_bound(capture.frames.begin(),capture.frames.end(),begin,
+            [](const Feature& f,Frame t){return f.center<t;});
+        double peak=0;
+        for(;it!=capture.frames.end()&&it->center<=e.frame+after;++it){
+            poll.tick();if(!std::isfinite(it->rms)||it->rms<0)return false;peak=std::max(peak,it->rms);
+        }
+        reference[e.frame>=extent/2].push_back(peak);
+    }
+    double threshold[2]{};
+    for(unsigned h=0;h<2;++h){
+        auto& r=reference[h];if(r.size()<6)return false;
+        std::sort(r.begin(),r.end());poll.check();
+        threshold[h]=.1*(r[(r.size()-1)/2]+r[r.size()/2])/2;
+        if(!std::isfinite(threshold[h])||threshold[h]<=1e-12)return false;
+    }
+    std::size_t next=0,quiet[2]{};
+    Frame center=geo.fft_size/2;
+    for(const auto& f:capture.frames){
+        poll.tick();if(f.center!=center||!std::isfinite(f.rms)||f.rms<0)return false;
+        center+=geo.hop;
+        while(next<raw.size()&&raw[next].frame<f.center){++next;poll.tick();}
+        if((next&&f.center-raw[next-1].frame<=after)||
+           (next<raw.size()&&raw[next].frame-f.center<=before))continue;
+        const unsigned h=unsigned(f.center>=extent/2);
+        if(f.rms>threshold[h])return false;
+        ++quiet[h];
+    }
+    poll.check();return quiet[0]>=2*rate/geo.hop&&quiet[1]>=2*rate/geo.hop;
+}
+
 inline bool single_displaced_clock(const ShadowResult& r, const Pulse& beat,
-                                  const Checkpoint& cp = {}) {
+                                  const Checkpoint& cp = {},const FeatureRun* capture=nullptr) {
     WorkPoll poll(cp);
     const auto& bass=r.views.at(1).global.onsets.at(0);
     const auto& raw=r.views.at(4).global.onsets.at(0);
@@ -783,6 +906,7 @@ inline bool single_displaced_clock(const ShadowResult& r, const Pulse& beat,
     }
     if(!independent_compound_clock(r,beat,cp))return true;
     const Frame tol=2*feature_geometry(r.rate).hop;
+    std::optional<bool> quiet;
     for(unsigned view:{2u,3u,4u})for(const auto& p:r.views.at(view).global.pulses){
         poll.tick();
         if(!std::isfinite(p.bpm)||p.bpm<30||p.bpm>360)continue;
@@ -792,9 +916,11 @@ inline bool single_displaced_clock(const ShadowResult& r, const Pulse& beat,
         // Never reinterpret a complete independent band clock.
         if(view!=4&&p.matched.size()==r.views.at(view).global.onsets.at(0).size())return false;
         const auto projected=project_band(p,raw,tol,poll);
-        if(projected.size()!=p.matched.size()||
-           !quarter_grid_alias(raw,projected,bass.front().frame,beat.bpm,p.bpm,r.decoded,r.rate,poll))
-            return false;
+        if(projected.size()!=p.matched.size())return false;
+        if(quarter_grid_alias(raw,projected,bass.front().frame,beat.bpm,p.bpm,r.decoded,r.rate,poll))continue;
+        if(!displaced_pair_alias(bass,raw,projected,beat.bpm,p.bpm,r.decoded,r.rate,poll))return false;
+        if(!quiet)quiet=capture&&pair_residual_quiet(*capture,bass,raw,r.decoded,r.rate,poll);
+        if(!*quiet)return false;
     }
     return true;
 }
@@ -938,7 +1064,8 @@ inline bool contextual_grid_recovery(const ShadowResult& r,const rhythm_pause_tr
 inline Decision compose(const ShadowResult& r, const research::ResearchEvidence& evidence,
                         const terminal::Decision& grid, const rhythm_pause_trial::Trial& pause,
                         const Checkpoint& cp = {},
-                        const rhythm_grid_research::GridEvidence* conflict = nullptr) {
+                        const rhythm_grid_research::GridEvidence* conflict = nullptr,
+                        const FeatureRun* capture = nullptr) {
     if (!r.complete || !r.rate || !r.decoded || r.decoded != r.expected || r.views.size() != 8)
         throw std::logic_error("preview incomplete capture");
     const auto& base = r.decision;
@@ -1055,7 +1182,7 @@ inline Decision compose(const ShadowResult& r, const research::ResearchEvidence&
         const auto& candidate = *conflict->trial->strict;
         const auto& q = measured_source(r,4,candidate.source);
         if (q.bpm != candidate.bpm) throw std::logic_error("displaced clock source");
-        if (single_displaced_clock(r,q,cp))
+        if (single_displaced_clock(r,q,cp,capture))
             select(Route::syncopated_clock,4,q.id,q.bpm);
     }
     if (out.source && out.route == Route::base &&
@@ -1108,6 +1235,6 @@ inline Decision evaluate(const ShadowResult& r, const FeatureRun& raw,
     const auto evidence = research::collect_research(r, raw, measured, cp, &trace);
     const auto pause = rhythm_pause_trial::collect(r, raw, measured, evidence, cp, true);
     const auto grid = rhythm_grid_research::collect(r, raw, measured, evidence, std::move(trace), cp);
-    return compose(r, evidence, terminal::collect(r, raw, measured, evidence, grid, cp), pause, cp, &grid);
+    return compose(r, evidence, terminal::collect(r, raw, measured, evidence, grid, cp), pause, cp, &grid, &raw);
 }
 }

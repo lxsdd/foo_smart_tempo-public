@@ -112,7 +112,7 @@ class PreviewReceipt(unittest.TestCase):
         self.assertLess(patch.index("rhythm_pause_trial::collect"), patch.index("rhythm_grid_research::collect"))
         self.assertIn("rhythm_pause_trial::collect(r,raw,measured,*evidence,cp,true)", patch)
         self.assertLess(patch.index("rhythm_grid_terminal_trial::collect"), patch.index("rhythm_preview::compose"))
-        self.assertIn("rhythm_preview::compose(r,*evidence,*terminal_grid,pause,cp,&*grid)", patch)
+        self.assertIn("rhythm_preview::compose(r,*evidence,*terminal_grid,pause,cp,&*grid,&raw)", patch)
         import inspect
         replay = inspect.getsource(preview.replay)
         self.assertLess(replay.index("contextual_pause_scope"), replay.index("composition.pause_consensus"))
