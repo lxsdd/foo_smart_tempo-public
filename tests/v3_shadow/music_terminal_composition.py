@@ -966,6 +966,53 @@ def band_conflict(decision, board, matches, events, rate, extent, active_rows):
     return decision
 
 
+def promoted_layer_conflict(decision, board, matches, events, rate, extent, pcm):
+    """Independent label-free replay of the hold-only promoted raw conflict."""
+    from bisect import bisect_left, bisect_right
+    from music_pause_conflict import spectral_replay
+    from music_pcm_flux_replay import replay
+    if decision["source"] is None or decision["route"] != "metric_phase":
+        return decision
+    key = _source(board, decision["source"])
+    if key[0] != 4:
+        return decision
+    if decision["bpm"] != board[key] or set(matches) != set(board):
+        raise ValueError("promoted conflict source inventory")
+    clock = events[4]
+    x = set(matches[key])
+    tolerance = int(min(.020 * rate, .10 * 60. * rate / board[key]))
+    bass = events[1]
+    step = 15. * rate / board[key]
+    phase_tol = 2 * (rate // 200)
+    if (len(bass) < 12 or phase_tol >= step / 2 or
+            any(abs(math.remainder(t-bass[0],step)) > phase_tol for t in bass)):
+        return decision
+    spectra = None
+    for other, bpm in board.items():
+        if (other[0] not in (2, 3) or abs(math.log(board[key] / bpm / 2.5)) > .015
+                or not regular_intervals(matches[other], bpm, rate, extent)):
+            continue
+        outside = [[0,0],[0,0]]
+        for t in matches[other]:
+            offset = math.remainder(t-bass[0], step)
+            if abs(offset) > phase_tol:
+                outside[int(t >= extent // 2)][int(offset > 0)] += 1
+        if all(min(outside[0][j],outside[1][j]) < 3 for j in (0,1)):
+            continue
+        groups = [clock[bisect_left(clock, t-tolerance):bisect_right(clock, t+tolerance)]
+                  for t in matches[other]]
+        if any(len(g) != 1 for g in groups):
+            continue
+        y = {g[0] for g in groups}
+        if len(y) != len(matches[other]):
+            continue
+        if spectra is None:
+            spectra = replay(pcm, clock, rate, extent)
+        if spectral_replay({"frames": x}, {"frames": y}, (0, extent), spectra) == (True, True):
+            return _decision(board, None, "cross_band_layers")
+    return decision
+
+
 def restart_guard(decision, board, events, rate):
     """Check all full-band attacks against separate least-squares clocks."""
     if decision["source"] is None or decision["route"] != "base":

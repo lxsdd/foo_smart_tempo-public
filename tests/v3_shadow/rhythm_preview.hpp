@@ -322,6 +322,53 @@ inline Route band_conflict(const ShadowResult& r, const Pulse& picked, bool acti
     return Route::base;
 }
 
+// A promoted raw pulse must not hide a second, spectrally distinct
+// recurring clock just because the two sources do not exhaust all onsets.
+// Restrict this veto to raw-source promotions; neither ratio nor a weaker
+// histogram peak is sufficient. Independent upper-band observed matches
+// must project uniquely onto actual raw events and survive both-half
+// spectral classification. Never publish the rival as a new scalar.
+inline bool promoted_layer_conflict(const ShadowResult& r, const Pulse& picked,
+                                    const Checkpoint& cp = {}) {
+    WorkPoll poll(cp);
+    const auto& events = r.views.at(4).global.onsets.at(0);
+    const auto tol = Frame(std::min(.020 * r.rate, .10 * 60. * r.rate / picked.bpm));
+    const auto& bass = r.views.at(1).global.onsets.at(0);
+    if (bass.size() < 12) return false;
+    const auto step = 15. * r.rate / picked.bpm;
+    const auto phase_tol = 2. * feature_geometry(r.rate).hop;
+    if (phase_tol >= step / 2) return false;
+    for (const auto& e : bass) {
+        poll.tick();
+        if (std::abs(std::remainder(double(e.frame)-bass.front().frame, step)) > phase_tol)
+            return false;
+    }
+    for (unsigned view : {2u, 3u}) for (const auto& rival : r.views.at(view).global.pulses) {
+        poll.tick();
+        if (!tempo_log_near(picked.bpm / rival.bpm, 2.5, .015) ||
+            !repeated_intervals(rival, r.decoded, r.rate, poll)) continue;
+        measured_source(r, view, rival.id);
+        // An ordinary accent/subdivision of the stable bass grid is not
+        // an independent layer, even when the timbres differ. Require
+        // recurrent departures on the same side of that grid in each half.
+        std::size_t outside[2][2]{};
+        for (auto t : rival.matched) {
+            poll.tick();
+            const auto offset = std::remainder(double(t)-bass.front().frame, step);
+            if (std::abs(offset) > phase_tol) ++outside[t>=r.decoded/2][offset>0];
+        }
+        if (std::min(outside[0][0],outside[1][0])<3 &&
+            std::min(outside[0][1],outside[1][1])<3) continue;
+        const auto frames = project_band(rival, events, tol, poll);
+        if (frames.size() != rival.matched.size()) continue;
+        const auto sep = rhythm_layers::layer_separation(
+            picked.matched, frames, events, 0, r.decoded, cp);
+        if (sep.measured && sep.distinct) return true;
+    }
+    poll.check();
+    return false;
+}
+
 // Confirm a partial observation with three measured pulse trains. The low
 // band must account for every beat. A second raw pulse must actually mark
 // the intervening subdivisions on both sides of each measured silence.
@@ -1288,6 +1335,10 @@ inline Decision compose(const ShadowResult& r, const research::ResearchEvidence&
         const auto veto = band_conflict(r, measured_source(r, out.view, *out.source), !pause.roles.empty(), cp);
         if (veto != Route::base) return {veto, 0, std::nullopt, 0, std::nullopt};
     }
+    if (out.source && out.view == 4 &&
+        out.route == Route::metric_phase &&
+        promoted_layer_conflict(r, measured_source(r, out.view, *out.source), cp))
+        return {Route::band_layers, 0, std::nullopt, 0, std::nullopt};
     if (out.source && (out.route == Route::base || out.route == Route::section)) {
         WorkPoll poll(cp);
         const auto& p = measured_source(r, out.view, *out.source);
