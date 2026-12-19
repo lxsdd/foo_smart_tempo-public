@@ -520,6 +520,58 @@ int main(){unsigned n=0;
   check(!preview::same_role_spectra(spectral,interrupted_slow.matched,alias,span.end,band_poll),
         "a genuinely distinct shared-grid spectral role still vetoes");
  }
+ // Strict-gap secondary proof: incomplete histogram coverage is allowed
+ // only when the actual half-grid is complete and the finer slots are real.
+ {
+  auto extra=phrase_events;
+  extra.insert(extra.begin()+5,{phrase_events[4].frame+2000,1.,{}});
+  auto half=interrupted_fast;half.matched.erase(half.matched.begin()+4);
+  std::vector<Event> core;
+  auto verify=[&](const auto& raw,const auto& beat,const auto& sub){
+   core.clear();return preview::observed_subdivided_halfgrid(raw,beat,sub,regions,rate,band_poll,core);
+  };
+  check(verify(extra,interrupted_slow,half)&&core.size()==phrase_events.size(),"strict gap retains observed half-grid despite finer attack");
+  check(std::equal(core.begin(),core.end(),phrase_events.begin(),[](const auto& a,const auto& b){return a.frame==b.frame;}),"strict gap core preserves exact measured frames");
+  // Actual PCM feature capture, rather than fabricated onset strengths.
+  std::vector<float> pcm(span.end,0.f);
+  auto paint=[&](Frame t,float amplitude){
+   for(Frame j=0;j<160&&t+j<span.end;++j)pcm[t+j]=(j%2?amplitude:-amplitude);
+  };
+  for(const auto& e:extra)paint(e.frame,
+   std::binary_search(interrupted_slow.matched.begin(),interrupted_slow.matched.end(),e.frame)?.3f:.075f);
+  auto capture=[&](){Extractor ex(rate,1);ex.push(0,pcm.data(),pcm.size());return ex.finish();};
+  auto measured=capture();
+  auto energy=[&](const auto& f){return preview::uniform_subdivision_energy(f,core,interrupted_slow,regions,rate,span.end,band_poll);};
+  check(energy(measured.runs.at(0)),"actual PCM carries uniform observed subdivision energy");
+  paint(phrase_events[1].frame,.2f);
+  check(!energy(capture().runs.at(0)),"second layer on a measured slot rejects subdivision energy proof");
+  measured.runs.at(0).frames.pop_back();
+  check(!energy(measured.runs.at(0)),"incomplete capture rejects subdivision energy proof");
+  check(!verify(phrase_events,interrupted_slow,half),"strict secondary proof needs a finer attack or bounded jitter");
+  auto bad=extra;bad.erase(bad.begin()+6);
+  check(!verify(bad,interrupted_slow,half),"strict gap cannot bridge a missing base slot");
+  bad=extra;bad[5].frame+=400;
+  check(!verify(bad,interrupted_slow,half),"off-grid finer attack cannot be discarded");
+  bad=extra;bad.insert(bad.begin()+6,{bad[5].frame+80,1.,{}});
+  check(!verify(bad,interrupted_slow,half),"duplicate finer attack cannot be discarded");
+  bad=extra;bad.insert(bad.begin(),{400,1.,{}});
+  check(!verify(bad,interrupted_slow,half),"foreign pre-grid event remains a veto");
+  bad=extra;bad.insert(std::lower_bound(bad.begin(),bad.end(),rate*9,[](const auto& e,Frame f){return e.frame<f;}),{rate*9,1.,{}});
+  check(!verify(bad,interrupted_slow,half),"extra attack in verified silence is not consumed");
+  auto bad_fast=half;bad_fast.matched.insert(std::lower_bound(bad_fast.matched.begin(),bad_fast.matched.end(),extra[5].frame),extra[5].frame);
+  check(!verify(extra,interrupted_slow,bad_fast),"a fast source touching a finer slot cannot be passed off as a half-clock");
+  bad_fast=half;bad_fast.matched.erase(bad_fast.matched.begin()+1,bad_fast.matched.begin()+10);
+  check(!verify(extra,interrupted_slow,bad_fast),"insufficient observed fast-source coverage vetoes");
+  auto drift=phrase_events;auto drift_beat=interrupted_slow,drift_fast=interrupted_fast;
+  auto perturb=[&](std::size_t a,long delta){
+   const auto before=drift[a].frame;const auto after=Frame(long(before)+delta);drift[a].frame=after;
+   for(auto* seq:{&drift_beat.matched,&drift_fast.matched})for(auto& t:*seq)if(t==before)t=after;
+  };
+  perturb(3,-100);perturb(4,100);
+  check(verify(drift,drift_beat,drift_fast),"one quantized interval may deviate while both phases remain measured");
+  perturb(7,-100);perturb(8,100);
+  check(!verify(drift,drift_beat,drift_fast),"repeated excess timing deviation vetoes within one phrase");
+ }
  auto reset_slow=interrupted_slow,reset_fast=interrupted_fast;
  auto reset_events=phrase_events;
  for(auto& t:reset_slow.matched)if(t>=12*rate)t+=1000;

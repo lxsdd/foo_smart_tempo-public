@@ -317,8 +317,87 @@ def pause_consensus(decision, receipt, pause, composed, partial, matches, events
     return _decision(board, key, "pause_consensus")
 
 
+def observed_subdivided_halfgrid(raw, beat, fast, spans, period, tol):
+    """Independent observed-slot replay; never fabricate the complete half-grid."""
+    from bisect import bisect_left
+    step = period / 4
+    if len(spans) < 2 or not beat or not math.isfinite(step) or step <= 2 * tol:
+        return None
+    core, extras, jitter = [], 0, 0
+    counts = [0, 0, 0]
+    for start, end in spans:
+        def clip(ts):
+            return ts[bisect_left(ts, start):bisect_left(ts, end)]
+        hits, train, sub = map(clip, (raw, beat, fast))
+        if len(train) < 8 or not hits or hits[0] - start > period:
+            return None
+        slots = [round((t-train[0])/step) for t in hits]
+        if any(abs(t-train[0]-slot*step)>tol for t,slot in zip(hits,slots)):
+            return None
+        bases = [(slot,t) for slot,t in zip(slots,hits) if slot % 2 == 0]
+        if not bases or bases[0][1] != hits[0] or bases[-1][1] != hits[-1]:
+            return None
+        if any(b-a != 2 for (a,_),(b,_) in zip(bases,bases[1:])):
+            return None
+        if any(b<=a for a,b in zip(slots,slots[1:])) or any(
+                i==0 or i==len(slots)-1 or slots[i-1]!=slot-1 or slots[i+1]!=slot+1
+                for i,slot in enumerate(slots) if slot%2):
+            return None
+        base_frames = [t for _,t in bases]
+        if train != [t for slot,t in bases if slot%4==0] or not set(sub)<=set(base_frames):
+            return None
+        if len(sub) < .8*len(bases) or end-base_frames[-1]>period:
+            return None
+        error = [abs(b-a-2*step) for a,b in zip(base_frames,base_frames[1:])]
+        if any(e>1.5*tol for e in error) or sum(e>tol for e in error)>1:
+            return None
+        jitter += sum(e>tol for e in error)
+        extras += len(hits)-len(bases)
+        core.extend(base_frames)
+        for k,seq in enumerate((hits,train,sub)):
+            counts[k] += len(seq)
+    if counts != list(map(len,(raw,beat,fast))) or not (extras or jitter):
+        return None
+    return core
+
+
+def uniform_subdivision_energy(pcm, core, beat, spans, rate, extent):
+    """Independent physical RMS replay for each actually observed offbeat."""
+    from array import array
+    from bisect import bisect_left,bisect_right
+    from statistics import median
+    import sys
+    if not 8000<=rate<=192000 or not pcm or len(pcm)!=2*extent or not core:
+        return False
+    n=256
+    while n<.025*rate:
+        n*=2
+    hop=rate//200
+    if extent<n:
+        return False
+    samples=array("h");samples.frombytes(pcm)
+    if sys.byteorder!="little":samples.byteswap()
+    total=sum(x*x for x in samples[:n]);rms=[math.sqrt(total/n)/32768]
+    for start in range(hop,extent-n+1,hop):
+        total-=sum(x*x for x in samples[start-hop:start]);total+=sum(x*x for x in samples[start+n-hop:start+n]);rms.append(math.sqrt(total/n)/32768)
+    centers=range(n//2,n//2+hop*len(rms),hop)
+    before=rate//50;after=7*rate//100;used=0;beat_set=set(beat)
+    for start,end in spans:
+        hits=core[bisect_left(core,start):bisect_left(core,end)];used+=len(hits);peaks=[]
+        for t in hits:
+            if t<before or t+after>=extent:return False
+            if t in beat_set:continue
+            lo=bisect_left(centers,t-before);hi=bisect_right(centers,t+after)
+            if lo>=hi or centers[lo]>t-before+hop or centers[hi-1]+hop<=t+after:return False
+            peaks.append(max(rms[lo:hi]))
+        if len(peaks)<6:return False
+        mid=median(peaks)
+        if mid<=1e-12 or min(peaks)<.75*mid or max(peaks)>1.25*mid:return False
+    return used==len(core)
+
+
 def contextual_grid_recovery(decision, receipt, pause, composed, partial, matches, events,
-                             rate, extent, active_rows):
+                             rate, extent, active_rows, pcm=None):
     """Replay the complete actual half-grid and distinguish spectral aliases."""
     from bisect import bisect_left, bisect_right
     base, metric, preference, layers, unresolved = receipt[1]
@@ -326,8 +405,11 @@ def contextual_grid_recovery(decision, receipt, pause, composed, partial, matche
     if (not partial or bpm is not None or reason != "base_unchanged" or
             metric or preference or layers or unresolved or receipt[0][4] or
             decision["route"] != "base" or decision["source"] is not None or
-            composed["pause_gate"] != "hold_preserved" or not pause["gaps"] or
-            not all(g.get("contextual",False) for g in pause["gaps"])):
+            composed["pause_gate"] != "hold_preserved" or not pause["gaps"]):
+        return decision
+    contextual=all(g.get("contextual",False) for g in pause["gaps"])
+    strict=not any(g.get("contextual",False) for g in pause["gaps"])
+    if not contextual and not strict:
         return decision
     key = _source(board,pause["source"])
     if key[0]!=4 or pause["source"]!=pause["proposed"] or pause["reason"]!="unique_role":
@@ -352,20 +434,27 @@ def contextual_grid_recovery(decision, receipt, pause, composed, partial, matche
     fast=matches[faster[0]]
     starts=[0]+[g["end"] for g in pause["gaps"]]
     ends=[g["begin"] for g in pause["gaps"]]+[extent]
-    count=beat_count=fast_count=0
-    for start,end in zip(starts,ends):
-        def clip(ts):return ts[bisect_left(ts,start):bisect_left(ts,end)]
-        hits,train,sub=map(clip,(raw,beat,fast))
-        if (len(train)<8 or not hits or hits[0]-start>period or end-hits[-1]>period or
-                train not in (hits[::2],hits[1::2]) or not set(sub)<=set(hits) or len(sub)<.8*len(hits)):
+    if strict:
+        grid_events=observed_subdivided_halfgrid(raw,beat,fast,list(zip(starts,ends)),period,tol)
+        if (grid_events is None or pcm is None or not pair_residual_quiet(pcm,events[1],raw,rate,extent) or
+                not uniform_subdivision_energy(pcm,grid_events,beat,list(zip(starts,ends)),rate,extent)):
             return decision
-        if (any(abs(math.remainder(t-train[0],period/2))>tol for t in hits) or
-                any(abs(math.remainder(t-train[0],period))>tol for t in train) or
-                any(abs(b-a-period/2)>tol for a,b in zip(hits,hits[1:]))):
+    else:
+        grid_events=raw
+        count=beat_count=fast_count=0
+        for start,end in zip(starts,ends):
+            def clip(ts):return ts[bisect_left(ts,start):bisect_left(ts,end)]
+            hits,train,sub=map(clip,(raw,beat,fast))
+            if (len(train)<8 or not hits or hits[0]-start>period or end-hits[-1]>period or
+                    train not in (hits[::2],hits[1::2]) or not set(sub)<=set(hits) or len(sub)<.8*len(hits)):
+                return decision
+            if (any(abs(math.remainder(t-train[0],period/2))>tol for t in hits) or
+                    any(abs(math.remainder(t-train[0],period))>tol for t in train) or
+                    any(abs(b-a-period/2)>tol for a,b in zip(hits,hits[1:]))):
+                return decision
+            count+=len(hits);beat_count+=len(train);fast_count+=len(sub)
+        if (count,beat_count,fast_count)!=(len(raw),len(beat),len(fast)):
             return decision
-        count+=len(hits);beat_count+=len(train);fast_count+=len(sub)
-    if (count,beat_count,fast_count)!=(len(raw),len(beat),len(fast)):
-        return decision
     spectra={int(f[1]):list(map(float,f[2:])) for line in active_rows
              if (f:=line.split())[0]=="ACTIVE_EVENT"}
     if set(spectra)!=set(raw):
@@ -394,13 +483,15 @@ def contextual_grid_recovery(decision, receipt, pause, composed, partial, matche
         if not 2.5<=step<=12 or abs(math.log(step/round(step)))>.008:
             return decision
         stride=round(step);rival=set(projected)
+        if not rival<=set(grid_events):
+            return decision
         for start,end in zip(starts,ends):
-            observed=raw[bisect_left(raw,start):bisect_left(raw,end)]
+            observed=grid_events[bisect_left(grid_events,start):bisect_left(grid_events,end)]
             if len({i%stride for i,t in enumerate(observed) if t in rival})!=1:
                 return decision
         for half in (False,True):
             for phase in (False,True):
-                groups=[[normalized[t] for t in raw if (t>=extent//2)==half and
+                groups=[[normalized[t] for t in grid_events if (t>=extent//2)==half and
                          (t in beat_set)==phase and (t in rival)==lane] for lane in (False,True)]
                 if min(map(len,groups))<2:
                     return decision

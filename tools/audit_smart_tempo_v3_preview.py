@@ -21,13 +21,13 @@ import music_pause_trial as pauses
 import music_pause_conflict as activity
 import music_terminal_composition as composition
 
-# Exact public PR45 menu job 154983633397, Win32 and x64. Includes slot,
+# Exact public PR45 menu job 155809035844, Win32 and x64. Includes slot,
 # case, PCM16 fingerprint, scalar (six decimals), source, route, layer
 # identities and both displayed layer values (two decimals), or hold reason.
 # SHA-256 of compact JSON of the ten ordered Windows manifest SHA-256s
 # in the same commit's tests/preview_menu_matrix.py.
 MANIFESTS_SHA256 = "6b2583ea62e57bd1c85473353828b90d6b1c8fe7e0349dbe33f88369b267ee88"
-MENU_SHA256 = "3350c939b8987b4250a15ada06fbad17f2bc92163b235e608a23e0cc23845339"
+MENU_SHA256 = "d9d161f3cb1d617053b05a1763eea3aa78e14ded5faf53bc624aeb4db1425e2f"
 
 
 def compact(value):
@@ -124,7 +124,7 @@ def replay(result, proof, pcm):
     d = composition.pause_consensus(d, receipt, pause, prior, result["status"] == "partial",
                                     matches, events, rate, extent)
     d = composition.contextual_grid_recovery(d, receipt, pause, prior, result["status"] == "partial",
-                                               matches, events, rate, extent, active_rows)
+                                               matches, events, rate, extent, active_rows, pcm=pcm)
     d = composition.syncopated_clock(d, receipt, trial, pause, result["status"] == "partial",
                                      matches, events, rate, extent, pcm=pcm)
     d = composition.preview_conflicts(d, profile, pause, active, board, matches, active_rows, rate, extent)
@@ -251,7 +251,7 @@ def report(captures, args):
     if summary["x86"] != summary["x64"] or summary["x86"]["menu_sha256"] != MENU_SHA256:
         raise ValueError("preview differs from exact PR45 public native menu")
     c = summary["x86"]["counts"]
-    if (c["correct"] < 221 or c["correct"] + c["held"] != 240 or
+    if (c["correct"] < 222 or c["correct"] + c["held"] != 240 or
             c["correct_layers"] != 80 or c["non_scalar_hold"] != 80):
         raise ValueError("preview coverage or correctness regression")
 

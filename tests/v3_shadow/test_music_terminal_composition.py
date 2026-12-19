@@ -422,6 +422,85 @@ class PreviewVerification(unittest.TestCase):
         veto=dict(hold,route="grid_veto")
         self.assertEqual(check(state=veto),veto)
 
+    def test_strict_gap_subdivided_halfgrid(self):
+        from music_terminal_composition import observed_subdivided_halfgrid
+        spans=[(0,112000),(192000,384000)]
+        core=[t for t in range(800,384000,4000) if not 112000<=t<192000]
+        beat=core[::2]; fast=core[:4]+core[5:]
+        x=core[4]+2000; raw=sorted(core+[x])
+        def proof(hits,beats=beat,subs=fast):
+            return observed_subdivided_halfgrid(hits,beats,subs,spans,8000.,160.)
+        self.assertEqual(proof(raw),core)
+        self.assertIsNone(proof(core))
+        self.assertIsNone(proof([t for t in raw if t!=core[5]]))
+        self.assertIsNone(proof(sorted(core+[x+400])))
+        self.assertIsNone(proof(sorted(raw+[x+80])))
+        self.assertIsNone(proof([400]+raw))
+        self.assertIsNone(proof(sorted(raw+[144000])))
+        self.assertIsNone(proof(raw,subs=sorted(fast+[x])))
+        self.assertIsNone(proof(raw,subs=fast[:1]+fast[10:]))
+        def perturb(indices):
+            shifts={core[i]:delta for i,delta in indices}
+            return [[t+shifts.get(t,0) for t in seq] for seq in (core,beat,core)]
+        h,b,f=perturb([(3,-100),(4,100)])
+        self.assertEqual(proof(h,b,f),h)
+        h,b,f=perturb([(3,-100),(4,100),(7,-100),(8,100)])
+        self.assertIsNone(proof(h,b,f))
+
+    def test_strict_gap_quarter_attack_cannot_hide_a_distinct_compound_clock(self):
+        from music_terminal_composition import contextual_grid_recovery
+        bass=(1,8193,2); rival=(2,16385,2)
+        board={A:120.,B:240.,bass:120.,rival:80.}
+        arm=((None,"base_unchanged",board),None,None,None,False)
+        hold=dict(source=None,bpm=None,route="base")
+        witness=dict(pause(),gaps=[dict(begin=112000,end=192000)])
+        core=[t for t in range(800,384000,4000) if not 112000<=t<192000]
+        beats=core[::2];alias=core[::3];extra=core[4]+2000
+        raw=sorted(core+[extra]); fast=core[:4]+core[5:]
+        def rows(distinct=False):
+            return ["ACTIVE_EVENT "+str(t)+" "+" ".join(map(str,
+                [0,0,1,0,0,0] if distinct and t in alias else
+                [1,0,0,0,0,0] if t in beats else [0,0,0,0,0,1])) for t in raw]
+        from array import array
+        import sys
+        def physical(extra_gain=False, foreign=False, times=raw):
+            q=array("h",[0])*384000
+            for t in times:
+                gain=10000 if t in beats else 2500
+                if extra_gain and t==core[1]:gain=7000
+                for i in range(160):q[t+i]=gain if i%2 else -gain
+            if foreign:
+                t=core[1]+1600
+                for i in range(160):q[t+i]=10000 if i%2 else -10000
+            if sys.byteorder!="little":q.byteswap()
+            return q.tobytes()
+        def evaluate(candidate=alias, spectral=False, gaps=None, pcm=None):
+            frames={A:beats,B:fast,bass:beats,rival:candidate}
+            views={1:sorted(beats+[core[3]]),2:sorted(set(candidate+[core[1]])),4:raw}
+            return contextual_grid_recovery(hold,(arm,arm),witness if gaps is None else dict(witness,gaps=gaps),
+              dict(pause_gate="hold_preserved"),True,frames,views,16000,384000,rows(spectral),physical() if pcm is None else pcm)
+        self.assertEqual(evaluate(),dict(source=list(A),bpm=120.,route="pause_consensus"))
+        self.assertEqual(evaluate(spectral=True),hold)
+        self.assertEqual(evaluate(pcm=physical(extra_gain=True)),hold)
+        self.assertEqual(evaluate(pcm=physical(foreign=True)),hold)
+        # A regular rival touching the finer slot is still checked against
+        # the full observed board, not dropped from the decimation evidence.
+        from music_terminal_composition import regular_intervals, observed_subdivided_halfgrid
+        quarter_rival=[t for t in range(800,384000,10000) if not 112000<=t<192000]
+        # Avoid unbracketed endpoint extras: these are separately vetoed by the slot proof.
+        quarter_rival=[t for t in quarter_rival if (t<112000 and t<=core[27]) or
+                        (t>=192800 and t<=core[-1])]
+        quarter_raw=sorted(set(core+quarter_rival))
+        self.assertTrue(regular_intervals(quarter_rival,96.,16000,384000,allow_phase_reset=True))
+        self.assertEqual(observed_subdivided_halfgrid(quarter_raw,beats,fast,[(0,112000),(192000,384000)],8000.,160.),core)
+        board[rival]=96.
+        m={A:beats,B:fast,bass:beats,rival:quarter_rival}
+        e={1:sorted(beats+[core[3]]),2:sorted(set(quarter_rival+[core[1]])),4:quarter_raw}
+        spectral_rows=["ACTIVE_EVENT "+str(t)+" 1 0 0 0 0 0" for t in quarter_raw]
+        self.assertEqual(contextual_grid_recovery(hold,(arm,arm),witness,dict(pause_gate="hold_preserved"),True,m,e,16000,384000,spectral_rows,physical(times=quarter_raw)),hold)
+        board[rival]=80.
+        self.assertEqual(evaluate(gaps=[dict(begin=112000,end=192000,contextual=True)]),hold)
+
     def test_drift_needs_a_consistent_slope_in_each_phrase(self):
         from music_terminal_composition import opposing_drift
         def drift(a, b, delta=0):

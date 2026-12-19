@@ -282,6 +282,59 @@ def summarize_structure(arm,baseline,rows,*,reference_arm="A0"):
     print(json.dumps(report,sort_keys=True,allow_nan=False),flush=True)
     return report
 
+def strict_pause_layer_controls(binary):
+    """Negative decoded-PCM controls for strict interrupted-grid recovery.
+
+    The secondary layer is independently timed, not part of the clean
+    case's intended subdivision. These fixtures were held by the parent;
+    a superficially complete attack grid must not promote them.
+    """
+    from array import array
+    import random
+    import sys
+    cases = {c[0]: c for c in matrix.cases()}
+    controls = (
+        ("smooth", "m1_0556", 1.5, 0., .18),
+        ("smooth", "m1_0556", 1.5, .25, .32),
+        ("smooth", "m1_0558", 1.5, 0., .18),
+        ("smooth", "m1_0558", 1.5, .25, .18),
+        ("short", "m1_0556", 1.5, 0., .18),
+        ("short", "m1_0556", 1.5, .5, .32),
+        ("short", "m1_0558", 2.5, 0., .18),
+        ("noise", "m1_0556", 2.5, .5, .18),
+        ("noise", "m1_0558", 2.5, 0., .18),
+    )
+    for shape, cid, ratio, phase, gain in controls:
+        case = cases[cid]
+        pcm = array("h")
+        pcm.frombytes(matrix.render(case))
+        if sys.byteorder != "little":
+            pcm.byteswap()
+        rng = random.Random(3232)
+        period = 60. / case[2]
+        t = .12 + case[3] * .013 + period * phase
+        length = 720 if shape == "smooth" else 480
+        while t < 24:
+            if not 8 <= t < 12:
+                start = round(t * matrix.RATE)
+                for j in range(min(length, matrix.FRAMES - start)):
+                    u = j / length
+                    envelope = math.sin(math.pi * u)**2 if shape == "smooth" else math.exp(-5*u)
+                    tone = (rng.uniform(-1, 1) if shape == "noise" else
+                            .75*math.sin(2*math.pi*2200*j/matrix.RATE) +
+                            .25*math.sin(2*math.pi*835*j/matrix.RATE))
+                    pcm[start+j] = round(max(-32768, min(32767, pcm[start+j]+32767*gain*envelope*tone)))
+            t += period * ratio
+        if sys.byteorder != "little":
+            pcm.byteswap()
+        result = subprocess.run([str(binary)], input=pcm.tobytes(), capture_output=True,
+                                check=True, timeout=90)
+        lines = [line for line in result.stdout.splitlines() if line.startswith(b"PREVIEW ")]
+        if result.stderr or lines != [b"PREVIEW base HOLD"]:
+            raise ValueError(f"strict pause independent layer promoted: {shape}, {cid}, {ratio}, {phase}, {gain}, {lines}")
+    print(f"STRICT_PAUSE_LAYER_CONTROLS {len(controls)}/{len(controls)} PASS")
+
+
 def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm):
     baseline=project(original,stress)
     summarize("A0",baseline,baseline,baseline_seconds)
@@ -319,6 +372,7 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm):
                 active_conflict.evaluate_controls(binary,capture,jobs,projected,arm="R03",baseline=r01_controls)
                 role_controls.summarize(r01_new_controls,role_controls.evaluate(binary,capture,jobs,True))
             if arm=="R01":
+                strict_pause_layer_controls(binary)
                 from music_pulse_research import summarize_terminal_grid
                 summarize_terminal_grid("R01","original",[x[5] for x in rows])
                 summarize_terminal_grid("R01","prospective",[x[3] for x in prospective_rows])
