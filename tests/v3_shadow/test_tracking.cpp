@@ -1,0 +1,18 @@
+#include "rhythm_structure.hpp"
+#include <iostream>
+using namespace smart_tempo::rhythm_r3;
+static unsigned count=0;
+static void check(bool b,const char* s){if(!b)throw std::runtime_error(s);++count;std::cout<<"PASS "<<s<<'\n';}
+template<class F> void reject(F f,const char* s){bool ok=false;try{f();}catch(const std::invalid_argument&){ok=true;}check(ok,s);}
+static ResearchResult uniform(std::uint64_t id,Frame begin=0){ResearchResult r;r.observations.push_back({{id,1},{begin,begin+6000}});r.onsets.emplace_back();std::vector<Frame> b;for(unsigned i=0;i<12;++i){Frame x=begin+100+i*500;b.push_back(x);r.onsets[0].push_back({x,i%3==0?1.:.2,{}});}r.pulses.push_back({{id,2},{id,1},120,1,1,1,b});return r;}
+int main(){try{
+ auto g=uniform(1);auto q=uniform(2);auto e=measure(g.pulses[0],g.onsets[0],{0,6000},1000);check(e.score>.99&&e.phase_coherence>.99,"coherent observed grid");check(e.fourier>.99,"Fourier circular response");
+ auto p=g.pulses[0];p.matched[1]++;reject([&]{measure(p,g.onsets[0],{0,6000},1000);},"fabricated onset rejected");p=g.pulses[0];p.matched[1]=p.matched[0];reject([&]{measure(p,g.onsets[0],{0,6000},1000);},"duplicate onset rejected");p=g.pulses[0];p.bpm=std::numeric_limits<double>::quiet_NaN();reject([&]{measure(p,g.onsets[0],{0,6000},1000);},"NaN tempo rejected");
+ auto duplicate=q.pulses[0];duplicate.id.serial=3;q.pulses.push_back(duplicate);auto global_duplicate=g.pulses[0];global_duplicate.id.serial=3;g.pulses.push_back(global_duplicate);
+ std::vector<LocalSlice> l{{{1,1},{0,6000},q}};auto t=track(g,l,0,1000);check(t.status==Track::Status::stable&&t.stable_source==std::optional<Identity>({1,2}),"stable first exact source");check(t.choices[0].source==std::optional<Identity>({2,2}),"local exact source");validate_track(t,g,l,1000);check(true,"terminal replay");auto bad=t;bad.stable_source=Identity{1,3};reject([&]{validate_track(bad,g,l,1000);},"equal BPM global identity mutation rejected");bad=t;bad.choices[0].source=Identity{2,3};reject([&]{validate_track(bad,g,l,1000);},"equal BPM local identity mutation rejected");bad=t;bad.segments[0].beats[0]++;reject([&]{validate_track(bad,g,l,1000);},"beat mutation rejected");auto badl=l;badl[0].analysis.pulses[0].observation={9,1};reject([&]{track(g,badl,0,1000);},"wrong local parent rejected");badl=l;badl[0].analysis.pulses[1].id=badl[0].analysis.pulses[0].id;reject([&]{track(g,badl,0,1000);},"duplicate local source rejected");
+ auto badg=g;badg.pulses[1].id=badg.pulses[0].id;reject([&]{track(badg,l,0,1000);},"duplicate global source rejected");p=g.pulses[0];p.matched.back()=6000;reject([&]{measure(p,g.onsets[0],{0,6000},1000);},"outside support rejected");
+ auto meters=accent_cycles(g,t,1000);auto triple=std::find_if(meters.begin(),meters.end(),[](auto m){return m.beats_per_cycle==3;});check(triple!=meters.end()&&triple->cross_validated_r2>.99&&triple->accent_phase==0,"three-beat accent recurrence");check(change_brackets(t).empty(),"no invented change");
+ auto empty=g;empty.pulses.clear();empty.onsets[0].clear();auto silent=l;silent[0].analysis.pulses.clear();silent[0].analysis.onsets[0].clear();check(track(empty,silent,0,1000).status==Track::Status::insufficient,"no pulse no selection");check(track(g,{},0,1000).status==Track::Status::insufficient,"no windows no selection");
+ check(t.stats&&t.stats->interval_count==11&&t.stats->mean_rate_bpm==120,"observed interval statistics");check(t.coverage==1&&t.stats->covered_interval_fraction<1,"window coverage distinct from interval coverage");
+ std::cout<<"TOTAL "<<count<<'/'<<count<<'\n';return 0;
+ }catch(const std::exception& e){std::cerr<<"FAIL "<<e.what()<<'\n';return 1;}}

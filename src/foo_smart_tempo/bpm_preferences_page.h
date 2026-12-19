@@ -27,10 +27,7 @@ class bpm_preferences_page : public preferences_page_instance,
                              public CDialogImpl<bpm_preferences_page> {
 public:
   static uint64_t NextImportInstanceNonce();
-  explicit bpm_preferences_page(preferences_page_callback::ptr callback)
-      : m_callback(callback),
-        m_importInstanceNonce(NextImportInstanceNonce()),
-        m_list_is_dirty(false) {}
+  explicit bpm_preferences_page(preferences_page_callback::ptr callback);
   ~bpm_preferences_page() override;
 
   enum { IDD = IDD_BPM_PREFERENCES };
@@ -163,12 +160,14 @@ private:
 
   const preferences_page_callback::ptr m_callback;
   CTabCtrl m_tabs;
+  class bpm_pref_page_v3;
   class bpm_pref_page_tagging;
   class bpm_pref_page_algo;
   class bpm_pref_page_genres;
   friend class bpm_pref_page_tagging;
   friend class bpm_pref_page_algo;
   friend class bpm_pref_page_genres;
+  std::unique_ptr<bpm_pref_page_v3> m_pageV3;
   std::unique_ptr<bpm_pref_page_tagging> m_pageTagging;
   std::unique_ptr<bpm_pref_page_algo> m_pageAlgo;
   std::unique_ptr<bpm_pref_page_genres> m_pageGenres;

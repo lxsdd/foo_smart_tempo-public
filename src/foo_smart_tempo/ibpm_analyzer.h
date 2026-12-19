@@ -6,6 +6,7 @@
 // clang-format on
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -106,6 +107,17 @@ public:
         }
     };
 
+    // V3 keeps the measured source inventory separate from the previous
+    // MIR ranking, confidence and write-selection model.
+    struct V3ReviewCandidate {
+        enum class Role { candidate, selected, layer_a, layer_b };
+        double bpm = 0.;
+        unsigned view = 0;
+        std::uint64_t analysis = 0, serial = 0;
+        size_t matched = 0, observed = 0;
+        Role role = Role::candidate;
+    };
+
     struct Diagnostics {
         double       confidence   = 0.0;  ///< 0..100
         pfc::string8 method;
@@ -114,6 +126,7 @@ public:
         pfc::string8 decision_class;
         pfc::string8 decision_note;
         std::vector<MeasuredBpmCandidate> measured_bpm_candidates;
+        std::vector<V3ReviewCandidate> v3_review_candidates;
         bool         is_uncertain = false;
         bool         suppress_write = false;
     };

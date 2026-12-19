@@ -28,13 +28,16 @@ void bpm_contextmenu_item::get_item_name(unsigned p_index, pfc::string_base & p_
 	switch (p_index)
 	{
 	    case mnuAutoAnalysis:
-		    p_out = "Smart Tempo Analysis";
+		    p_out = "Legacy analysis (tagging)";
 			break;
 		case mnuBatchDryRun:
-			p_out = "Analyze selected tracks (no tag writes)";
+			p_out = "Legacy analysis (read-only)";
+			break;
+		case mnuV3Preview:
+			p_out = "Analyze with Smart Tempo V3 (read-only)";
 			break;
 		case mnuMeasuredCandidates:
-			p_out = "Measured BPM candidates";
+			p_out = "Legacy measured BPM candidates";
 			break;
 		case mnuManualAnalysis:
 			p_out = "Manually tap BPM for current track";
@@ -59,6 +62,9 @@ void bpm_contextmenu_item::context_command(unsigned p_index, metadb_handle_list_
 			break;
 		case mnuBatchDryRun:
 			run_batch_dry_run(p_data);
+			break;
+		case mnuV3Preview:
+			run_v3_preview(p_data);
 			break;
 		case mnuMeasuredCandidates:
 			run_measured_candidate_analysis(p_data);
@@ -85,6 +91,8 @@ GUID bpm_contextmenu_item::get_item_guid(unsigned p_index)
 			return guid_auto_bpm;
 		case mnuBatchDryRun:
 			return guid_batch_dry_run_bpm;
+		case mnuV3Preview:
+			return guid_v3_preview_bpm;
 		case mnuMeasuredCandidates:
 			return guid_measured_bpm_candidates;
 		case mnuManualAnalysis:
@@ -105,13 +113,16 @@ bool bpm_contextmenu_item::get_item_description(unsigned p_index, pfc::string_ba
 	switch (p_index)
 	{
 	    case mnuAutoAnalysis:
-	        p_out = "Run Smart Tempo analysis for the selected tracks.";
+	        p_out = "Run the previous MIR and metadata-routing engine; existing tag settings apply.";
 			break;
 		case mnuBatchDryRun:
-			p_out = "Analyze multiple tracks without tag writes, playlist edits or candidate selection updates.";
+			p_out = "Analyze with the previous engine without tag writes or playlist edits.";
+			break;
+		case mnuV3Preview:
+			p_out = "Analyze complete local audio with V3, independent of genre and existing tags. Review measured BPM, multiple pulses and holds without changing tags or playlists.";
 			break;
 		case mnuMeasuredCandidates:
-			p_out = "Analyze one selected track and open its measured BPM candidates for inspection.";
+			p_out = "Inspect measured candidates from the previous engine, not the V3 engine.";
 			break;
 		case mnuManualAnalysis:
 			p_out = "Manually tap the BPM of the selected track.";
@@ -146,6 +157,12 @@ void bpm_contextmenu_item::run_batch_dry_run(
 	if (thread->start()) {
 		thread.release();
 	}
+}
+
+void bpm_contextmenu_item::run_v3_preview(metadb_handle_list_cref p_data)
+{
+	auto thread = std::make_unique<bpm_auto_analysis_thread>(p_data, false, true, true);
+	if (thread->start()) thread.release();
 }
 
 void bpm_contextmenu_item::run_measured_candidate_analysis(
