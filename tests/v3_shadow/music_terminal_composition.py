@@ -1135,6 +1135,7 @@ def persistent_high_attacks(pcm, rate, beats, period):
                  for i in range(max(2, start), start+hop))
              for start in range(0, len(samples)-hop+1, hop)]
     floor = median(power)
+    peak_power = max(power, default=0)
     # Search for phase-coherent upper-band waveforms even when the attack
     # falls outside both beat roles. Require repetition at a fractional
     # lag within each half, not just a single coincident transient.
@@ -1148,7 +1149,7 @@ def persistent_high_attacks(pcm, rate, beats, period):
             end = start+lag+width+hop
             if end >= len(samples) or start-last < period*.4:
                 continue
-            if power[i] < max(25*floor, .003*peak) or power[i] != max(power[i-3:i+4]):
+            if power[i] <= max(25*floor, .003*peak_power) or power[i] != max(power[i-3:i+4]):
                 continue
             if start < len(samples)//2 <= end:
                 continue

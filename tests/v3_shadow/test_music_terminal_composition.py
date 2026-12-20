@@ -14,6 +14,17 @@ D = (4, 32769, 3) # same BPM as A, deliberately distinct source
 BOARD = {A: 72., B: 144., C: 72., D: 72.}
 
 
+class FractionalLagTest(unittest.TestCase):
+    def test_repeated_displaced_transient_in_both_halves(self):
+        from music_terminal_composition import persistent_high_attacks
+        from struct import pack_into
+        pcm = bytearray(16000 * 12 * 2)
+        beats = list(range(0, 16000 * 12, 8000))
+        for t in range(2000, 16000 * 12, 12000):
+            pack_into("<h", pcm, 2*t, 12000)
+        self.assertTrue(persistent_high_attacks(bytes(pcm), 16000, beats, 8000))
+
+
 def profile(anchor):
     return {"incumbent":list(anchor),"candidates":[{"source":list(k),"bpm":b}
             for k,b in BOARD.items() if k[0]==anchor[0]]}
