@@ -112,6 +112,33 @@ def bass_trial(board, matches, bass, rate, extent):
                 proposed=best >= .8 and best-rival >= .1)
 
 
+def shadow_signature(row):
+    probe = row.get("bass_trial")
+    if not probe or not probe["proposed"]:
+        return "absent"
+    flags = probe["guards"]
+    if len(flags) != 4 or any(type(v) is not bool for v in flags):
+        raise ValueError("invalid shadow flags")
+    return "".join(str(int(v)) for v in flags)
+
+
+def shadow_delta(row):
+    if row["scalar"] is not None or row["layers"] is not None:
+        return "existing"
+    signature = shadow_signature(row)
+    if signature == "absent":
+        return signature
+    if row["route"] != "base":
+        return "protected_route"
+    if signature[0] == "1":
+        return "layer"
+    if signature[2] == "0":
+        return "missing_subdivision"
+    if signature[3] == "1":
+        return "accent"
+    return "competing_clock" if signature[1] == "1" else "unopposed"
+
+
 def replay(result, proof, pcm):
     e = result["preview_evidence"]
     if (type(e) is not dict or set(e) != {"schema", "route", "scalar", "layers", "rows"} or
@@ -168,6 +195,10 @@ def replay(result, proof, pcm):
     d = composition.restart_guard(d, board, events, rate)
     row = verify_decision(e, d, receipt[1][3], matches)
     row['bass_trial'] = bass_trial(board, matches, events[1], rate, extent)
+    probe = row["bass_trial"]
+    if probe and probe["proposed"]:
+        from v3_shadow_bass_probe import bass_guards
+        probe["guards"] = bass_guards(probe, receipt, matches, events, rate, extent, pcm)
     row.update(status=result["status"], reason=result["reason"],
                active_regions=active["active_regions"], flux_events=active["pcm_flux_events"])
     if row["scalar"] is None and row["layers"] is None:
@@ -287,7 +318,17 @@ def report(captures, args):
                "qualification_sha": args.qualification_sha, "run": args.run_id, "attempt": args.attempt}
     for c in captures:
         print("V3_PREVIEW_CAPTURE=" + compact({**c, **{a: {k: v for k, v in c[a].items() if k not in ("held_board", "bass_trial")} for a in ("x86", "x64")}}))
+    for c in captures:
+        left, right = c["x86"], c["x64"]
+        if (shadow_signature(left) != shadow_signature(right) or
+                shadow_delta(left) != shadow_delta(right)):
+            raise ValueError("shadow guard architecture mismatch")
+        if shadow_signature(left) != "absent":
+            a, b = left["bass_trial"], right["bass_trial"]
+            if a["source"] != b["source"] or abs(a["bpm"]-b["bpm"]) > 1e-6:
+                raise ValueError("shadow source architecture mismatch")
     for arch in ("x86", "x64"):
+        delta = Counter()
         menu, counts, families = [], Counter(), defaultdict(Counter)
         cases = [case for i in range(10) for case in bridge.shard_cases(i)]
         for i, c in enumerate(captures):
@@ -296,6 +337,12 @@ def report(captures, args):
             menu.append([c["shard"], c["slot"], c["case"], c["pcm16"], *menu_fields(c[arch])])
             outcome = classify(cases[i], c[arch])
             probe = c[arch]["bass_trial"]
+            disposition = shadow_delta(c[arch])
+            delta[outcome, disposition] += 1
+            if outcome == "held" or disposition in ("unopposed", "competing_clock"):
+                print("V3_SHADOW_DELTA=" + compact(dict(arch=arch, case=c["case"],
+                      family=cases[i][1], original=outcome, disposition=disposition,
+                      guards=shadow_signature(c[arch]), route=c[arch]["route"])))
             if probe and (probe["proposed"] or outcome == "held"):
                 refs = bridge.matrix.reference(cases[i])
                 hit = len(refs) == 1 and abs(probe["bpm"]-refs[0]) <= bridge.matrix.TOLERANCE
@@ -308,6 +355,9 @@ def report(captures, args):
                       family=cases[i][1], target=target, route=c[arch]["route"], **detail)))
             counts[outcome] += 1
             families[cases[i][1]][outcome] += 1
+        if sum(delta.values()) != 400:
+            raise ValueError('incomplete shadow audit')
+        print('V3_SHADOW_COUNTS', arch, sorted(delta.items()))
         summary[arch] = {"menu_sha256": digest(menu), "counts": counts, "families": families}
     summary["probe_resources"] = {arch: resource_summary(captures, arch) for arch in ("x86", "x64")}
     print("V3_PREVIEW_SUMMARY=" + compact(summary))

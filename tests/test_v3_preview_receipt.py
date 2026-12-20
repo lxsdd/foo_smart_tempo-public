@@ -10,6 +10,21 @@ import audit_smart_tempo_v3_preview as preview
 
 
 class PreviewReceipt(unittest.TestCase):
+    def test_shadow_partition(self):
+        from itertools import product
+        from v3_shadow_bass_probe import bass_guards
+        for flags in product((False, True), repeat=4):
+            row = dict(scalar=None, layers=None, route="base",
+                       bass_trial=dict(proposed=True, guards=flags))
+            self.assertEqual(preview.shadow_delta(row) == "unopposed",
+                             flags == (False, False, True, False))
+            row["route"] = "protected"
+            self.assertEqual(preview.shadow_delta(row), "protected_route")
+            row["layers"] = [[1], [2]]
+            self.assertEqual(preview.shadow_delta(row), "existing")
+        with self.assertRaises(ValueError):
+            preview.shadow_signature(dict(bass_trial=dict(proposed=True, guards=[0]*4)))
+
     def test_post_score_direct_alias_and_empty_board(self):
         rows = [([4, 1, 0], 60., 99), ([1, 2, 0], 120.125, 9),
                 ([1, 3, 0], 120., 8), ([2, 4, 0], 120.25, 10)]
