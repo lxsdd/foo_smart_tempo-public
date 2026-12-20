@@ -1165,6 +1165,17 @@ def persistent_high_attacks(pcm, rate, beats, period):
                 continue
             index = round((t-role[0])/period)
             rows.append((index, 2*t >= len(samples), sum(power[i-12:i+21])))
+        # Subdivisions need not inherit alternating kick/snare roles.
+        if role is not beats:
+            for stride in (3, 5):
+                for phase in range(stride):
+                    def repeated(late):
+                        hits = [v for k,h,v in rows if h == late and k%stride == phase]
+                        rest = [v for k,h,v in rows if h == late and k%stride != phase]
+                        return (len(hits) >= 2 and len(rest) >= 4 and
+                                median(hits) > 2*max(median(rest), 33*floor))
+                    if repeated(False) and repeated(True):
+                        return True
         # A competing clock must lift the same phase against same-role
         # controls, without contaminating its baseline with that phase.
         for stride in (3, 5):
