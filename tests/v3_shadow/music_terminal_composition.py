@@ -1122,8 +1122,9 @@ def score_preview(row):
 
 
 def persistent_high_attacks(pcm, rate, beats, period):
-    """Shadow: high-band decay relative to the measured onset, including coincident attacks."""
+    """Shadow: compare offbeat timbre against its own recurring role, not absolute decay."""
     from array import array
+    from statistics import median
     import sys
     samples = array("h")
     samples.frombytes(pcm)
@@ -1133,17 +1134,25 @@ def persistent_high_attacks(pcm, rate, beats, period):
     power = [sum((samples[i]-2*samples[i-1]+samples[i-2])**2
                  for i in range(max(2, start), start+hop))
              for start in range(0, len(samples)-hop+1, hop)]
-    floor = sorted(power)[len(power)//2]
-    peak = max(power)
-    counts = [0, 0]
-    for i in range(6, len(power)-12):
-        if power[i] <= max(32*floor, .01*peak) or power[i] != max(power[i-6:i+7]):
+    floor = median(power)
+    tails = []
+    for a, b in zip(beats, beats[1:]):
+        if abs(b-a-period) > .05*period:
             continue
-        # Reject isolated spikes: require sustained excess across adjacent bins.
-        tail = [max(0., v-floor) for v in power[i+5:i+10]]
-        if sorted(tail)[2] > max(3*floor, .006*power[i]):
-            counts[int(2*i >= len(power))] += 1
-    return min(counts) >= 2
+        mid = round((a+b)/(2*hop))
+        if mid < 20 or mid+25 >= len(power):
+            continue
+        peak = max(range(mid-12,mid+13), key=power.__getitem__)
+        if power[peak] <= 16*floor:
+            continue
+        tails.append((mid, sum(max(0,v-floor) for v in power[peak+4:peak+14])))
+    if len(tails) < 8:
+        return True
+    typical = median(v for _,v in tails)
+    threshold = max(4*typical, 20*floor)
+    # A recurrent second timbre must persist on both sides of the excerpt.
+    return all(any(v > threshold and (2*t >= len(power)) == late for t,v in tails)
+               for late in (False, True))
 
 
 def bass_guards(bass, receipt, matches, events, rate, extent, pcm):
