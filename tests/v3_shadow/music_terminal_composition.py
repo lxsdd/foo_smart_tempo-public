@@ -1136,25 +1136,35 @@ def persistent_high_attacks(pcm, rate, beats, period):
              for start in range(0, len(samples)-hop+1, hop)]
     floor = median(power)
     peak_power = max(power, default=0)
-    # Shadow: non-tonal bursts need not repeat their waveform. Look for
-    # recurring energy away from both main beats and subdivisions, folding
-    # phase at half-period to follow odd multiples of the subdivision.
+    # Shadow ablation: a repeated off-grid phase alone can be a regular
+    # embellishment. Require an actual fractional-lag pair in each half.
+    # First differences retain pitched attacks under broadband noise.
     if beats and period > 0:
+        edge = [sum((samples[j]-samples[j-1])**2
+                    for j in range(max(1, i*hop), (i+1)*hop))
+                for i in range(len(power))]
         half_grid = period / (2*hop)
         origin = beats[0]/hop
-        phases = [[], []]
-        for i in range(6, len(power)-6):
-            if power[i] <= 25*floor or power[i] != max(power[i-5:i+6]):
-                continue
+        attacks = [[], []]
+        for i in range(8, len(edge)-5):
             phase = (i-origin) % half_grid
             if min(phase, half_grid-phase) <= max(10, .12*half_grid):
                 continue
-            phases[int(2*i >= len(power))].append((i, phase))
-        for _, center in phases[0]:
-            def recurrent(rows):
-                hits = [i for i, phase in rows if abs(phase-center) <= 5]
-                return len(hits) >= 2 and hits[-1]-hits[0] > half_grid
-            if all(recurrent(rows) for rows in phases):
+            if edge[i] != max(edge[i-5:i+6]):
+                continue
+            if sum(edge[i:i+4]) <= 4*max(1, sum(edge[i-8:i-4])):
+                continue
+            attacks[int(2*i >= len(edge))].append(i)
+        from bisect import bisect_left
+        for stride in (3, 5):
+            def paired(rows):
+                for i in rows:
+                    target = i+stride*half_grid
+                    j = bisect_left(rows, target-5)
+                    if j < len(rows) and rows[j] <= target+5:
+                        return True
+                return False
+            if all(paired(rows) for rows in attacks):
                 return True
     # Search for phase-coherent upper-band waveforms even when the attack
     # falls outside both beat roles. Require repetition at a fractional
