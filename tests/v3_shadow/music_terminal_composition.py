@@ -1135,6 +1135,38 @@ def persistent_high_attacks(pcm, rate, beats, period):
                  for i in range(max(2, start), start+hop))
              for start in range(0, len(samples)-hop+1, hop)]
     floor = median(power)
+    # Search for phase-coherent upper-band waveforms even when the attack
+    # falls outside both beat roles. Require repetition at a fractional
+    # lag within each half, not just a single coincident transient.
+    for factor in (1.5, 2.5):
+        lag = round(period*factor)
+        width = 8*hop
+        votes = [0, 0]
+        last = -width
+        for i in range(4, len(power)-10):
+            start = (i-2)*hop
+            end = start+lag+width+hop
+            if end >= len(samples) or start-last < period*.4:
+                continue
+            if power[i] < max(25*floor, .003*peak) or power[i] != max(power[i-3:i+4]):
+                continue
+            if start < len(samples)//2 <= end:
+                continue
+            def high(t):
+                return [samples[j]-2*samples[j-1]+samples[j-2] for j in range(t,t+width)]
+            u = high(start)
+            norm = sum(x*x for x in u)
+            if not norm:
+                continue
+            for delta in range(-2,3):
+                v = high(start+lag+delta)
+                other = sum(x*x for x in v)
+                if other and sum(x*y for x,y in zip(u,v)) > .8*math.sqrt(norm*other):
+                    votes[int(2*start >= len(samples))] += 1
+                    last = start
+                    break
+            if min(votes) >= 2:
+                return True
     tails = []
     for a, b in zip(beats, beats[1:]):
         if abs(b-a-period) > .05*period:
