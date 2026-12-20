@@ -504,7 +504,7 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
         bass = composition.bass_trial(receipt[0][0][2], frames, views[1], matrix.RATE, matrix.FRAMES)
         if bass and bass["proposed"] and expected_preview["bpm"] is None:
             bass["guards"] = composition.bass_guards(
-                bass, receipt, frames, views, matrix.RATE, matrix.FRAMES)
+                bass, receipt, frames, views, matrix.RATE, matrix.FRAMES, pcm)
     elif preview is not None or partial is not None:
         raise ValueError("unexpected preview arm")
     density=None

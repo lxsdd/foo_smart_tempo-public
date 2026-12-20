@@ -1121,7 +1121,37 @@ def score_preview(row):
     return before, after
 
 
-def bass_guards(bass, receipt, matches, events, rate, extent):
+def persistent_high_attacks(pcm, rate, beats, period):
+    """Shadow: recurrent upper-band energy beyond the short subdivision attack."""
+    from array import array
+    from bisect import bisect_left
+    import sys
+    samples = array("h")
+    samples.frombytes(pcm)
+    if sys.byteorder != "little":
+        samples.byteswap()
+    hop = rate // 200
+    # Second differences attenuate low-frequency fundamentals.
+    power = [sum((samples[i]-2*samples[i-1]+samples[i-2])**2
+                 for i in range(max(2, start), start+hop))
+             for start in range(0, len(samples)-hop+1, hop)]
+    floor = sorted(power)[len(power)//2]
+    peak = max(power, default=0)
+    counts = [0, 0]
+    for i in range(4, len(power)-4):
+        if power[i] <= max(16*floor, .02*peak) or power[i] != max(power[i-3:i+4]):
+            continue
+        if sum(power[i+2:i+5]) <= max(12*floor, .015*power[i]):
+            continue
+        t = i*hop
+        k = bisect_left(beats,t)
+        if any(abs(t-b) < .08*period for b in beats[max(0,k-1):k+1]):
+            continue
+        counts[int(2*t >= len(samples))] += 1
+    return min(counts) >= 2
+
+
+def bass_guards(bass, receipt, matches, events, rate, extent, pcm):
     """Shadow ablation only. Compare independent clock veto and local subdivisions."""
     from bisect import bisect_left
     board = receipt[0][0][2]
@@ -1144,7 +1174,8 @@ def bass_guards(bass, receipt, matches, events, rate, extent):
             half[1] += 1
     return (bool(receipt[1][3]),
             independent_compound_clock(board, matches, key, rate, extent),
-            all(n >= 4 and hits >= .8*n for n, hits in halves))
+            all(n >= 4 and hits >= .8*n for n, hits in halves),
+            persistent_high_attacks(pcm, rate, beat, period))
 
 
 def summarize_bass(corpus, rows):
