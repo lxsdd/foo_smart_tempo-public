@@ -469,7 +469,8 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     views={}
     clock=None
     if late_rows is not None and not role_context_expected and (
-            receipt[0][0][0] is not None or trial is not None and trial['strict'] is not None):
+            receipt[0][0][0] is not None or trial is not None and trial['strict'] is not None or
+            receipt[1][1] is not None):
         clock=list(map(int,pause_rows[1].split()[2:]))
     frames=composition.admit_spectral_frames(frame_rows,receipt[0][0][2],active,active_rows,
                                               frames=matrix.FRAMES,preview_clock=clock,views=views)
@@ -495,6 +496,8 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
             receipt[0][0][2],frames,active_rows,matrix.RATE,matrix.FRAMES)
         expected_preview=composition.band_conflict(expected_preview,receipt[0][0][2],frames,
             views,matrix.RATE,matrix.FRAMES,active_rows if active["active_regions"] else None)
+        expected_preview=composition.promoted_layer_conflict(expected_preview,receipt[0][0][2],frames,
+            views,matrix.RATE,matrix.FRAMES,pcm)
         expected_preview=composition.guard_phrases(expected_preview,receipt[0][0][2],frames,
             views,matrix.RATE,matrix.FRAMES)
         expected_preview=composition.restart_guard(expected_preview,receipt[0][0][2],views,matrix.RATE)

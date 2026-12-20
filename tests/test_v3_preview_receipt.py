@@ -122,6 +122,8 @@ class PreviewReceipt(unittest.TestCase):
         self.assertLess(replay.index("composition.syncopated_clock"), replay.index("composition.preview_conflicts"))
         strict_pause = replay.split("composition.contextual_grid_recovery(", 1)[1].split("composition.syncopated_clock", 1)[0]
         self.assertIn("matches, events, rate, extent, active_rows, pcm=pcm)", strict_pause)
+        conflict = replay.split("d = composition.band_conflict(", 1)[1].split("d = composition.guard_phrases(", 1)[0]
+        self.assertEqual(conflict.count("d = composition.promoted_layer_conflict(d, board, matches, events, rate, extent, pcm)"), 1)
         syncopation = replay.split("composition.syncopated_clock(", 1)[1].split("composition.preview_conflicts", 1)[0]
         self.assertIn("matches, events, rate, extent, pcm=pcm)", syncopation)
         self.assertIn("preview_receipt::write", patch)

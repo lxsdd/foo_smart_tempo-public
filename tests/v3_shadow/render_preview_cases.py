@@ -10,6 +10,7 @@ import music_matrix as original
 import music_prospective_matrix as prospective
 from music_pause_conflict import mute
 from music_role_controls import ACCENT_CASES, accent_pcm
+from music_frontend_trial import displaced_compound_pcm
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from generate_synthetic_bpm_reference import event_times
@@ -199,6 +200,10 @@ def main(root):
     first = start + len(continuous) + len(metrical) + len(restarts)
     for i, (args, digest) in enumerate(phrases, first):
         write_case(root / f"audio-{i}", interrupted_pcm(*args), digest, 1, 16000, args[1] * 16000)
+
+    single, mixed = displaced_compound_pcm()
+    write_case(root / "audio-37", mixed, "b6a02a5f31f2e75a50bf5d6bd80dce41af67595a0910560345899a8ce50b6450", 1, 16000, 384000)
+    write_case(root / "audio-38", single, "0f14467feab7d76bd11e9cae4e5a4efeabf8e6f7e546e4fb97694e68c0bd5485", 1, 16000, 384000)
 
 
 if __name__ == "__main__":

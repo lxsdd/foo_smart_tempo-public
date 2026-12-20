@@ -335,6 +335,49 @@ def strict_pause_layer_controls(binary):
     print(f"STRICT_PAUSE_LAYER_CONTROLS {len(controls)}/{len(controls)} PASS")
 
 
+def displaced_compound_pcm():
+    """Fixed public synthetic 5:2 fixture and unmodified control."""
+
+    from array import array
+    import sys
+    case = matrix.cases()[236]
+    original = matrix.render(case)
+    samples = array("h")
+    samples.frombytes(original)
+    if sys.byteorder != "little":
+        samples.byteswap()
+    period = 60. / case[2]
+    t = .125 * period + .093
+    while t < 24:
+        start = round(t * matrix.RATE)
+        for j in range(min(720, matrix.FRAMES-start)):
+            envelope = .50 * math.sin(math.pi*j/720)**2
+            tone = (.75*math.sin(2*math.pi*2200*j/matrix.RATE) +
+                    .25*math.sin(2*math.pi*835*j/matrix.RATE))
+            samples[start+j] = round(max(-32768,min(32767,samples[start+j]+32767*envelope*tone)))
+        t += 2.5 * period
+    if sys.byteorder != "little":
+        samples.byteswap()
+    mixed = samples.tobytes()
+    if hashlib.sha256(mixed).hexdigest() != "b6a02a5f31f2e75a50bf5d6bd80dce41af67595a0910560345899a8ce50b6450":
+        raise ValueError("displaced compound input identity")
+    return original, mixed
+
+
+def displaced_compound_control(binary, analyze_pcm):
+    """Only PCM reaches the engine; selection and scoring remain separate."""
+    case = matrix.cases()[236]
+    original, mixed = displaced_compound_pcm()
+    for pcm, layered in ((original, False), (mixed, True)):
+        row = analyze_pcm(binary, pcm, case)[-1]["verified_preview"]
+        if layered:
+            if row["bpm"] is not None or row["route"] != "cross_band_layers":
+                raise ValueError("displaced independent clock promoted")
+        elif row["bpm"] is None or abs(row["bpm"]-case[2]) > matrix.TOLERANCE:
+            raise ValueError("displaced compound veto rejected single clock")
+    print("DISPLACED_COMPOUND_CONTROL 2/2 PASS")
+
+
 def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm):
     baseline=project(original,stress)
     summarize("A0",baseline,baseline,baseline_seconds)
@@ -373,6 +416,7 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm):
                 role_controls.summarize(r01_new_controls,role_controls.evaluate(binary,capture,jobs,True))
             if arm=="R01":
                 strict_pause_layer_controls(binary)
+                displaced_compound_control(binary, analyze_pcm)
                 from music_pulse_research import summarize_terminal_grid
                 summarize_terminal_grid("R01","original",[x[5] for x in rows])
                 summarize_terminal_grid("R01","prospective",[x[3] for x in prospective_rows])

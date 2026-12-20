@@ -21,7 +21,7 @@ import music_pause_trial as pauses
 import music_pause_conflict as activity
 import music_terminal_composition as composition
 
-# Exact public PR45 menu job 155809035844, Win32 and x64. Includes slot,
+# Exact public PR45 menu job 155987827191, Win32 and x64. Includes slot,
 # case, PCM16 fingerprint, scalar (six decimals), source, route, layer
 # identities and both displayed layer values (two decimals), or hold reason.
 # SHA-256 of compact JSON of the ten ordered Windows manifest SHA-256s
@@ -130,6 +130,7 @@ def replay(result, proof, pcm):
     d = composition.preview_conflicts(d, profile, pause, active, board, matches, active_rows, rate, extent)
     d = composition.band_conflict(d, board, matches, events, rate, extent,
                                   active_rows if active["active_regions"] else None)
+    d = composition.promoted_layer_conflict(d, board, matches, events, rate, extent, pcm)
     d = composition.guard_phrases(d, board, matches, events, rate, extent)
     d = composition.restart_guard(d, board, events, rate)
     row = verify_decision(e, d, receipt[1][3], matches)
