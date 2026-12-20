@@ -468,9 +468,7 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
         raise ValueError("role comparison requires original pause receipt")
     views={}
     clock=None
-    if late_rows is not None and not role_context_expected and (
-            receipt[0][0][0] is not None or trial is not None and trial['strict'] is not None or
-            receipt[1][1] is not None):
+    if late_rows is not None and not role_context_expected:
         clock=list(map(int,pause_rows[1].split()[2:]))
     frames=composition.admit_spectral_frames(frame_rows,receipt[0][0][2],active,active_rows,
                                               frames=matrix.FRAMES,preview_clock=clock,views=views)

@@ -115,8 +115,8 @@ int main(){try{
  // Preserve the R03 active-only scope and the original active ledger.
  bool need_frames=active_conflict.active;
 #ifndef ST3_TRIAL_ROLE_CONTEXT
- need_frames=need_frames||bool(d.source)||(grid.trial&&grid.trial->strict)||
-     (r.tactus&&r.tactus->preference);
+ // R01 diagnostic: include unresolved clocks for the post-decision bass trial.
+ need_frames=true;
 #endif
  if(need_frames)for(const auto& v:r.views){
   const auto& events=v.global.onsets.at(0);
