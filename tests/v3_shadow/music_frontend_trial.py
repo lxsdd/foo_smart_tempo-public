@@ -425,6 +425,9 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm):
                 summarize_composition("R01","prospective",[x[3] for x in prospective_rows])
                 summarize_preview("original",[x[5] for x in rows])
                 summarize_preview("prospective",[x[3] for x in prospective_rows])
+                from music_terminal_composition import summarize_bass
+                summarize_bass("original", [x[5] for x in rows])
+                summarize_bass("prospective", [x[3] for x in prospective_rows])
                 summarize_density("R01","original",[x[5] for x in rows])
                 summarize_density("R01","prospective",[x[3] for x in prospective_rows])
                 r01_projected=projected

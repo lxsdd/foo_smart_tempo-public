@@ -1121,6 +1121,23 @@ def score_preview(row):
     return before, after
 
 
+def summarize_bass(corpus, rows):
+    from collections import Counter
+    import json
+    # Separate protected layers, scalar errors and abstentions by existing route.
+    shadow_counts = Counter()
+    for row in rows:
+        decision = row["verified_preview"]
+        if decision["bpm"] is not None or decision.get("layers"):
+            continue
+        outcome = row.get("shadow_bass_outcome", "abstain")
+        if outcome != "abstain" and row.get("terminal_pair_reference", row["pair_reference"]):
+            outcome = "unsafe_pair"
+        shadow_counts[(decision["route"], outcome)] += 1
+    for (route, outcome), count in sorted(shadow_counts.items()):
+        print(json.dumps(dict(schema="v3_bass_counterfactual_v1", corpus=corpus, route=route, outcome=outcome, count=count), sort_keys=True))
+
+
 def summarize_preview(corpus, rows):
     """Follow the complete composition admission, preserving its separate report."""
     from collections import Counter
@@ -1158,18 +1175,6 @@ def summarize_preview(corpus, rows):
                 floor_stats["observed"] += 1
                 floor_ledger.append({"case_id":cid,"pcm_sha256":pcm,
                                      "family":row["family"],"witness":floor["witness"]})
-    # Separate protected layers, scalar errors and abstentions by existing route.
-    shadow_counts = Counter()
-    for row in rows:
-        decision = row["verified_preview"]
-        if decision["bpm"] is not None or decision.get("layers"):
-            continue
-        outcome = row.get("shadow_bass_outcome", "abstain")
-        if outcome != "abstain" and row.get("terminal_pair_reference", row["pair_reference"]):
-            outcome = "unsafe_pair"
-        shadow_counts[(decision["route"], outcome)] += 1
-    for (route, outcome), count in sorted(shadow_counts.items()):
-        print("V3_BASS_COUNTERFACTUAL", corpus, route, outcome, count)
     # A denser fitted grid can make intermediate fusion more octave-prone.
     # Require the final read-only decision to preserve the qualified coverage
     # floor of f2b8728 (run 50170745569) on each fixed corpus; no wrong scalar.
