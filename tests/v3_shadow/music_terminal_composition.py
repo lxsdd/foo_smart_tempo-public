@@ -1121,6 +1121,53 @@ def score_preview(row):
     return before, after
 
 
+def masked_subdivision_tone(samples, rate, beats, period):
+    """Shadow: distinguish recurrent narrow-band overlays from uniform hats."""
+    from statistics import median
+    if not beats or period <= 0:
+        return False
+    width = round(.012*rate)
+    # A direct short DFT on the attack only. Ignore bass and DC.
+    kernels = [tuple(complex(math.cos(math.tau*k*j/width),
+                             math.sin(math.tau*k*j/width)) for j in range(width))
+               for k in range(math.ceil(500*width/rate), width//2)]
+    rows = []
+    for a, b in zip(beats, beats[1:]):
+        if abs(b-a-period) > .05*period:
+            continue
+        mid = round((a+b)/2)
+        radius = round(.02*rate)
+        if mid-radius < 1 or mid+radius+width >= len(samples):
+            continue
+        # Align to the leading edge, not the predicted sample.
+        diff = [samples[j]-samples[j-1] for j in range(mid-radius, mid+radius+width)]
+        step = max(1, round(.002*rate))
+        pos = max(range(0, 2*radius, step),
+                  key=lambda j: sum(v*v for v in diff[j:j+step]))
+        block = diff[pos:pos+width]
+        norm = sum(v*v for v in block)
+        if not norm:
+            continue
+        powers = [abs(sum(v*w for v,w in zip(block, kernel)))**2
+                  for kernel in kernels]
+        peak = max(range(len(powers)), key=powers.__getitem__)
+        share = 2*sum(powers[max(0,peak-1):peak+2])/(width*norm)
+        rows.append((round((a-beats[0])/period), mid >= len(samples)//2, peak, share))
+    for stride in (3, 5):
+        for phase in range(stride):
+            for band in {k for n,_,k,s in rows if n%stride == phase and s >= .2}:
+                def repeats(late):
+                    hit = [s if abs(k-band) <= 1 else 0 for n,h,k,s in rows
+                           if h == late and n%stride == phase]
+                    rest = [s if abs(k-band) <= 1 else 0 for n,h,k,s in rows
+                            if h == late and n%stride != phase]
+                    return (len(hit) >= 2 and len(rest) >= 4 and
+                            median(hit) >= max(.2, 2*median(rest)))
+                if repeats(False) and repeats(True):
+                    return True
+    return False
+
+
 def persistent_high_attacks(pcm, rate, beats, period):
     """Shadow: compare offbeat timbre against its own recurring role, not absolute decay."""
     from array import array
@@ -1283,7 +1330,7 @@ def persistent_high_attacks(pcm, rate, beats, period):
                             ratios[int(h)].append(v/baseline)
                 if all(len(group) >= 2 and median(group) > 2 for group in ratios):
                     return True
-    return False
+    return masked_subdivision_tone(samples, rate, beats, period)
 
 
 def bass_guards(bass, receipt, matches, events, rate, extent, pcm):

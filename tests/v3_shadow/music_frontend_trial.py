@@ -414,6 +414,11 @@ def paired_clock_stress(binary, analyze_pcm):
     if sum(counts.values()) != 48:
         raise ValueError("incomplete paired clock stress")
     print("V3_PAIRED_SUMMARY", sorted(counts.items()))
+    # Report unsafe mixed proposals and the subset absent on clean audio.
+    print("V3_PAIRED_RISK", sum(n for (_, mixed), n in counts.items()
+                               if mixed in ("0010", "0110")),
+          "new_proposals", sum(n for (clean, mixed), n in counts.items()
+                               if clean == "-" and mixed in ("0010", "0110")))
 
 
 def displaced_compound_pcm():

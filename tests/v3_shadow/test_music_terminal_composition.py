@@ -14,6 +14,26 @@ D = (4, 32769, 3) # same BPM as A, deliberately distinct source
 BOARD = {A: 72., B: 144., C: 72., D: 72.}
 
 
+class MaskedToneTest(unittest.TestCase):
+    def test_role_specific_tone(self):
+        import math
+        import random
+        from music_terminal_composition import masked_subdivision_tone
+        rate, step = 8000, 3200
+        beats = list(range(0, 41*step, step))
+        for mode, expected in (("uniform", False), ("one_half", False),
+                               ("repeat", True), ("noise", False)):
+            rng = random.Random(42)
+            samples = [0]*(42*step)
+            for i, t in enumerate(beats):
+                tone = mode == "uniform" or (i%5 == 2 and
+                       (mode == "repeat" or (mode == "one_half" and i < 20)))
+                for j in range(160):
+                    samples[t+step//2+j] = int(rng.uniform(-900, 900) +
+                        (4500*math.sin(math.tau*1700*j/rate) if tone else 0))
+            self.assertEqual(masked_subdivision_tone(samples, rate, beats, step), expected, mode)
+
+
 class FractionalLagTest(unittest.TestCase):
     def test_repeated_displaced_transient_in_both_halves(self):
         from music_terminal_composition import persistent_high_attacks
