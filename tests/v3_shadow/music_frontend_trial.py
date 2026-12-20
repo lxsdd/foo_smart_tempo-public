@@ -327,6 +327,32 @@ def strict_pause_layer_controls(binary, analyze_pcm):
                             .25*math.sin(2*math.pi*835*j/matrix.RATE))
                     pcm[start+j] = round(max(-32768, min(32767, pcm[start+j]+32767*gain*envelope*tone)))
             t += period * ratio
+        # Diagnostic only: known injection grid, never passed to the selector.
+        # Compare upper-band energy against same-role neighbours separately
+        # on each side of the break, including the unmodified control.
+        from statistics import median
+        clean = array("h")
+        clean.frombytes(matrix.render(case))
+        if sys.byteorder != "little":
+            clean.byteswap()
+
+        def contrast(audio, start):
+            def energy(i):
+                return sum((audio[j]-2*audio[j-1]+audio[j-2])**2
+                           for j in range(i+2, i+length))
+            step = round(period*matrix.RATE)
+            return energy(start)/max(1, (energy(start-step)+energy(start+step))/2)
+
+        for lo, hi in ((0, 8), (12, 24)):
+            for parity in (0, 1):
+                times = [.12 + case[3]*.013 + period*(phase+k*ratio)
+                         for k in range(parity, 1+int(24/(period*ratio)), 2)]
+                starts = [round(t*matrix.RATE) for t in times
+                          if lo+period < t < hi-period-length/matrix.RATE]
+                if starts:
+                    print("V3_ROLE_CONTRAST", shape, cid, ratio, phase, gain, lo, parity,
+                          len(starts), *(round(median(contrast(a, i) for i in starts), 3)
+                                         for a in (clean, pcm)))
         if sys.byteorder != "little":
             pcm.byteswap()
         result = subprocess.run([str(binary)], input=pcm.tobytes(), capture_output=True,
