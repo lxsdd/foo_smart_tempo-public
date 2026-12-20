@@ -1198,6 +1198,35 @@ def persistent_high_attacks(pcm, rate, beats, period):
                 continue
             index = round((t-role[0])/period)
             rows.append((index, 2*t >= len(samples), sum(power[i-12:i+21])))
+        # A tonal overlay can be buried under much louder random attacks.
+        # Test short-time periodicity within subdivisions, not total energy.
+        if role is not beats:
+            tonal = []
+            for t in role:
+                i = round(t/hop)
+                if i < 16 or i+24 >= len(power):
+                    continue
+                onset = max(range(i-12,i+13), key=power.__getitem__)
+                strength = 0.
+                for j in range(onset, onset+8, 2):
+                    if sum(power[j:j+4]) <= 4*floor*4:
+                        continue
+                    u = [samples[k]-samples[k-1] for k in range(j*hop,(j+4)*hop)]
+                    norm = sum(x*x for x in u)
+                    if norm:
+                        strength = max(strength, max(
+                            sum(x*y for x,y in zip(u,u[d:]))/norm
+                            for d in range(4, min(hop, len(u)//4))))
+                tonal.append((round((t-role[0])/period), 2*t >= len(samples), strength))
+            for stride in (3, 5):
+                for phase in range(stride):
+                    def tonal_role(late):
+                        hits = [v for k,h,v in tonal if h == late and k%stride == phase]
+                        rest = [v for k,h,v in tonal if h == late and k%stride != phase]
+                        return (len(hits) >= 2 and len(rest) >= 4 and
+                                median(hits) > .6 and median(rest) < .4)
+                    if tonal_role(False) and tonal_role(True):
+                        return True
         # Subdivisions need not inherit alternating kick/snare roles.
         if role is not beats:
             for stride in (3, 5):
