@@ -197,8 +197,13 @@ def replay(result, proof, pcm):
     row['bass_trial'] = bass_trial(board, matches, events[1], rate, extent)
     probe = row["bass_trial"]
     if probe and probe["proposed"]:
-        from v3_shadow_bass_probe import bass_guards
+        from v3_shadow_bass_probe import bass_guards, clock_provenance, clock_class
         probe["guards"] = bass_guards(probe, receipt, matches, events, rate, extent, pcm)
+        witnesses = clock_provenance(board, matches, tuple(probe["source"]), rate, extent)
+        if bool(witnesses) != probe["guards"][1]:
+            raise ValueError("unaccounted clock veto")
+        probe["witnesses"] = witnesses
+        probe["role"] = clock_class(witnesses)
     row.update(status=result["status"], reason=result["reason"],
                active_regions=active["active_regions"], flux_events=active["pcm_flux_events"])
     if row["scalar"] is None and row["layers"] is None:
@@ -325,6 +330,8 @@ def report(captures, args):
             raise ValueError("shadow guard architecture mismatch")
         if shadow_signature(left) != "absent":
             a, b = left["bass_trial"], right["bass_trial"]
+            if a['witnesses'] != b['witnesses']:
+                raise ValueError('clock provenance architecture mismatch')
             if a["source"] != b["source"] or abs(a["bpm"]-b["bpm"]) > 1e-6:
                 raise ValueError("shadow source architecture mismatch")
     for arch in ("x86", "x64"):
@@ -342,6 +349,7 @@ def report(captures, args):
             if outcome == "held" or disposition in ("unopposed", "competing_clock"):
                 print("V3_SHADOW_DELTA=" + compact(dict(arch=arch, case=c["case"],
                       family=cases[i][1], original=outcome, disposition=disposition,
+                      role=(probe or {}).get('role', 'absent'),
                       guards=shadow_signature(c[arch]), route=c[arch]["route"])))
             if probe and (probe["proposed"] or outcome == "held"):
                 refs = bridge.matrix.reference(cases[i])

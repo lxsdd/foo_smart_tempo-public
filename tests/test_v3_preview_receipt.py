@@ -10,6 +10,13 @@ import audit_smart_tempo_v3_preview as preview
 
 
 class PreviewReceipt(unittest.TestCase):
+    def test_role_evidence_must_recur_on_same_source(self):
+        from v3_shadow_bass_probe import clock_class
+        a = ([2, 1, 0], 1.5, [[4, 0, 3], [4, 0, 0]])
+        b = ([3, 1, 0], 1.5, [[4, 0, 0], [4, 0, 3]])
+        self.assertEqual(clock_class([a, b]), "partial_outside")
+        self.assertEqual(clock_class([([4, 2, 0], .75, [[4, 0, 0]]*2)]), "shared_beat")
+
     def test_shadow_partition(self):
         from itertools import product
         from v3_shadow_bass_probe import bass_guards

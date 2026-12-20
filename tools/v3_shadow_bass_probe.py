@@ -1,4 +1,4 @@
-# Shadow-only excerpt from tests/v3_shadow/music_terminal_composition.py @ 3cc9094d7d0d8bb5e01dc27c68fb046789d07a26
+# Shadow-only excerpt from tests/v3_shadow/music_terminal_composition.py @ 1320511295cda2c6cd61c3ef752f197a82d88acf
 import math
 from music_terminal_composition import independent_compound_clock
 
@@ -213,6 +213,41 @@ def persistent_high_attacks(pcm, rate, beats, period):
                 if all(len(group) >= 2 and median(group) > 2 for group in ratios):
                     return True
     return masked_subdivision_tone(samples, rate, beats, period)
+
+
+def clock_provenance(board, matches, key, rate, extent):
+    """Describe every veto witness. Never change its vote or select a pulse."""
+    from bisect import bisect_left
+    beat = matches[key]
+    period = rate * 60 / board[key]
+    tol = min(.02 * rate, .08 * period)
+    mids = sorted((a+b)/2 for a, b in zip(beat, beat[1:])
+                  if abs(b-a-period) <= .05*period)
+    def near(grid, t):
+        i = bisect_left(grid, t-tol)
+        return i < len(grid) and grid[i] <= t+tol
+    witnesses = []
+    for k in sorted(board):
+        if k == key or not independent_compound_clock(
+                {key: board[key], k: board[k]}, matches, key, rate, extent):
+            continue
+        halves = [[0, 0, 0], [0, 0, 0]]
+        for t in matches[k]:
+            role = 0 if near(beat, t) else 1 if near(mids, t) else 2
+            halves[int(t >= extent//2)][role] += 1
+        witnesses.append((list(k), round(board[k]/board[key], 5), halves))
+    return witnesses
+
+
+def clock_class(witnesses):
+    if not witnesses:
+        return "none"
+    if any(all(h[2] >= 2 for h in halves) for _, _, halves in witnesses):
+        return "recurring_outside"
+    if any(h[2] for _, _, halves in witnesses for h in halves):
+        return "partial_outside"
+    return "shared_subdivision" if any(h[1] for _, _, halves in witnesses
+                                        for h in halves) else "shared_beat"
 
 
 def bass_guards(bass, receipt, matches, events, rate, extent, pcm):
