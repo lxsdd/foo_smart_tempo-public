@@ -79,6 +79,39 @@ def contextual_pause_scope(receipt, status):
             and metric is None and preference is None and not unresolved and not receipt[0][4])
 
 
+def bass_trial(board, matches, bass, rate, extent):
+    """Shadow only: compare observed bass attacks and matched raw beats in both halves."""
+    tol = max(1, rate // 50)
+    def score(a, b):
+        i = j = hits = 0
+        while i < len(a) and j < len(b):
+            if abs(a[i] - b[j]) <= tol:
+                hits += 1
+                i += 1
+                j += 1
+            elif a[i] < b[j]:
+                i += 1
+            else:
+                j += 1
+        return 2 * hits / (len(a) + len(b)) if hits >= 4 else 0.
+    def halves(times):
+        return ([t for t in times if 2*t < extent], [t for t in times if 2*t >= extent])
+    anchors = halves(bass)
+    ranked = []
+    for key in sorted(board):
+        if key[0] != 4:
+            continue
+        support = min(score(a, b) for a, b in zip(anchors, halves(matches[key])))
+        ranked.append((support, board[key], key))
+    ranked.sort(key=lambda item: -item[0])
+    if not ranked:
+        return None
+    best, bpm, key = ranked[0]
+    rival = max((s for s, value, _ in ranked if abs(value-bpm) > .001), default=0.)
+    return dict(source=list(key), bpm=bpm, support=best, rival=rival,
+                proposed=best >= .8 and best-rival >= .1)
+
+
 def replay(result, proof, pcm):
     e = result["preview_evidence"]
     if (type(e) is not dict or set(e) != {"schema", "route", "scalar", "layers", "rows"} or
@@ -134,6 +167,7 @@ def replay(result, proof, pcm):
     d = composition.guard_phrases(d, board, matches, events, rate, extent)
     d = composition.restart_guard(d, board, events, rate)
     row = verify_decision(e, d, receipt[1][3], matches)
+    row['bass_trial'] = bass_trial(board, matches, events[1], rate, extent)
     row.update(status=result["status"], reason=result["reason"],
                active_regions=active["active_regions"], flux_events=active["pcm_flux_events"])
     if row["scalar"] is None and row["layers"] is None:
@@ -252,7 +286,7 @@ def report(captures, args):
     summary = {"engine_sha": PINNED_ENGINE_SHA, "frontend": PINNED_FRONTEND_ARM,
                "qualification_sha": args.qualification_sha, "run": args.run_id, "attempt": args.attempt}
     for c in captures:
-        print("V3_PREVIEW_CAPTURE=" + compact({**c, **{a: {k: v for k, v in c[a].items() if k != "held_board"} for a in ("x86", "x64")}}))
+        print("V3_PREVIEW_CAPTURE=" + compact({**c, **{a: {k: v for k, v in c[a].items() if k not in ("held_board", "bass_trial")} for a in ("x86", "x64")}}))
     for arch in ("x86", "x64"):
         menu, counts, families = [], Counter(), defaultdict(Counter)
         cases = [case for i in range(10) for case in bridge.shard_cases(i)]
@@ -261,6 +295,12 @@ def report(captures, args):
                 raise ValueError("preview case order")
             menu.append([c["shard"], c["slot"], c["case"], c["pcm16"], *menu_fields(c[arch])])
             outcome = classify(cases[i], c[arch])
+            probe = c[arch]["bass_trial"]
+            if probe and (probe["proposed"] or outcome == "held"):
+                refs = bridge.matrix.reference(cases[i])
+                hit = len(refs) == 1 and abs(probe["bpm"]-refs[0]) <= bridge.matrix.TOLERANCE
+                print("V3_BASS_TRIAL=" + compact(dict(arch=arch, case=c["case"], outcome=outcome,
+                      hit=hit, **probe)))
             if outcome == "held":
                 target, = bridge.matrix.reference(cases[i])
                 detail = held_evidence(c[arch]["held_board"], target)

@@ -22,6 +22,17 @@ class PreviewReceipt(unittest.TestCase):
         self.assertIsNone(preview.held_evidence([], 120.)["nearest"])
         self.assertEqual(rows, before)
 
+    def test_shadow_bass_requires_unique_two_half_support(self):
+        k, other = (4, 1, 0), (4, 2, 0)
+        beats = list(range(0, 8000, 500))
+        board = {k: 120., other: 60.}
+        def trial(bass, rival):
+            return preview.bass_trial(board, {k: beats, other: rival}, bass, 1000, 8000)
+        self.assertTrue(trial(beats, beats[::2])["proposed"])
+        self.assertFalse(trial(beats, beats)["proposed"])
+        self.assertFalse(trial(beats[:8], beats[::2])["proposed"])
+        self.assertFalse(trial([], [])["proposed"])
+
     def setUp(self):
         self.key = (4, 32769, 3)
         self.other = (4, 32769, 7)
