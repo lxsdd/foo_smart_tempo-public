@@ -14,6 +14,22 @@ D = (4, 32769, 3) # same BPM as A, deliberately distinct source
 BOARD = {A: 72., B: 144., C: 72., D: 72.}
 
 
+class ClockProvenanceTest(unittest.TestCase):
+    def test_matched_events_not_extrapolated_across_breaks(self):
+        from music_terminal_composition import clock_class, clock_provenance
+        beat = list(range(0, 24000, 500))
+        for shift, expected in ((0, "shared_subdivision"), (100, "recurring_outside")):
+            matches = {A: beat, B: list(range(shift, 24000, 750))}
+            w = clock_provenance({A: 120., B: 80.}, matches, A, 1000, 24000)
+            self.assertEqual(clock_class(w), expected)
+            self.assertEqual(sum(map(sum, w[0][2])), len(matches[B]))
+        matches = {A: [t for t in beat if not 8000 <= t < 11000],
+                   B: list(range(0, 24000, 750))}
+        w = clock_provenance({A: 120., B: 80.}, matches, A, 1000, 24000)
+        self.assertEqual(clock_class(w), "partial_outside")
+        self.assertEqual(clock_class([]), "none")
+
+
 class MaskedToneTest(unittest.TestCase):
     def test_role_specific_tone(self):
         import math

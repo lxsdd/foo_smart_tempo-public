@@ -362,6 +362,8 @@ def strict_pause_layer_controls(binary, analyze_pcm):
             raise ValueError(f"strict pause independent layer promoted: {shape}, {cid}, {ratio}, {phase}, {gain}, {lines}")
         probe = analyze_pcm(binary, pcm.tobytes(), case)[-1]
         flags = probe.get("shadow_bass_guards")
+        from music_terminal_composition import clock_class
+        print('V3_MIXED_CLOCK', shape, ratio, phase, gain, clock_class(probe.get('shadow_clock') or []))
         print("V3_MIXED_ROLE", shape, ratio, phase, gain, flags)
         risk["".join(str(int(v)) for v in flags) if flags else "abstain"] += 1
     print("V3_MIXED_BASS_SHADOW", sorted(risk.items()))
