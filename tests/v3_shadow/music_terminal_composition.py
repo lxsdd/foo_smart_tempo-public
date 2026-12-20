@@ -1122,32 +1122,27 @@ def score_preview(row):
 
 
 def persistent_high_attacks(pcm, rate, beats, period):
-    """Shadow: recurrent upper-band energy beyond the short subdivision attack."""
+    """Shadow: high-band decay relative to the measured onset, including coincident attacks."""
     from array import array
-    from bisect import bisect_left
     import sys
     samples = array("h")
     samples.frombytes(pcm)
     if sys.byteorder != "little":
         samples.byteswap()
-    hop = rate // 200
-    # Second differences attenuate low-frequency fundamentals.
+    hop = rate // 500
     power = [sum((samples[i]-2*samples[i-1]+samples[i-2])**2
                  for i in range(max(2, start), start+hop))
              for start in range(0, len(samples)-hop+1, hop)]
     floor = sorted(power)[len(power)//2]
-    peak = max(power, default=0)
+    peak = max(power)
     counts = [0, 0]
-    for i in range(4, len(power)-4):
-        if power[i] <= max(16*floor, .02*peak) or power[i] != max(power[i-3:i+4]):
+    for i in range(6, len(power)-12):
+        if power[i] <= max(32*floor, .01*peak) or power[i] != max(power[i-6:i+7]):
             continue
-        if sum(power[i+2:i+5]) <= max(12*floor, .015*power[i]):
-            continue
-        t = i*hop
-        k = bisect_left(beats,t)
-        if any(abs(t-b) < .08*period for b in beats[max(0,k-1):k+1]):
-            continue
-        counts[int(2*t >= len(samples))] += 1
+        # Reject isolated spikes: require sustained excess across adjacent bins.
+        tail = [max(0., v-floor) for v in power[i+5:i+10]]
+        if sorted(tail)[2] > max(3*floor, .006*power[i]):
+            counts[int(2*i >= len(power))] += 1
     return min(counts) >= 2
 
 
