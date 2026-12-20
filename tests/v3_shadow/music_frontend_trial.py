@@ -368,6 +368,54 @@ def strict_pause_layer_controls(binary, analyze_pcm):
     print(f"STRICT_PAUSE_LAYER_CONTROLS {len(controls)}/{len(controls)} PASS")
 
 
+def paired_clock_stress(binary, analyze_pcm):
+    """Shadow only. No injected clock or clean result enters inference."""
+    from array import array
+    from collections import Counter
+    import math
+    import sys
+    import random
+
+    def signature(case, data):
+        flags = analyze_pcm(binary, data, case)[-1].get("shadow_bass_guards")
+        return "".join(str(int(v)) for v in flags) if flags else "-"
+
+    counts = Counter()
+    for case in matrix.cases():
+        _, family, tempo, variation = case
+        if family != "breaks" or tempo not in (92, 144, 168) or variation not in (5, 9):
+            continue
+        clean = matrix.render(case)
+        baseline = signature(case, clean)
+        for ratio in (1.5, 2.5):
+            for phase in (0., .375):
+                for timbre in ("chirp", "burst"):
+                    pcm = array("h", clean)
+                    if sys.byteorder != "little":
+                        pcm.byteswap()
+                    rng = random.Random(17791)
+                    tick = .12 + variation*.013 + phase*60/tempo
+                    while tick < 24:
+                        if not 8 <= tick < 12:
+                            pos = round(tick*matrix.RATE)
+                            for j in range(min(560, len(pcm)-pos)):
+                                t = j/matrix.RATE
+                                carrier = (math.sin(math.tau*(1300*t+12000*t*t))
+                                           if timbre == "chirp" else rng.uniform(-1, 1))
+                                value = pcm[pos+j]+7600*math.exp(-120*t)*carrier
+                                pcm[pos+j] = max(-32768, min(32767, round(value)))
+                        tick += ratio*60/tempo
+                    if sys.byteorder != "little":
+                        pcm.byteswap()
+                    mixed = signature(case, pcm.tobytes())
+                    counts[baseline, mixed] += 1
+                    print("V3_PAIRED_CLOCK", tempo, variation, ratio, phase, timbre,
+                          baseline, mixed)
+    if sum(counts.values()) != 48:
+        raise ValueError("incomplete paired clock stress")
+    print("V3_PAIRED_SUMMARY", sorted(counts.items()))
+
+
 def displaced_compound_pcm():
     """Fixed public synthetic 5:2 fixture and unmodified control."""
 
@@ -449,6 +497,7 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm):
                 role_controls.summarize(r01_new_controls,role_controls.evaluate(binary,capture,jobs,True))
             if arm=="R01":
                 strict_pause_layer_controls(binary, analyze_pcm)
+                paired_clock_stress(binary, analyze_pcm)
                 displaced_compound_control(binary, analyze_pcm)
                 from music_pulse_research import summarize_terminal_grid
                 summarize_terminal_grid("R01","original",[x[5] for x in rows])
