@@ -1062,6 +1062,39 @@ def verify_preview(line, decision):
         raise ValueError("preview measured candidate mismatch")
 
 
+def bass_trial(board, matches, bass, rate, extent):
+    """Shadow only: compare observed bass attacks and matched raw beats in both halves."""
+    tol = max(1, rate // 50)
+    def score(a, b):
+        i = j = hits = 0
+        while i < len(a) and j < len(b):
+            if abs(a[i] - b[j]) <= tol:
+                hits += 1
+                i += 1
+                j += 1
+            elif a[i] < b[j]:
+                i += 1
+            else:
+                j += 1
+        return 2 * hits / (len(a) + len(b)) if hits >= 4 else 0.
+    def halves(times):
+        return ([t for t in times if 2*t < extent], [t for t in times if 2*t >= extent])
+    anchors = halves(bass)
+    ranked = []
+    for key in sorted(board):
+        if key[0] != 4:
+            continue
+        support = min(score(a, b) for a, b in zip(anchors, halves(matches[key])))
+        ranked.append((support, board[key], key))
+    ranked.sort(key=lambda item: -item[0])
+    if not ranked:
+        return None
+    best, bpm, key = ranked[0]
+    rival = max((s for s, value, _ in ranked if abs(value-bpm) > .001), default=0.)
+    return dict(source=list(key), bpm=bpm, support=best, rival=rival,
+                proposed=best >= .8 and best-rival >= .1)
+
+
 def score_preview(row):
     """Gate one already verified R01 result against its own fusion decision."""
     pair = row.get("terminal_pair_reference", row["pair_reference"])
@@ -1125,6 +1158,18 @@ def summarize_preview(corpus, rows):
                 floor_stats["observed"] += 1
                 floor_ledger.append({"case_id":cid,"pcm_sha256":pcm,
                                      "family":row["family"],"witness":floor["witness"]})
+    # Separate protected layers, scalar errors and abstentions by existing route.
+    shadow_counts = Counter()
+    for row in rows:
+        decision = row["verified_preview"]
+        if decision["bpm"] is not None or decision.get("layers"):
+            continue
+        outcome = row.get("shadow_bass_outcome", "abstain")
+        if outcome != "abstain" and row.get("terminal_pair_reference", row["pair_reference"]):
+            outcome = "unsafe_pair"
+        shadow_counts[(decision["route"], outcome)] += 1
+    for (route, outcome), count in sorted(shadow_counts.items()):
+        print("V3_BASS_COUNTERFACTUAL", corpus, route, outcome, count)
     # A denser fitted grid can make intermediate fusion more octave-prone.
     # Require the final read-only decision to preserve the qualified coverage
     # floor of f2b8728 (run 50170745569) on each fixed corpus; no wrong scalar.
