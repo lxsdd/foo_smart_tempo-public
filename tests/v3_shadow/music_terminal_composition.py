@@ -1151,8 +1151,30 @@ def persistent_high_attacks(pcm, rate, beats, period):
     typical = median(v for _,v in tails)
     threshold = max(4*typical, 20*floor)
     # A recurrent second timbre must persist on both sides of the excerpt.
-    return all(any(v > threshold and (2*t >= len(power)) == late for t,v in tails)
-               for late in (False, True))
+    if all(any(v > threshold and (2*t >= len(power)) == late for t,v in tails)
+               for late in (False, True)):
+        return True
+    # Compare phase classes within the same metrical role; require repeatable
+    # excess at the same phase before and after the interruption.
+    for role in (beats, [(a+b)/2 for a,b in zip(beats, beats[1:])
+                         if abs(b-a-period) < .05*period]):
+        rows = []
+        for t in role:
+            i = round(t/hop)
+            if i < 16 or i+24 >= len(power):
+                continue
+            index = round((t-role[0])/period)
+            rows.append((index, 2*t >= len(samples), sum(power[i-12:i+21])))
+        for stride in (3, 5):
+            for phase in range(stride):
+                def excess(late):
+                    group = [v for k,h,v in rows if h == late and k%stride == phase]
+                    rest = [v for k,h,v in rows if h == late and k%stride != phase]
+                    return (len(group) >= 2 and len(rest) >= 4 and
+                            median(group) > 2*max(median(rest), 33*floor))
+                if excess(False) and excess(True):
+                    return True
+    return False
 
 
 def bass_guards(bass, receipt, matches, events, rate, extent, pcm):
