@@ -282,7 +282,7 @@ def summarize_structure(arm,baseline,rows,*,reference_arm="A0"):
     print(json.dumps(report,sort_keys=True,allow_nan=False),flush=True)
     return report
 
-def strict_pause_layer_controls(binary):
+def strict_pause_layer_controls(binary, analyze_pcm):
     """Negative decoded-PCM controls for strict interrupted-grid recovery.
 
     The secondary layer is independently timed, not part of the clean
@@ -304,6 +304,8 @@ def strict_pause_layer_controls(binary):
         ("noise", "m1_0556", 2.5, .5, .18),
         ("noise", "m1_0558", 2.5, 0., .18),
     )
+    from collections import Counter
+    risk = Counter()
     for shape, cid, ratio, phase, gain in controls:
         case = cases[cid]
         pcm = array("h")
@@ -332,6 +334,10 @@ def strict_pause_layer_controls(binary):
         lines = [line for line in result.stdout.splitlines() if line.startswith(b"PREVIEW ")]
         if result.stderr or lines != [b"PREVIEW base HOLD"]:
             raise ValueError(f"strict pause independent layer promoted: {shape}, {cid}, {ratio}, {phase}, {gain}, {lines}")
+        probe = analyze_pcm(binary, pcm.tobytes(), case)[-1]
+        flags = probe.get("shadow_bass_guards")
+        risk["".join(str(int(v)) for v in flags) if flags else "abstain"] += 1
+    print("V3_MIXED_BASS_SHADOW", sorted(risk.items()))
     print(f"STRICT_PAUSE_LAYER_CONTROLS {len(controls)}/{len(controls)} PASS")
 
 
@@ -415,7 +421,7 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm):
                 active_conflict.evaluate_controls(binary,capture,jobs,projected,arm="R03",baseline=r01_controls)
                 role_controls.summarize(r01_new_controls,role_controls.evaluate(binary,capture,jobs,True))
             if arm=="R01":
-                strict_pause_layer_controls(binary)
+                strict_pause_layer_controls(binary, analyze_pcm)
                 displaced_compound_control(binary, analyze_pcm)
                 from music_pulse_research import summarize_terminal_grid
                 summarize_terminal_grid("R01","original",[x[5] for x in rows])
