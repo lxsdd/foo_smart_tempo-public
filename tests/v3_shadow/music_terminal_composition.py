@@ -1165,13 +1165,17 @@ def persistent_high_attacks(pcm, rate, beats, period):
                 continue
             index = round((t-role[0])/period)
             rows.append((index, 2*t >= len(samples), sum(power[i-12:i+21])))
+        # Remove alternating kick/snare energy before testing odd-stride accents.
+        levels = [median([v for k,h,v in rows if k%2 == parity] or [0])
+                  for parity in range(2)]
+        rows = [(k,h,v/max(1.,33*floor,levels[k%2])) for k,h,v in rows]
         for stride in (3, 5):
             for phase in range(stride):
                 def excess(late):
                     group = [v for k,h,v in rows if h == late and k%stride == phase]
                     rest = [v for k,h,v in rows if h == late and k%stride != phase]
                     return (len(group) >= 2 and len(rest) >= 4 and
-                            median(group) > 2*max(median(rest), 33*floor))
+                            median(group) > 2*max(median(rest), 1.))
                 if excess(False) and excess(True):
                     return True
     return False
