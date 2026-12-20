@@ -1121,6 +1121,32 @@ def score_preview(row):
     return before, after
 
 
+def bass_guards(bass, receipt, matches, events, rate, extent):
+    """Shadow ablation only. Compare independent clock veto and local subdivisions."""
+    from bisect import bisect_left
+    board = receipt[0][0][2]
+    key = tuple(bass["source"])
+    beat = matches[key]
+    period = rate * 60 / board[key]
+    raw = events[4]
+    # Require a measured subdivision between consecutive beats in both halves.
+    # Do not impose a pulse count across a silent gap.
+    halves = [[0, 0], [0, 0]]
+    for a, b in zip(beat, beat[1:]):
+        if abs(b-a-period) > .05 * period:
+            continue
+        mid = (a+b)/2
+        half = halves[int(2*mid >= extent)]
+        half[0] += 1
+        tol = min(.02*rate, .08*period)
+        i = bisect_left(raw, mid-tol)
+        if i < len(raw) and raw[i] <= mid+tol:
+            half[1] += 1
+    return (bool(receipt[1][3]),
+            independent_compound_clock(board, matches, key, rate, extent),
+            all(n >= 4 and hits >= .8*n for n, hits in halves))
+
+
 def summarize_bass(corpus, rows):
     from collections import Counter
     import json
@@ -1133,7 +1159,11 @@ def summarize_bass(corpus, rows):
         outcome = row.get("shadow_bass_outcome", "abstain")
         if outcome != "abstain" and row.get("terminal_pair_reference", row["pair_reference"]):
             outcome = "unsafe_pair"
-        shadow_counts[(decision["route"], outcome)] += 1
+        guards = row.get("shadow_bass_guards")
+        if outcome != "abstain" and guards is None:
+            raise ValueError("missing bass trial guards")
+        signature = "".join(str(int(v)) for v in guards) if guards else "-"
+        shadow_counts[(decision["route"] + ":" + signature, outcome)] += 1
     for (route, outcome), count in sorted(shadow_counts.items()):
         print(json.dumps(dict(schema="v3_bass_counterfactual_v1", corpus=corpus, route=route, outcome=outcome, count=count), sort_keys=True))
 

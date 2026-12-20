@@ -502,6 +502,9 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
         composition.verify_preview(preview,expected_preview)
         # Read-only counterfactual; never fed back into the terminal composition.
         bass = composition.bass_trial(receipt[0][0][2], frames, views[1], matrix.RATE, matrix.FRAMES)
+        if bass and bass["proposed"] and expected_preview["bpm"] is None:
+            bass["guards"] = composition.bass_guards(
+                bass, receipt, frames, views, matrix.RATE, matrix.FRAMES)
     elif preview is not None or partial is not None:
         raise ValueError("unexpected preview arm")
     density=None
@@ -532,6 +535,7 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
             raise ValueError("missing stationary floor replay")
         result["stationary_floor"]=floor
         if bass and bass["proposed"]:
+            result['shadow_bass_guards'] = bass.get('guards')
             result["shadow_bass_outcome"] = matrix.outcome(case, (
                 bass["bpm"], "shadow_bass", base[2]))["result"]
         result["verified_preview"]={**expected_preview,"outcome":matrix.outcome(case,(
