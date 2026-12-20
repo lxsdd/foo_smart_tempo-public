@@ -10,6 +10,18 @@ import audit_smart_tempo_v3_preview as preview
 
 
 class PreviewReceipt(unittest.TestCase):
+    def test_post_score_direct_alias_and_empty_board(self):
+        rows = [([4, 1, 0], 60., 99), ([1, 2, 0], 120.125, 9),
+                ([1, 3, 0], 120., 8), ([2, 4, 0], 120.25, 10)]
+        before = copy.deepcopy(rows)
+        result = preview.held_evidence(rows, 120.)
+        self.assertEqual((result["direct"], result["views"], result["max_matches"]), (2, [1], 9))
+        self.assertEqual(result["ratios"], ["half"])
+        self.assertEqual(result["nearest"], rows[2])
+        self.assertEqual(preview.held_evidence(rows[:1], 120.)["direct"], 0)
+        self.assertIsNone(preview.held_evidence([], 120.)["nearest"])
+        self.assertEqual(rows, before)
+
     def setUp(self):
         self.key = (4, 32769, 3)
         self.other = (4, 32769, 7)

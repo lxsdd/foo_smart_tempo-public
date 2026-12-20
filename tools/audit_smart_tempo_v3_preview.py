@@ -136,7 +136,24 @@ def replay(result, proof, pcm):
     row = verify_decision(e, d, receipt[1][3], matches)
     row.update(status=result["status"], reason=result["reason"],
                active_regions=active["active_regions"], flux_events=active["pcm_flux_events"])
+    if row["scalar"] is None and row["layers"] is None:
+        row["held_board"] = [(list(k), board[k], len(matches[k])) for k in sorted(board)]
     return row
+
+
+def held_evidence(candidates, target):
+    """Post-score only. Never return a tempo to the selector."""
+    tolerance = bridge.matrix.TOLERANCE
+    direct = [c for c in candidates if abs(c[1] - target) <= tolerance]
+    nearest = min(candidates, key=lambda c: (abs(c[1] - target), c[0]), default=None)
+    return dict(count=len(candidates), direct=len(direct),
+                views=sorted({c[0][0] for c in direct}),
+                max_matches=max((c[2] for c in direct), default=0),
+                nearest=nearest,
+                ratios=[name for name, ratio in (("half", .5), ("double", 2),
+                        ("two_thirds", 2/3), ("three_halves", 1.5),
+                        ("three_quarters", .75), ("four_thirds", 4/3))
+                        if any(abs(c[1] - target * ratio) <= tolerance for c in candidates)])
 
 
 def menu_fields(row):
@@ -235,7 +252,7 @@ def report(captures, args):
     summary = {"engine_sha": PINNED_ENGINE_SHA, "frontend": PINNED_FRONTEND_ARM,
                "qualification_sha": args.qualification_sha, "run": args.run_id, "attempt": args.attempt}
     for c in captures:
-        print("V3_PREVIEW_CAPTURE=" + compact(c))
+        print("V3_PREVIEW_CAPTURE=" + compact({**c, **{a: {k: v for k, v in c[a].items() if k != "held_board"} for a in ("x86", "x64")}}))
     for arch in ("x86", "x64"):
         menu, counts, families = [], Counter(), defaultdict(Counter)
         cases = [case for i in range(10) for case in bridge.shard_cases(i)]
@@ -244,6 +261,11 @@ def report(captures, args):
                 raise ValueError("preview case order")
             menu.append([c["shard"], c["slot"], c["case"], c["pcm16"], *menu_fields(c[arch])])
             outcome = classify(cases[i], c[arch])
+            if outcome == "held":
+                target, = bridge.matrix.reference(cases[i])
+                detail = held_evidence(c[arch]["held_board"], target)
+                print("V3_HELD_EVIDENCE=" + compact(dict(arch=arch, case=c["case"],
+                      family=cases[i][1], target=target, route=c[arch]["route"], **detail)))
             counts[outcome] += 1
             families[cases[i][1]][outcome] += 1
         summary[arch] = {"menu_sha256": digest(menu), "counts": counts, "families": families}
