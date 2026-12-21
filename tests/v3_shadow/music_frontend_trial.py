@@ -370,6 +370,7 @@ def strict_pause_layer_controls(binary, analyze_pcm):
         with patch.object(comp, "recurring_tonal_tail",
                           side_effect=lambda *args: detector(*args, trace=trace)):
             probe = analyze_pcm(binary, pcm.tobytes(), case)[-1]
+        print("V3_TRANSFER_MIX", cid, shape, ratio, phase, gain, probe["role_transfer"])
         flags = probe.get("shadow_bass_guards")
         if flags and not flags[3]:
             for n, late, onset, score, lag, power, floor in trace:
@@ -395,7 +396,7 @@ def pair_disposition(row):
     flags = row.get("shadow_bass_guards")
     if decision["bpm"] is not None:
         kind = "scalar"
-    elif decision.get("layers"):
+    elif row["terminal_pair"] is not None:
         kind = "layers"
     else:
         kind = "hold"
@@ -421,6 +422,7 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
     def signature(case, data, context):
         row = original_rows[case[0]] if context == "clean" else analyze_pcm(binary, data, case)[-1]
         disposition = pair_disposition(row)
+        print("V3_TRANSFER_PAIR", case[0], context, disposition, row["role_transfer"])
         flags = row.get("shadow_bass_guards")
         print('V3_BOUND_PAIR', case[0], context, flags, row.get('shadow_bound'))
         print('V3_SHORT_PAIR', case[0], context, flags, row.get('shadow_short'))
@@ -606,6 +608,9 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm,render_pcm=matrix.
                 role_controls.summarize(r01_new_controls,role_controls.evaluate(binary,capture,jobs,True))
             if arm=="R01":
                 strict_pause_layer_controls(binary, analyze_pcm)
+                from v3_event_ledger import report_roles
+                report_roles("original", [x[5] for x in rows], 1000)
+                report_roles("prospective", [x[3] for x in prospective_rows], 300)
                 paired_clock_stress(binary, analyze_pcm, rows, render_pcm)
                 displaced_compound_control(binary, analyze_pcm)
                 from music_pulse_research import summarize_terminal_grid

@@ -58,3 +58,124 @@ def event_profile(ledger):
     if not roles:
         return "no_clock"
     return "+".join(sorted(roles))
+
+
+def verify_pair(line, decision, strict):
+    """Exact ordered identities, independently bound to the admitted strict pair."""
+    words = line.split() if line else []
+    if strict is None:
+        if words != ["PREVIEW_PAIR", "NONE"]:
+            raise ValueError("unexpected or missing terminal pair receipt")
+        return None
+    if (len(words) != 7 or words[0] != "PREVIEW_PAIR" or
+            decision["source"] is not None or decision["bpm"] is not None or
+            decision["route"] != "base"):
+        raise ValueError("terminal pair scope")
+    pair = tuple(((4, int(words[i]), int(words[i+1])), float(words[i+2])) for i in (1,4))
+    if pair != strict or pair[0][0] == pair[1][0]:
+        raise ValueError("terminal pair differs from measured witnesses")
+    return pair
+
+
+def transfer_scores(rows):
+    """Cross-role replication, not a vote. Index in half beats, not event order.
+
+    At odd strides, a distinct clock alternates beat and offbeat positions.
+    Compare its timbre to *other phases of the same role* before comparing
+    roles across disjoint halves. Score every rotation including placebos.
+    """
+    from statistics import median
+    import math
+    def contrast(group, stride, phase):
+        hits = [v for i,v in group if i % stride == phase]
+        rest = [v for i,v in group if i % stride != phase]
+        if len(hits) < 2 or len(rest) < 4:
+            return None
+        return [median(a)-median(b) for a,b in zip(zip(*hits),zip(*rest))]
+
+    groups = [[(i,v) for i,h,v in rows if h == late and i%2 == role]
+              for late in (False,True) for role in (0,1)]
+    scores = []
+    for stride in (3,5):
+        for phase in range(stride):
+            vectors = [contrast(g,stride,phase) for g in groups]
+            if any(v is None for v in vectors):
+                continue
+            def dot(a,b):
+                return math.fsum(x*y for x,y in zip(a,b))
+            a,b,c,d = vectors
+            scores.append((stride, phase, min(dot(a,d),dot(b,c)), min(dot(a,c),dot(b,d))))
+    return scores
+
+
+def fingerprints(pcm, frames, rate, bpm):
+    """Normalized short-lag autocorrelation of the onset derivative, no pitch template."""
+    from array import array
+    import sys
+    samples = array("h", pcm)
+    if sys.byteorder != "little":
+        samples.byteswap()
+    period = 60*rate/bpm
+    hop = rate//500
+    width = 8*hop
+    rows = []
+    # Only use individually bracketed intervals. Preserve skipped grid indices.
+    for a,b in zip(frames,frames[1:]):
+        if abs(b-a-period) > .05*period:
+            continue
+        n = round((a-frames[0])/period)
+        for role,center in enumerate((a,(a+b)//2)):
+            lo = center-10*hop
+            hi = center+10*hop
+            if (lo < 1 or hi+width > len(samples) or
+                    lo < len(samples)//2 <= hi+width):
+                continue
+            delta = [samples[k]-samples[k-1] for k in range(lo,hi+width)]
+            start = max(range(0,20*hop,hop),
+                        key=lambda i: sum(x*x for x in delta[i:i+hop]))
+            block = delta[start:start+width]
+            norm = sum(x*x for x in block)
+            if norm:
+                v = tuple(sum(x*y for x,y in zip(block,block[j:]))/norm
+                          for j in range(1,hop+1))
+                rows.append((2*n+role, 2*center >= len(samples), v))
+    return rows
+
+
+def audit_roles(pcm, decision, pair, bass, matches, rate):
+    """Shadow only. Audit scalars on their own grid even without a bass proposal."""
+    if pair is not None:
+        return ("layers",)
+    if decision["source"] is not None:
+        primary = decision
+        kind = "scalar"
+    elif bass and bass["proposed"]:
+        primary = bass
+        kind = "held"
+    else:
+        return ("no_grid",)
+    key = tuple(primary["source"])
+    scores = transfer_scores(fingerprints(pcm, matches[key], rate, primary["bpm"]))
+    # Retain the full rotation inventory. No winner, threshold or decision.
+    return (kind, key, primary["bpm"],
+            [(s,p,round(cross,7),round(same,7)) for s,p,cross,same in scores])
+
+
+def report_roles(corpus, rows, expected):
+    counts = Counter()
+    if len(rows) != expected or len({r["case_id"] for r in rows}) != expected:
+        raise ValueError("incomplete role audit")
+    for row in rows:
+        record = row["role_transfer"]
+        kind = record[0]
+        if kind in ("scalar","held"):
+            outcome = (row["verified_preview"]["outcome"] if kind == "scalar"
+                       else row["shadow_bass_outcome"])
+            if row.get("terminal_pair_reference",row["pair_reference"]):
+                outcome = "protected_pair"
+            counts[kind,outcome, bool(record[3])] += 1
+            print("V3_TRANSFER", corpus, row["case_id"], row["verified_preview"]["route"],
+                  outcome, record)
+        else:
+            counts[kind,"-",False] += 1
+    print("V3_TRANSFER_COUNTS", corpus, sorted(counts.items()))

@@ -37,15 +37,53 @@ def captures():
     return orig,stress
 
 class PairPathTests(unittest.TestCase):
+    def test_terminal_pair_provenance(self):
+        from v3_event_ledger import verify_pair
+        d = dict(source=None, bpm=None, route="base")
+        pair = (((4,32769,1),120.), ((4,32769,2),80.))
+        line = "PREVIEW_PAIR 32769 1 120 32769 2 80"
+        self.assertEqual(verify_pair(line,d,pair),pair)
+        self.assertIsNone(verify_pair("PREVIEW_PAIR NONE",d,None))
+        for bad in (None, "PREVIEW_PAIR NONE", line+" x", line.replace("80","80.001"),
+                    line.replace(" 2 ", " 3 ")):
+            with self.assertRaises(ValueError):
+                verify_pair(bad,d,pair)
+        for decision, strict in ((d,None),(d,pair[::-1]),(dict(d,bpm=120),pair)):
+            with self.assertRaises(ValueError):
+                verify_pair(line,decision,strict)
+
+    def test_transfer_requires_both_roles_and_halves(self):
+        from v3_event_ledger import transfer_scores
+        for stride in (3,5):
+            for phase in range(stride):
+                rows = [(i,i>=60,(float(i%2),float(i%stride==phase))) for i in range(120)]
+                scores = transfer_scores(rows)
+                self.assertEqual([(s,p) for s,p,c,_ in scores if c>0],[(stride,phase)])
+                self.assertEqual(transfer_scores(rows[:60]),[])
+                self.assertEqual(transfer_scores(rows[::2]),[])
+                stationary = [(i,h,(v[0],)) for i,h,v in rows]
+                self.assertTrue(all(c==s==0 for _,_,c,s in transfer_scores(stationary)))
+                separated = [(i,h,(v[1] if i%2 else 0.,)) for i,h,v in rows]
+                self.assertTrue(all(c==0 for _,_,c,_ in transfer_scores(separated)))
+
+    def test_transfer_does_not_invent_sources(self):
+        from v3_event_ledger import audit_roles, fingerprints
+        d = dict(source=None, bpm=None)
+        self.assertEqual(audit_roles(b"",d,None,None,{},16000),("no_grid",))
+        self.assertEqual(audit_roles(b"",d,(1,2),None,{},16000),("layers",))
+        self.assertEqual(fingerprints(bytes(96000),[8000,16000,24000],16000,120),[])
+        self.assertEqual(fingerprints(bytes(96000),[8000,32000],16000,120),[])
+
     def test_absence_is_not_a_pass(self):
-        row = dict(verified_preview=dict(bpm=None, route="base"), shadow_probe_state="proposed")
+        row = dict(verified_preview=dict(bpm=None, route="base"), terminal_pair=None, shadow_probe_state="proposed")
         with self.assertRaises(ValueError):
             frontend.pair_disposition(row)
         row["verified_preview"]["bpm"] = 120
         self.assertEqual(frontend.pair_disposition(row)[0], "scalar")
-        row["verified_preview"].update(bpm=None, layers=[1,2])
+        row["verified_preview"]["bpm"] = None
+        row["terminal_pair"] = (1,2)
         self.assertEqual(frontend.pair_disposition(row)[0], "layers")
-        row["verified_preview"]["layers"] = None
+        row["terminal_pair"] = None
         row["shadow_probe_state"] = "close_rival"
         self.assertEqual(frontend.pair_disposition(row)[:3], ("hold","base","close_rival"))
 

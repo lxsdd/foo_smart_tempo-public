@@ -98,6 +98,16 @@ int main(){try{
  if(preview.source)std::cout<<' '<<preview.view<<' '<<preview.source->analysis<<' '<<preview.source->serial<<' '<<preview.bpm;
  else std::cout<<" HOLD";
  std::cout<<'\n';
+ // Keep the historical scalar/HOLD ledger intact. Check the actual
+ // terminal pair, not just the earlier strict-layer proposal.
+ std::cout<<"PREVIEW_PAIR ";
+ if(preview.layers){
+  if(preview.source)throw std::logic_error("simultaneous scalar and pair");
+  const auto& pair=*preview.layers;
+  std::cout<<pair.a.analysis<<' '<<pair.a.serial<<' '<<pair.bpm_a<<' '
+           <<pair.b.analysis<<' '<<pair.b.serial<<' '<<pair.bpm_b;
+ }else std::cout<<"NONE";
+ std::cout<<'\n';
  std::cout<<"FLOOR_WITNESS ";
  if(!floor_tested)std::cout<<"SKIP";
  else if(!floor)std::cout<<"NONE";

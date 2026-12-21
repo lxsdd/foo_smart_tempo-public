@@ -431,6 +431,7 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
     output=p.stdout.decode("ascii").splitlines()
     partial=output.pop(1) if len(output)>1 and output[1].startswith("BASE_PARTIAL ") else None
     preview=output.pop(1) if len(output)>1 and output[1].startswith("PREVIEW ") else None
+    pair_line=output.pop(1) if preview is not None else None
     floor_line=output.pop(1) if len(output)>1 and output[1].startswith("FLOOR_WITNESS ") else None
     if (preview is None)!=(floor_line is None):
         raise ValueError("stationary floor capture scope")
@@ -500,6 +501,8 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
             views,matrix.RATE,matrix.FRAMES)
         expected_preview=composition.restart_guard(expected_preview,receipt[0][0][2],views,matrix.RATE)
         composition.verify_preview(preview,expected_preview)
+        from v3_event_ledger import verify_pair, audit_roles
+        terminal_pair = verify_pair(pair_line, expected_preview, receipt[1][3])
         # Read-only counterfactual; never fed back into the terminal composition.
         bass = composition.bass_trial(receipt[0][0][2], frames, views[1], matrix.RATE, matrix.FRAMES)
         if bass and bass["proposed"] and expected_preview["bpm"] is None:
@@ -546,6 +549,9 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
         if floor is None:
             raise ValueError("missing stationary floor replay")
         result["stationary_floor"]=floor
+        result["terminal_pair"] = terminal_pair
+        result["role_transfer"] = audit_roles(
+            pcm, expected_preview, terminal_pair, bass, frames, matrix.RATE)
         result["shadow_probe_state"] = (
             "no_raw" if not bass else "proposed" if bass["proposed"] else
             "low_support" if bass["support"] < .8 else "close_rival")
