@@ -37,6 +37,24 @@ def captures():
     return orig,stress
 
 class PairPathTests(unittest.TestCase):
+    def test_timing_pairs_are_source_bound(self):
+        held = ("hold","base","proposed",None)
+        scalar = ("scalar","metric_phase","proposed",120.)
+        pair = ("layers","base","proposed",None)
+        records = {(cid,r,p,t): ("single",120.,held,scalar,pair)
+                   for cid in frontend.FOCUS for r in (1.5,2.5)
+                   for p in (0.,.5) for t in ("soft_pair","moving_pair")}
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(frontend.matched_summary(records),
+                             {("single","base","scalar","layers"):144})
+            key = next(iter(records))
+            records[key] = ("single",120.,held,scalar,("scalar","base","proposed",None))
+            with self.assertRaises(ValueError):
+                frontend.matched_summary(records)
+            del records[key]
+            with self.assertRaises(ValueError):
+                frontend.matched_summary(records)
+
     def test_terminal_pair_provenance(self):
         from v3_event_ledger import verify_pair
         d = dict(source=None, bpm=None, route="base")

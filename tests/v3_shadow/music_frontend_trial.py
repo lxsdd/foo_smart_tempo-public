@@ -410,6 +410,38 @@ FOCUS = frozenset("m1_%04d" % i for i in (
     207,225,269,500,503,544,548,555,570,573,577,584,585,588,592,595,596,599))
 
 
+def matched_summary(records):
+    """Report only after inference. Count sources separately from correlated variants."""
+    expected = {(cid,r,p,t) for cid in FOCUS for r in (1.5,2.5)
+                for p in (0.,.5) for t in ("soft_pair","moving_pair")}
+    if set(records) != expected:
+        raise ValueError("unpaired timing inventory")
+    strata = Counter()
+    for cid in sorted(FOCUS):
+        counts = Counter()
+        changes = Counter()
+        errors = [[],[]]
+        for key in sorted(k for k in records if k[0] == cid):
+            family, bpm, clean, regular, irregular = records[key]
+            if clean[0] != "hold":
+                raise ValueError("focus baseline changed: requalify paired cohort")
+            counts[regular[0],irregular[0]] += 1
+            changes[regular[1],irregular[1]] += 1
+            strata[family,clean[1],regular[0],irregular[0]] += 1
+            for values,decision in zip(errors,(regular,irregular)):
+                value = decision[3]
+                if (decision[0]=="scalar") != (value is not None):
+                    raise ValueError("inconsistent scalar receipt")
+                if value is not None:
+                    if not math.isfinite(value):
+                        raise ValueError("nonfinite scalar")
+                    values.append(abs(value-bpm))
+        print("V3_TIMING_DELTA", cid, sorted(counts.items()), sorted(changes.items()),
+              [(len(v),max(v,default=None)) for v in errors])
+    print("V3_TIMING_STRATA", sorted(strata.items()))
+    return strata
+
+
 def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
     """Shadow only. No injected clock or clean result enters inference."""
     from array import array
@@ -437,6 +469,7 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
     counts = Counter()
     original_rows = {r[-1]["case_id"]: r[-1] for r in originals}
     focus = Counter()
+    records = {}
     placebo = Counter()
     seen = set()
     for case in matrix.cases():
@@ -518,7 +551,11 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
                         print("V3_MATCHED_PATH", cid, ratio, phase, timbre,
                               len(scheduled), before, after, shuffled)
                         placebo[after[0], shuffled[0], shuffled[1]] += 1
-                        seen.add((cid, ratio, phase, timbre))
+                        key = (cid, ratio, phase, timbre)
+                        if key in records:
+                            raise ValueError("duplicate timing control")
+                        records[key] = (family, tempo, before, after, shuffled)
+                        seen.add(key)
                         focus[before[0], after[0], after[2], mixed] += 1
                         if not fresh:
                             continue
@@ -538,6 +575,7 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
         raise ValueError("missing focused challenge")
     if sum(placebo.values()) != 144:
         raise ValueError("missing matched controls")
+    matched_summary(records)
     print("V3_MATCHED_COUNTS", sorted(placebo.items()))
     print("V3_FOCUS_PATHS", sorted(focus.items()))
     if sum(blind.values()) != 48:
