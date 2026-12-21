@@ -1,4 +1,4 @@
-# Shadow-only excerpt from tests/v3_shadow/music_terminal_composition.py @ 1320511295cda2c6cd61c3ef752f197a82d88acf
+# Shadow-only excerpt from tests/v3_shadow/music_terminal_composition.py @ 7b010497fa9db11c0b81e11323245210de6fbe43
 import math
 from music_terminal_composition import independent_compound_clock
 
@@ -215,7 +215,7 @@ def persistent_high_attacks(pcm, rate, beats, period):
     return masked_subdivision_tone(samples, rate, beats, period)
 
 
-def clock_provenance(board, matches, key, rate, extent):
+def clock_provenance(board, matches, key, rate, extent, *, detailed=False):
     """Describe every veto witness. Never change its vote or select a pulse."""
     from bisect import bisect_left
     beat = matches[key]
@@ -231,15 +231,28 @@ def clock_provenance(board, matches, key, rate, extent):
         if k == key or not independent_compound_clock(
                 {key: board[key], k: board[k]}, matches, key, rate, extent):
             continue
-        halves = [[0, 0, 0], [0, 0, 0]]
+        halves = [[0]*(5 if detailed else 3) for _ in range(2)]
         for t in matches[k]:
             role = 0 if near(beat, t) else 1 if near(mids, t) else 2
+            if detailed and role == 2:
+                right = bisect_left(beat, t)
+                if right == 0 or right == len(beat):
+                    role = 3  # open edge, no bracketing primary events
+                elif beat[right]-beat[right-1] >= 2*rate:
+                    role = 4  # unobserved grid across a long interruption
             halves[int(t >= extent//2)][role] += 1
         witnesses.append((list(k), round(board[k]/board[key], 5), halves))
     return witnesses
 
 
 def clock_class(witnesses):
+    if any(len(h) == 5 for _, _, halves in witnesses for h in halves):
+        if any(h[2] for _, _, halves in witnesses for h in halves):
+            return "interior_outside"
+        if any(h[4] for _, _, halves in witnesses for h in halves):
+            return "gap_outside"
+        if any(h[3] for _, _, halves in witnesses for h in halves):
+            return "edge_outside"
     if not witnesses:
         return "none"
     if any(all(h[2] >= 2 for h in halves) for _, _, halves in witnesses):

@@ -199,7 +199,7 @@ def replay(result, proof, pcm):
     if probe and probe["proposed"]:
         from v3_shadow_bass_probe import bass_guards, clock_provenance, clock_class
         probe["guards"] = bass_guards(probe, receipt, matches, events, rate, extent, pcm)
-        witnesses = clock_provenance(board, matches, tuple(probe["source"]), rate, extent)
+        witnesses = clock_provenance(board, matches, tuple(probe["source"]), rate, extent, detailed=True)
         if bool(witnesses) != probe["guards"][1]:
             raise ValueError("unaccounted clock veto")
         probe["witnesses"] = witnesses
