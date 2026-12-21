@@ -37,6 +37,21 @@ def captures():
     return orig,stress
 
 class PairPathTests(unittest.TestCase):
+    def test_blind_phase_competes_across_periods(self):
+        from v3_event_ledger import blind_rotation
+        def score(rows):
+            return blind_rotation(("held",(),120,rows))
+        rows = [(s,p,0.,0.) for s in (3,5) for p in range(s)]
+        rows[0] = (3,0,9.,-1.)
+        rows[-1] = (5,4,1.,2.)
+        self.assertEqual(score(rows)[2],(5,4))
+        self.assertEqual(score(rows),score(rows[::-1]))
+        rows[1] = (3,1,1.,3.)
+        self.assertEqual(score(rows)[0],"tie")
+        with self.assertRaises(ValueError):
+            score(rows[:-1])
+        self.assertEqual(score([]),("missing",))
+
     def test_rotation_origin_and_abstention(self):
         def observe(origin, scores, bpm=120):
             row=dict(transfer_origin=origin,role_transfer=("held",(),bpm,scores))

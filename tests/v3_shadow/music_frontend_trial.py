@@ -444,6 +444,9 @@ def matched_summary(records):
 
 def rotation_audit(case, context, row):
     """Post-score only. Bind expected phase to the actual measured origin."""
+    from v3_event_ledger import blind_rotation
+    blind = blind_rotation(row["role_transfer"])
+    print("V3_BLIND_PHASE",case[0],context,blind)
     if context == "clean":
         return
     ratio, phase, timbre = context[-3:]
@@ -463,6 +466,8 @@ def rotation_audit(case, context, row):
         elif abs(offset-round(offset)) > .08:
             status = "unaligned"
         elif len(values)==stride:
+            print("V3_BLIND_CHECK",case[0],mode,ratio,phase,timbre,blind[0],
+                  blind[2]==(stride,target),blind[3],blind[4])
             cross,same = values[target]
             rival = max(v[0] for k,v in values.items() if k!=target)
             status = ("tie" if cross==rival else "shifted" if cross<rival else

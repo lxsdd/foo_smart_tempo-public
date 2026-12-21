@@ -186,3 +186,21 @@ def report_roles(corpus, rows, expected):
         else:
             counts[kind,"-",False] += 1
     print("V3_TRANSFER_COUNTS", corpus, sorted(counts.items()))
+
+def blind_rotation(record):
+    """No stimulus or reference inputs. Compare all observable periods jointly."""
+    if record[0] not in ("scalar", "held"):
+        return (record[0],)
+    scores = record[3]
+    periods = tuple(sorted({s for s,_,_,_ in scores}))
+    if not periods:
+        return ("missing",)
+    keys = [(s,p) for s,p,_,_ in scores]
+    if sorted(keys) != [(s,p) for s in periods for p in range(s)]:
+        raise ValueError("incomplete or duplicate phase inventory")
+    # Use both independent comparisons; a tie never breaks by array order.
+    ranked = sorted((min(x,y),s,p) for s,p,x,y in scores)
+    peak,s,p = ranked[-1]
+    rival = ranked[-2][0]
+    state = "absent" if peak<=0 else "tie" if peak==rival else "peak"
+    return (state,periods,(s,p) if state=="peak" else None,peak,rival)
