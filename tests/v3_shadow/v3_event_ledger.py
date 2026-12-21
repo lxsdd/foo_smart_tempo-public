@@ -86,21 +86,28 @@ def transfer_scores(rows):
     """
     from statistics import median
     import math
-    def contrast(group, stride, phase):
-        hits = [v for i,v in group if i % stride == phase]
-        rest = [v for i,v in group if i % stride != phase]
-        if len(hits) < 2 or len(rest) < 4:
+    def contrasts(group, stride):
+        # A leave-one-phase-out median makes both inactive phases of a
+        # three-cycle negative. Multiplying two negatives then rewards
+        # their shared absence. Use one robust centre per role and half,
+        # weighting each rotation equally even around an interruption.
+        bins = [[] for _ in range(stride)]
+        for i,v in group:
+            bins[i % stride].append(v)
+        if min(map(len,bins)) < 2:
             return None
-        return [median(a)-median(b) for a,b in zip(zip(*hits),zip(*rest))]
+        prototypes = [tuple(map(median,zip(*bucket))) for bucket in bins]
+        center = tuple(map(median,zip(*prototypes)))
+        return [tuple(x-y for x,y in zip(v,center)) for v in prototypes]
 
     groups = [[(i,v) for i,h,v in rows if h == late and i%2 == role]
               for late in (False,True) for role in (0,1)]
     scores = []
     for stride in (3,5):
-        for phase in range(stride):
-            vectors = [contrast(g,stride,phase) for g in groups]
-            if any(v is None for v in vectors):
-                continue
+        rotations = [contrasts(g,stride) for g in groups]
+        if any(group is None for group in rotations):
+            continue
+        for phase,vectors in enumerate(zip(*rotations)):
             def dot(a,b):
                 return math.fsum(x*y for x,y in zip(a,b))
             a,b,c,d = vectors

@@ -66,6 +66,20 @@ class PairPathTests(unittest.TestCase):
                 separated = [(i,h,(v[1] if i%2 else 0.,)) for i,h,v in rows]
                 self.assertTrue(all(c==0 for _,_,c,_ in transfer_scores(separated)))
 
+    def test_transfer_rotation_balance_and_reversal(self):
+        from v3_event_ledger import transfer_scores
+        for stride in (3,5):
+            # One phase is deliberately overrepresented in both halves.
+            rows = [(i,i>=120,(float(i%stride==0),)) for i in range(240)
+                    if i%stride==0 or i%120<4*stride]
+            def scores(events):
+                return [(p,c,s) for k,p,c,s in transfer_scores(events) if k==stride]
+            self.assertEqual(scores(rows),[(0,1.,1.)]+[(p,0.,0.) for p in range(1,stride)])
+            opposite = [(i,h,(-v if i%2 else v,)) for i,h,(v,) in rows]
+            self.assertEqual(scores(opposite)[0],(0,-1.,1.))
+            missing = [(i,h,v) for i,h,v in rows if not (h and i%stride==1)]
+            self.assertEqual(scores(missing),[])
+
     def test_transfer_does_not_invent_sources(self):
         from v3_event_ledger import audit_roles, fingerprints
         d = dict(source=None, bpm=None)
