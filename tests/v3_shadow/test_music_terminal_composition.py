@@ -27,6 +27,14 @@ class EventProfileTest(unittest.TestCase):
         self.assertNotEqual(event_profile(None), event_profile({"rows": []}))
 
 
+class SpectrumTest(unittest.TestCase):
+    def test_silence_and_short_input(self):
+        from music_terminal_composition import role_spectrum
+        self.assertEqual(role_spectrum(b"", [], 16000, 120), (0,0,0,0))
+        beats = list(range(0, 320000, 8000))
+        self.assertEqual(role_spectrum(bytes(640000), beats, 16000, 120)[:2], (0,0))
+
+
 class ClockProvenanceTest(unittest.TestCase):
     def test_outside_events_are_not_imputed(self):
         from music_terminal_composition import clock_provenance, clock_class

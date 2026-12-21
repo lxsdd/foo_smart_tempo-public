@@ -47,7 +47,7 @@ class FrontendTrialTests(unittest.TestCase):
             with self.subTest(flags=flags,fail=fail), \
                     patch("sys.argv",["music_pulse_research.py","--cxx","clang++","--jobs","1",*flags]), \
                     patch.object(pulse.subprocess,"run"), \
-                    patch.object(pulse,"run_case",side_effect=lambda binary,case:original[int(case[0][3:])]), \
+                    patch.object(pulse,"run_case",side_effect=lambda binary,case,render_pcm:original[int(case[0][3:])]), \
                     patch.object(pulse.prospective,"evaluate",return_value=stress), \
                     patch.object(pulse,"report_baseline",side_effect=ValueError("baseline rejected") if fail else None) as baseline, \
                     patch.object(frontend,"run") as research:
@@ -63,8 +63,21 @@ class FrontendTrialTests(unittest.TestCase):
                     self.assertEqual(args[:4],("clang++",1,original,stress))
                     self.assertGreaterEqual(args[4],0.)
                     self.assertIs(args[5],pulse.analyze_pcm)
+                    self.assertIsNot(args[6].__self__, args[7].__self__)
                 else:
                     research.assert_not_called()
+
+    def test_baseline_and_replay_pcm(self):
+        import tempfile
+        from pathlib import Path
+        case = pulse.matrix.cases()[0]
+        with tempfile.TemporaryDirectory() as work:
+            store = pulse.FixtureStore(Path(work)/"pcm", pulse.matrix.render)
+            with patch.object(pulse, "analyze_pcm", side_effect=lambda b,p,c:p) as call:
+                original = pulse.run_case("baseline", case, store.create)
+                replay = pulse.run_case("arm", case, store.read)
+            self.assertEqual(call.call_count, 2)
+            self.assertEqual(original, replay)
 
     def test_full_cohort_projection_and_distinct_pair_denominator(self):
         original,stress=captures()

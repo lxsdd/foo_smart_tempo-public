@@ -508,6 +508,8 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
             ledger = ledger_roles(tuple(bass["source"]), bass["bpm"], bass["clock"],
                                   frames, views, matrix.RATE, matrix.FRAMES)
             bass["profile"] = event_profile(ledger)
+            bass["contrast"] = composition.role_spectrum(pcm, frames[tuple(bass["source"])],
+                                                        matrix.RATE, bass["bpm"])
             bass["guards"] = composition.bass_guards(
                 bass, receipt, frames, views, matrix.RATE, matrix.FRAMES, pcm)
     elif preview is not None or partial is not None:
@@ -542,6 +544,7 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
         if bass and bass["proposed"]:
             result['shadow_clock'] = bass.get('clock')
             result['shadow_profile'] = bass.get('profile')
+            result['shadow_contrast'] = bass.get('contrast')
             result['shadow_bass_guards'] = bass.get('guards')
             result["shadow_bass_outcome"] = matrix.outcome(case, (
                 bass["bpm"], "shadow_bass", base[2]))["result"]
@@ -567,8 +570,8 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
             result["spectral_layer_trial"]=spectral
     return row,profile,section,transition,fates.evaluate(case,receipt,trace,row["pcm_sha256"],transition["after"]["result"]),result
 
-def run_case(binary,case):
-    return analyze_pcm(binary,matrix.render(case),case)
+def run_case(binary,case,render_pcm=None):
+    return analyze_pcm(binary,(render_pcm or matrix.render)(case),case)
 
 class FixtureStore:
     """One temporary directory per corpus and compiler. Never cache decisions."""
@@ -614,7 +617,7 @@ def main():
         render = original.create if original else matrix.render
         started=perf_counter()
         with ThreadPoolExecutor(max_workers=options.jobs) as pool:
-            captures=list(pool.map(lambda c:analyze_pcm(binary,render(c),c),expected))
+            captures=list(pool.map(lambda c:run_case(binary,c,render),expected))
         prospective_captures=prospective.evaluate(binary,analyze_pcm,options.jobs,
                                                   render_pcm=stress.create if stress else None)
         baseline_seconds=perf_counter()-started

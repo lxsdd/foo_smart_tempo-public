@@ -1476,6 +1476,54 @@ def bass_guards(bass, receipt, matches, events, rate, extent, pcm):
             persistent_high_attacks(pcm, rate, beat, period))
 
 
+def role_spectrum(pcm, beats, rate, bpm):
+    """Descriptive only: rank narrow-band recurrence on measured subdivisions."""
+    from array import array
+    from statistics import median
+    import sys
+    samples = array("h", pcm)
+    if sys.byteorder != "little":
+        samples.byteswap()
+    period = rate*60/bpm
+    width = round(.024*rate)
+    hop = round(.002*rate)
+    rows = []
+    for a,b in zip(beats, beats[1:]):
+        if abs(b-a-period) > .05*period:
+            continue
+        mid = round((a+b)/2)
+        if mid < 11*hop or mid+10*hop+width >= len(samples):
+            continue
+        def energy(i):
+            return sum((samples[j]-samples[j-1])**2 for j in range(i,i+hop))
+        start = max(range(mid-10*hop, mid+10*hop, hop), key=energy)
+        block = samples[start:start+width]
+        # Fixed frequency bank, evaluated once per measured interval.
+        levels = []
+        for freq in range(400, 4001, 100):
+            coef = 2*math.cos(math.tau*freq/rate)
+            prev = last = 0.
+            for x in block:
+                prev, last = last, x+coef*last-prev
+            levels.append(max(0., prev*prev+last*last-coef*prev*last))
+        rows.append((round((a-beats[0])/period), mid >= len(samples)//2, levels))
+    best = (0.,0.,0,0)
+    for stride in (3,5):
+        for phase in range(stride):
+            groups = [[v for n,h,v in rows if h == late and (n%stride == phase) == hit]
+                      for late in (False,True) for hit in (True,False)]
+            if min(map(len,groups)) < 3:
+                continue
+            ratios = []
+            for band in range(37):
+                x,y,u,v = [median(row[band] for row in g) for g in groups]
+                ratios.append(min(x/max(1.,y), u/max(1.,v)))
+            peak = max(range(len(ratios)), key=ratios.__getitem__)
+            second = max(v for i,v in enumerate(ratios) if abs(i-peak)>1)
+            best = max(best, (round(second,3), round(ratios[peak],3), stride, phase))
+    return best
+
+
 def summarize_bass(corpus, rows):
     from collections import Counter
     import json
@@ -1496,6 +1544,9 @@ def summarize_bass(corpus, rows):
         signature = "".join(str(int(v)) for v in guards) if guards else "-"
         if guards:
             witnesses = row['shadow_clock']
+            if signature == "0110":
+                print("V3_ROLE_BANK", corpus, decision["route"], outcome,
+                      clock_class(witnesses), row["shadow_profile"], row["shadow_contrast"])
             if bool(witnesses) != guards[1]:
                 raise ValueError('clock provenance mismatch')
             provenance[signature, outcome, clock_class(witnesses)] += 1

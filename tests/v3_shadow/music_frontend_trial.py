@@ -398,6 +398,8 @@ def paired_clock_stress(binary, analyze_pcm):
     def signature(case, data):
         row = analyze_pcm(binary, data, case)[-1]
         flags = row.get("shadow_bass_guards")
+        if flags == (False, True, True, False):
+            print("V3_PAIR_BANK", case[0], row.get("shadow_contrast"))
         return ("".join(str(int(v)) for v in flags) if flags else "-",
                 clock_class(row.get("shadow_clock") or []), row.get("shadow_profile") or "absent")
     chord = Counter()
