@@ -27,6 +27,24 @@ class EventProfileTest(unittest.TestCase):
         self.assertNotEqual(event_profile(None), event_profile({"rows": []}))
 
 
+class ShortRoleTest(unittest.TestCase):
+    def test_support_ties_shift_and_missing_half(self):
+        from music_terminal_composition import short_role_audit
+        for mode in ("repeat", "flat", "shift", "missing"):
+            rows = []
+            for i in range(20):
+                if i >= 10 and mode == "missing":
+                    break
+                v = [1,1]
+                if i%5 == 2 and mode != "flat":
+                    v[int(mode == "shift" and i >= 10)] = 9
+                rows.append((i, i>=10, v))
+            out = short_role_audit(rows)
+            self.assertEqual(len(out), 8)
+            self.assertEqual(out[5][:2], (5,2))
+            self.assertEqual(out[5][3], dict(repeat=1, flat=0, shift=-1, missing=None)[mode])
+
+
 class AgreementTest(unittest.TestCase):
     def test_gain_invariance_and_one_sided_controls(self):
         from music_terminal_composition import role_agreement

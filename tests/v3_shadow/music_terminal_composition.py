@@ -1508,7 +1508,34 @@ def role_agreement(rows):
     return records
 
 
-def role_spectrum(pcm, beats, rate, bpm, *, agreement=None):
+def short_role_audit(rows):
+    """Report support and cross-half rank separately, never authorize a decision."""
+    out = []
+    for stride in (3,5):
+        for phase in range(stride):
+            groups = [[v for n,h,v in rows if h == late and (n%stride == phase) == hit
+                       and sum(v)>0] for late in (False,True) for hit in (True,False)]
+            counts = tuple(map(len,groups))
+            if min(counts) < 2:
+                out.append((stride, phase, counts, None))
+                continue
+            # A band wins only to the extent that individual events outrank
+            # the background. No pooling of events across the interruption.
+            scores = []
+            for hits,rest in (groups[:2],groups[2:]):
+                def normalized(group):
+                    return list(zip(*[[x/sum(v) for x in v] for v in group]))
+                scores.append([sum((x>y)-(x<y) for x in a for y in b)/(len(a)*len(b))
+                               for a,b in zip(normalized(hits),normalized(rest))])
+            def held_out(train, test):
+                best = max(train)
+                return min(y for x,y in zip(train,test) if x == best)
+            a,b = scores
+            out.append((stride, phase, counts, round(min(held_out(a,b),held_out(b,a)),5)))
+    return out
+
+
+def role_spectrum(pcm, beats, rate, bpm, *, agreement=None, short=None):
     """Descriptive only: rank narrow-band recurrence on measured subdivisions."""
     from array import array
     from statistics import median
@@ -1541,6 +1568,8 @@ def role_spectrum(pcm, beats, rate, bpm, *, agreement=None):
         rows.append((round((a-beats[0])/period), mid >= len(samples)//2, levels))
     if agreement is not None:
         agreement.extend(role_agreement(rows))
+    if short is not None:
+        short.extend(short_role_audit(rows))
     best = (0.,0.,0,0)
     for stride in (3,5):
         for phase in range(stride):
@@ -1578,6 +1607,7 @@ def summarize_bass(corpus, rows):
         signature = "".join(str(int(v)) for v in guards) if guards else "-"
         if guards:
             witnesses = row['shadow_clock']
+            print('V3_SHORT_ROLE', corpus, row['case_id'], signature, outcome, row.get('shadow_short'))
             print("V3_ROLE_DELTA", corpus, row["case_id"], decision["route"], outcome,
                   signature, clock_class(witnesses), row.get("shadow_agreement"))
             if signature == "0110":

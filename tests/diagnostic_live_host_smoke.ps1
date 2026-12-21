@@ -46,6 +46,16 @@ using System.Text;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 public static class STUI {
+  [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW", ExactSpelling=true)]
+  static extern IntPtr Ping(IntPtr h, uint msg, UIntPtr w, IntPtr l,
+                           uint flags, uint timeout, out UIntPtr result);
+  public static bool Ready(IntPtr window, int pid) {
+    uint owner;
+    UIntPtr result;
+    return window != IntPtr.Zero && IsWindowVisible(window) && IsWindowEnabled(window)
+        && GetWindowThreadProcessId(window, out owner) != 0 && owner == (uint)pid
+        && Ping(window, 0, UIntPtr.Zero, IntPtr.Zero, 0x22, 200, out result) != IntPtr.Zero;
+  }
   public delegate bool Callback(IntPtr h, IntPtr p);
   [DllImport("user32.dll")] public static extern bool EnumWindows(Callback cb, IntPtr p);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -359,11 +369,36 @@ function Run-Case([string]$installer,[string]$root,[string]$inputFile,[string[]]
         throw 'Quick Appearance Setup does not have a standard OK button'
       }
       [void][STUI]::SendMessage($quick,0x111,[IntPtr]::new(1),[IntPtr]::Zero)
-      Start-Sleep -Seconds 2
+      $setupWait=[Diagnostics.Stopwatch]::StartNew()
+      while ([STUI]::IsWindow($quick) -and $setupWait.ElapsedMilliseconds -lt 2000) {
+        Start-Sleep -Milliseconds 50
+      }
       if ([STUI]::IsWindow($quick)) { throw 'Quick Appearance Setup did not close' }
       Write-Host ("FOOBAR_FIRST_RUN_SETUP_{0}=CLOSED" -f $label)
     }
-    Start-Sleep -Seconds 2
+    # Two consecutive WM_NULL replies from the same enabled host window.
+    # No setup dialog: retain the original startup grace period.
+    if ($quick -eq [IntPtr]::Zero) { Start-Sleep -Seconds 2 }
+    $readyWatch=[Diagnostics.Stopwatch]::StartNew()
+    $previousWindow=[IntPtr]::Zero
+    $responsive=$false
+    while ($readyWatch.ElapsedMilliseconds -lt 10000) {
+      $hostProcess.Refresh()
+      if ($hostProcess.HasExited) { throw 'Host exited before readiness' }
+      $window=$hostProcess.MainWindowHandle
+      if ([STUI]::Ready($window,$hostProcess.Id) -and
+          [STUI]::Find($hostProcess.Id,'Quick Appearance Setup') -eq [IntPtr]::Zero) {
+        if ($window -eq $previousWindow) { $responsive=$true;break }
+        $previousWindow=$window
+      } else {
+        $previousWindow=[IntPtr]::Zero
+      }
+      Start-Sleep -Milliseconds 100
+    }
+    if (-not $responsive) { throw 'No stable responding host window before dispatch' }
+    if ($quick -ne [IntPtr]::Zero) {
+      Write-Host ("V3_SETUP_READY_MS {0} {1} {2}" -f $Architecture,$label,$setupWait.ElapsedMilliseconds)
+    }
     # Authorize dispatch only after the host has completed first-run setup.
     # This readiness marker is not a media file and is created in runner temp.
     $ready=$inputFile+'.ready'
