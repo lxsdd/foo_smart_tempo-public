@@ -570,6 +570,34 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
 def run_case(binary,case):
     return analyze_pcm(binary,matrix.render(case),case)
 
+class FixtureStore:
+    """One temporary directory per corpus and compiler. Never cache decisions."""
+    def __init__(self, path, render):
+        self.path = path
+        path.mkdir()
+        self.render = render
+        self.digests = {}
+
+    def file(self, case):
+        return self.path / hashlib.sha256(json.dumps(case).encode()).hexdigest()
+
+    def create(self, case):
+        pcm = self.render(case)
+        if len(pcm) != matrix.FRAMES*2:
+            raise ValueError("fixture PCM extent")
+        with self.file(case).open("xb") as stream:
+            stream.write(pcm)
+        self.digests[case] = hashlib.sha256(pcm).digest()
+        return pcm
+
+    def read(self, case):
+        expected = self.digests[case]
+        pcm = self.file(case).read_bytes()
+        if hashlib.sha256(pcm).digest() != expected:
+            raise ValueError("fixture PCM digest mismatch")
+        return pcm
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--cxx",default="g++")
@@ -581,15 +609,22 @@ def main():
         binary=Path(work)/"analyzer"
         subprocess.run([options.cxx,"-std=c++17","-O2","-Wall","-Wextra","-Wpedantic","-Werror",
                         str(ROOT/"music_pulse_analyzer.cpp"),"-o",str(binary)],check=True,timeout=300)
+        original = FixtureStore(Path(work)/"original", matrix.render) if options.frontend_trial else None
+        stress = FixtureStore(Path(work)/"stress", prospective.render) if options.frontend_trial else None
+        render = original.create if original else matrix.render
         started=perf_counter()
         with ThreadPoolExecutor(max_workers=options.jobs) as pool:
-            captures=list(pool.map(lambda c:run_case(binary,c),expected))
-        prospective_captures=prospective.evaluate(binary,analyze_pcm,options.jobs)
+            captures=list(pool.map(lambda c:analyze_pcm(binary,render(c),c),expected))
+        prospective_captures=prospective.evaluate(binary,analyze_pcm,options.jobs,
+                                                  render_pcm=stress.create if stress else None)
         baseline_seconds=perf_counter()-started
-    report_baseline(captures,prospective_captures,expected)
-    if options.frontend_trial:
-        import music_frontend_trial as frontend
-        frontend.run(options.cxx,options.jobs,captures,prospective_captures,baseline_seconds,analyze_pcm)
+        report_baseline(captures,prospective_captures,expected)
+        if options.frontend_trial:
+            import music_frontend_trial as frontend
+            print("V3_FIXTURE_STORE", len(original.digests), len(stress.digests),
+                  "baseline_seconds", round(baseline_seconds, 2), flush=True)
+            frontend.run(options.cxx,options.jobs,captures,prospective_captures,baseline_seconds,
+                         analyze_pcm, original.read, stress.read)
 
 def report_baseline(captures,prospective_captures,expected):
     """Retained exact P11a gates; no CLI state or research-arm dispatch."""

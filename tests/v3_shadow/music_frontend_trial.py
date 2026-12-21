@@ -309,7 +309,8 @@ def strict_pause_layer_controls(binary, analyze_pcm):
     for shape, cid, ratio, phase, gain in controls:
         case = cases[cid]
         pcm = array("h")
-        pcm.frombytes(matrix.render(case))
+        original_pcm = matrix.render(case)
+        pcm.frombytes(original_pcm)
         if sys.byteorder != "little":
             pcm.byteswap()
         rng = random.Random(3232)
@@ -332,7 +333,7 @@ def strict_pause_layer_controls(binary, analyze_pcm):
         # on each side of the break, including the unmodified control.
         from statistics import median
         clean = array("h")
-        clean.frombytes(matrix.render(case))
+        clean.frombytes(original_pcm)
         if sys.byteorder != "little":
             clean.byteswap()
 
@@ -505,7 +506,7 @@ def displaced_compound_control(binary, analyze_pcm):
     print("DISPLACED_COMPOUND_CONTROL 2/2 PASS")
 
 
-def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm):
+def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm,render_pcm=matrix.render,render_stress=None):
     baseline=project(original,stress)
     summarize("A0",baseline,baseline,baseline_seconds)
     baseline_structure=structure_rows("A0",original,stress,baseline)
@@ -520,9 +521,10 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm):
                            check=True,timeout=300)
             start=perf_counter()
             with ThreadPoolExecutor(max_workers=jobs) as pool:
-                rows=list(pool.map(lambda c:capture(binary,matrix.render(c),c),matrix.cases()))
-            prospective_rows=prospective.evaluate(binary,capture,jobs)
+                rows=list(pool.map(lambda c:capture(binary,render_pcm(c),c),matrix.cases()))
+            prospective_rows=prospective.evaluate(binary,capture,jobs,render_pcm=render_stress)
             seconds=perf_counter()-start
+            print('V3_MATRIX_SECONDS', arm, round(seconds, 2), flush=True)
             projected=project(rows,prospective_rows)
             summarize(arm,baseline,projected,seconds)
             structured=structure_rows(arm,rows,prospective_rows,projected)

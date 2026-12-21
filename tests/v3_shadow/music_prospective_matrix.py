@@ -119,8 +119,8 @@ def render(case,*,secondary_offset=None):
         pcm.byteswap()
     return pcm.tobytes()
 
-def run_case(binary, case, analyze_pcm):
-    pcm=render(case)
+def run_case(binary, case, analyze_pcm, *, render_pcm=None):
+    pcm=(render_pcm or render)(case)
     if len(pcm)!=matrix.FRAMES*2:
         raise ValueError("prospective PCM extent")
     row,profile,section,transition,fate,trial=analyze_pcm(binary,pcm,score_case(case))
@@ -158,10 +158,10 @@ def run_case(binary, case, analyze_pcm):
     return result,dict(transition,family=family,before=dict(transition["before"],family=family),
                        after=dict(transition["after"],family=family)),dict(fate,family=family),conflict
 
-def evaluate(binary, analyze_pcm, jobs):
+def evaluate(binary, analyze_pcm, jobs, *, render_pcm=None):
     expected=cases()
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        return list(pool.map(lambda c:run_case(binary,c,analyze_pcm),expected))
+        return list(pool.map(lambda c:run_case(binary,c,analyze_pcm,render_pcm=render_pcm),expected))
 
 def summarize(rows, original_digests):
     expected=cases()

@@ -11,6 +11,26 @@ def receipt(head="HOLD base_unchanged", recommendation="PULSE NONE", layers="LAY
         previous,recommendation,layers,"COMPLETE 384000"))
 
 class PulseResearchTests(unittest.TestCase):
+    def test_run_scoped_pcm_integrity(self):
+        import tempfile
+        from pathlib import Path
+        case = ("fixture", "breaks", 120, 1)
+        pcm = bytes(pulse.matrix.FRAMES*2)
+        with tempfile.TemporaryDirectory() as work:
+            store = pulse.FixtureStore(Path(work)/"a", lambda c: pcm)
+            self.assertEqual(store.create(case), pcm)
+            self.assertEqual(store.read(case), pcm)
+            with self.assertRaises(FileExistsError):
+                store.create(case)
+            with self.assertRaises(KeyError):
+                store.read((*case[:-1], 2))
+            store.file(case).write_bytes(b"x"+pcm[1:])
+            with self.assertRaisesRegex(ValueError, "digest"):
+                store.read(case)
+            other = pulse.FixtureStore(Path(work)/"b", lambda c: b"")
+            with self.assertRaisesRegex(ValueError, "extent"):
+                other.create(case)
+
     def test_exact_pulse_source_and_board(self):
         r=pulse.parse(receipt(recommendation="PULSE 4 32769 2 72"))
         self.assertEqual(r[2],((4,32769,2),72.))
