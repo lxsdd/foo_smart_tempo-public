@@ -437,6 +437,7 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
     counts = Counter()
     original_rows = {r[-1]["case_id"]: r[-1] for r in originals}
     focus = Counter()
+    placebo = Counter()
     seen = set()
     for case in matrix.cases():
         cid, family, tempo, variation = case
@@ -461,9 +462,25 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
                         pcm.byteswap()
                     rng = random.Random(17791)
                     tick = .12 + variation*.013 + phase*60/tempo
+                    # Exact same bursts and counts, shuffled spacing in the same
+                    # active section. Do not copy or subtract the clean decision.
+                    matched = focus_case and dyad
+                    if matched:
+                        control = array("h", pcm)
+                        jitter = random.Random(42017)
+                        scheduled = []
                     while tick < 24:
                         if not 8 <= tick < 12:
                             pos = round(tick*matrix.RATE)
+                            if matched:
+                                end = round((8 if tick < 8 else 24)*matrix.RATE)
+                                start = 0 if tick < 8 else 12*matrix.RATE
+                                width = min(560, len(pcm)-pos)
+                                offset = round(jitter.choice((-1,1))*jitter.uniform(.14,.37)*60/tempo*matrix.RATE)
+                                shifted = max(start, min(end-width, pos+offset))
+                                if scheduled and shifted < scheduled[-1]+560:
+                                    raise ValueError("colliding control bursts")
+                                scheduled.append(shifted)
                             for j in range(min(560, len(pcm)-pos)):
                                 t = j/matrix.RATE
                                 carrier = (math.sin(math.tau*(1300*t+12000*t*t))
@@ -475,7 +492,11 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
                                     sweep = 2500 if timbre == "moving_pair" else 0
                                     carrier = (.55*math.sin(math.tau*(1190*t+sweep*t*t)) +
                                                .45*math.sin(math.tau*1870*t))
-                                value = pcm[pos+j]+7600*math.exp(-120*t)*carrier
+                                addition = 7600*math.exp(-120*t)*carrier
+                                if matched:
+                                    alternate = control[shifted+j]+addition
+                                    control[shifted+j] = max(-32768,min(32767,round(alternate)))
+                                value = pcm[pos+j]+addition
                                 pcm[pos+j] = max(-32768, min(32767, round(value)))
                         tick += ratio*60/tempo
                     if sys.byteorder != "little":
@@ -488,6 +509,15 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
                           baseline, clean_role, mixed, mixed_role)
                     print("V3_PAIR_PATH", cid, ratio, phase, timbre, before, after, mixed)
                     if focus_case and dyad:
+                        if sys.byteorder != "little":
+                            control.byteswap()
+                        if not scheduled or control == pcm:
+                            raise ValueError("invalid matched control")
+                        _, _, _, shuffled = signature(
+                            case, control.tobytes(), ("jitter", ratio, phase, timbre))
+                        print("V3_MATCHED_PATH", cid, ratio, phase, timbre,
+                              len(scheduled), before, after, shuffled)
+                        placebo[after[0], shuffled[0], shuffled[1]] += 1
                         seen.add((cid, ratio, phase, timbre))
                         focus[before[0], after[0], after[2], mixed] += 1
                         if not fresh:
@@ -506,6 +536,9 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
                           baseline, mixed)
     if len(seen) != 144 or sum(focus.values()) != 144:
         raise ValueError("missing focused challenge")
+    if sum(placebo.values()) != 144:
+        raise ValueError("missing matched controls")
+    print("V3_MATCHED_COUNTS", sorted(placebo.items()))
     print("V3_FOCUS_PATHS", sorted(focus.items()))
     if sum(blind.values()) != 48:
         raise ValueError('incomplete independent pairs')
