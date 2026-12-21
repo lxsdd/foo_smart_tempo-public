@@ -500,6 +500,9 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
                     matched = focus_case and dyad
                     if matched:
                         control = array("h", pcm)
+                        aligned = array("h", pcm)
+                        previous = -560
+                        moves = 0
                         jitter = random.Random(42017)
                         scheduled = []
                     while tick < 24:
@@ -513,6 +516,19 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
                                 shifted = max(start, min(end-width, pos+offset))
                                 if scheduled and shifted < scheduled[-1]+560:
                                     raise ValueError("colliding control bursts")
+                                # Move alternating bursts by one full beat. Keep
+                                # nominal beat/offbeat role, order and section.
+                                target = pos
+                                if len(scheduled) % 2:
+                                    step = round(60*matrix.RATE/tempo)
+                                    for candidate in (pos+step,pos-step):
+                                        if start <= candidate and candidate+width <= end:
+                                            target = candidate
+                                            moves += 1
+                                            break
+                                if target < previous+560:
+                                    raise ValueError("colliding aligned events")
+                                previous = target
                                 scheduled.append(shifted)
                             for j in range(min(560, len(pcm)-pos)):
                                 t = j/matrix.RATE
@@ -527,6 +543,8 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
                                                .45*math.sin(math.tau*1870*t))
                                 addition = 7600*math.exp(-120*t)*carrier
                                 if matched:
+                                    shifted_value = aligned[target+j]+addition
+                                    aligned[target+j] = max(-32768,min(32767,round(shifted_value)))
                                     alternate = control[shifted+j]+addition
                                     control[shifted+j] = max(-32768,min(32767,round(alternate)))
                                 value = pcm[pos+j]+addition
@@ -551,6 +569,13 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
                         print("V3_MATCHED_PATH", cid, ratio, phase, timbre,
                               len(scheduled), before, after, shuffled)
                         placebo[after[0], shuffled[0], shuffled[1]] += 1
+                        if sys.byteorder != "little":
+                            aligned.byteswap()
+                        if moves < 2 or aligned == pcm:
+                            raise ValueError("missing on-grid contrast")
+                        _, _, _, on_grid = signature(
+                            case, aligned.tobytes(), ("on_grid", ratio, phase, timbre))
+                        print("V3_ON_GRID", cid, ratio, phase, timbre, moves, after, shuffled, on_grid)
                         key = (cid, ratio, phase, timbre)
                         if key in records:
                             raise ValueError("duplicate timing control")
