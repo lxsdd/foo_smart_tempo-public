@@ -40,6 +40,25 @@ class ClockProvenanceTest(unittest.TestCase):
         self.assertEqual(clock_class([]), "none")
 
 
+class DecayContrastTest(unittest.TestCase):
+    def test_strict_joint_contrast_requires_both_halves(self):
+        from music_terminal_composition import contrasting_decay
+        for mode in ("both", "early", "energy", "uniform", "shift", "singleton"):
+            rows = []
+            for n in range(40):
+                late = n >= 20
+                hit = n%5 == int(late and mode == "shift")
+                if mode == "singleton":
+                    hit = n in (0, 20)
+                if mode == "early" and late:
+                    hit = False
+                if mode == "uniform":
+                    hit = True
+                rows.append((n, late, .42 if hit and mode != "energy" else .18,
+                             160 if hit else 100))
+            self.assertEqual(contrasting_decay(rows), mode == "both", mode)
+
+
 class TailRoleTest(unittest.TestCase):
     def test_masked_release_requires_repetition(self):
         import math

@@ -1121,12 +1121,29 @@ def score_preview(row):
     return before, after
 
 
+def contrasting_decay(rows):
+    """Require majority joint separation, not a single large transient."""
+    for stride in (3, 5):
+        for phase in range(stride):
+            def separated(late):
+                hits = [(s, e) for n,h,s,e in rows if h == late and n%stride == phase]
+                rest = [(s, e) for n,h,s,e in rows if h == late and n%stride != phase]
+                if len(hits) < 3 or len(rest) < 6:
+                    return False
+                return 2*sum(all(s > x and e > y for x,y in rest)
+                             for s,e in hits) > len(hits)
+            if separated(False) and separated(True):
+                return True
+    return False
+
+
 def recurring_tonal_tail(samples, rate, beats, period, *, trace=None):
     """Shadow: look past masking attacks for phase-specific pitched decay."""
     from statistics import median
     if not beats:
         return False
     hop = round(.002*rate)
+    decay = []
     rows = []
     for a,b in zip(beats, beats[1:]):
         if abs(b-a-period) > .05*period:
@@ -1146,11 +1163,17 @@ def recurring_tonal_tail(samples, rate, beats, period, *, trace=None):
         if onset >= 13*hop and norm > 6*energy(onset-12*hop):
             score, lag = max((sum(x*y for x,y in zip(tail,tail[d:]))/norm,d)
                              for d in range(4,hop+1))
+        decay.append((round((a-beats[0])/period), mid >= len(samples)//2, score, norm))
         if trace is not None:
             trace.append((round((a-beats[0])/period), int(mid >= len(samples)//2),
                           onset, round(score, 3), lag, round(norm),
                           energy(onset-12*hop) if onset >= 13*hop else None))
         rows.append((round((a-beats[0])/period), mid >= len(samples)//2, score, lag))
+    # Masking attenuates absolute correlation and can move the maximizing
+    # lag between harmonics. Compare the joint rank of correlation and
+    # tail energy to other roles, independently on each side of the break.
+    if contrasting_decay(decay):
+        return True
     for stride in (3,5):
         for phase in range(stride):
             for pitch in {d for n,h,s,d in rows if n%stride == phase and s > .6}:
