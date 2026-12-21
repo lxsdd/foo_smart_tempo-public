@@ -556,7 +556,8 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
         if grid_source is not None and frames[tuple(grid_source)]:
             result["transfer_origin"] = frames[tuple(grid_source)][0]
         result["role_transfer"] = audit_roles(
-            pcm, expected_preview, terminal_pair, bass, frames, matrix.RATE, stability=result.setdefault("beat_stability", []))
+            pcm, expected_preview, terminal_pair, bass, frames, matrix.RATE, stability=result.setdefault("beat_stability", []),
+            decay=result.setdefault("decay_stability", []))
         result["shadow_probe_state"] = (
             "no_raw" if not bass else "proposed" if bass["proposed"] else
             "low_support" if bass["support"] < .8 else "close_rival")

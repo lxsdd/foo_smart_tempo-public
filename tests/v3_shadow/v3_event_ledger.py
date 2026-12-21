@@ -115,7 +115,7 @@ def transfer_scores(rows, minimum=2):
     return scores
 
 
-def fingerprints(pcm, frames, rate, bpm):
+def fingerprints(pcm, frames, rate, bpm, envelope=None):
     """Normalized short-lag autocorrelation of the onset derivative, no pitch template."""
     from array import array
     import sys
@@ -142,6 +142,14 @@ def fingerprints(pcm, frames, rate, bpm):
                         key=lambda i: sum(x*x for x in delta[i:i+hop]))
             block = delta[start:start+width]
             norm = sum(x*x for x in block)
+            if envelope is not None:
+                # Relative attack/decay, invariant to gain and polarity.
+                # Preserve actual event indices even on silent positions.
+                powers = [sum(x*x for x in block[i:i+hop])
+                          for i in range(0,width,hop)]
+                if norm:
+                    envelope.append((2*n+role,2*center>=len(samples),
+                                     tuple((p/norm)**.5 for p in powers)))
             if norm:
                 v = tuple(sum(x*y for x,y in zip(block,block[j:]))/norm
                           for j in range(1,hop+1))
@@ -149,7 +157,7 @@ def fingerprints(pcm, frames, rate, bpm):
     return rows
 
 
-def audit_roles(pcm, decision, pair, bass, matches, rate, stability=None):
+def audit_roles(pcm, decision, pair, bass, matches, rate, stability=None, decay=None):
     """Shadow only. Audit scalars on their own grid even without a bass proposal."""
     if pair is not None:
         return ("layers",)
@@ -162,7 +170,10 @@ def audit_roles(pcm, decision, pair, bass, matches, rate, stability=None):
     else:
         return ("no_grid",)
     key = tuple(primary["source"])
-    rows = fingerprints(pcm, matches[key], rate, primary["bpm"])
+    shape = [] if decay is not None else None
+    rows = fingerprints(pcm, matches[key], rate, primary["bpm"], shape)
+    if shape is not None:
+        decay.extend(delete_beat_check(shape,transfer_scores(shape)))
     scores = transfer_scores(rows)
     if stability is not None:
         stability.extend(delete_beat_check(rows,scores))

@@ -447,6 +447,7 @@ def rotation_audit(case, context, row):
     from v3_event_ledger import blind_rotation
     blind = blind_rotation(row["role_transfer"])
     print("V3_BLIND_PHASE",case[0],context,blind)
+    print("V3_DECAY", case[0],context,row.get("decay_stability",[]))
     print("V3_DELETE_BEAT",case[0],context,row.get("beat_stability",[]))
     if context == "clean":
         return
@@ -742,6 +743,11 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm,render_pcm=matrix.
             if arm=="R01":
                 strict_pause_layer_controls(binary, analyze_pcm)
                 from v3_event_ledger import report_roles
+                for group in (rows,prospective_rows):
+                    for capture_row in group:
+                        item = capture_row[-1]
+                        print("V3_STABILITY_BOARD",item["case_id"],item["role_transfer"][0],
+                              item["beat_stability"],item["decay_stability"])
                 report_roles("original", [x[5] for x in rows], 1000)
                 report_roles("prospective", [x[3] for x in prospective_rows], 300)
                 paired_clock_stress(binary, analyze_pcm, rows, render_pcm)

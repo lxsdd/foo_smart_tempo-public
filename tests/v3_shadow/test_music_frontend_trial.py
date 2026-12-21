@@ -37,6 +37,22 @@ def captures():
     return orig,stress
 
 class PairPathTests(unittest.TestCase):
+    def test_envelope_is_polarity_and_gain_invariant(self):
+        from v3_event_ledger import fingerprints
+        import struct
+        def capture(gain):
+            pcm = bytearray(96000)
+            for i in range(4000,44000,4000):
+                for j in range(120):
+                    struct.pack_into("<h",pcm,2*(i+j),gain*(120-j)*(-1)**j)
+            envelope = []
+            grid = list(range(4000,44000,8000))
+            before = fingerprints(pcm,grid,16000,120)
+            self.assertEqual(before,fingerprints(pcm,grid,16000,120,envelope))
+            self.assertTrue(envelope)
+            return envelope
+        self.assertEqual(capture(1),capture(-3))
+
     def test_delete_beat_keeps_phase_and_period_scope(self):
         from v3_event_ledger import delete_beat_check,transfer_scores
         rows = [(i,i>=24,(float(i%3==1),)) for i in range(48)]
