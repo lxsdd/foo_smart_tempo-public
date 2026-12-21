@@ -512,6 +512,9 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
             bass['short'] = []
             bass["contrast"] = composition.role_spectrum(pcm, frames[tuple(bass["source"])],
                                                         matrix.RATE, bass["bpm"], agreement=bass["agreement"], short=bass["short"])
+            bass["bound"] = composition.witness_phase_audit(
+                frames[tuple(bass["source"])], matrix.RATE*60/bass["bpm"], matrix.FRAMES,
+                matrix.RATE, bass["clock"], frames, views[1], bass["short"])
             bass["guards"] = composition.bass_guards(
                 bass, receipt, frames, views, matrix.RATE, matrix.FRAMES, pcm)
     elif preview is not None or partial is not None:
@@ -549,6 +552,7 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
             result['shadow_contrast'] = bass.get('contrast')
             result['shadow_agreement'] = bass.get('agreement')
             result['shadow_short'] = bass.get('short')
+            result['shadow_bound'] = bass.get('bound')
             result['shadow_bass_guards'] = bass.get('guards')
             result["shadow_bass_outcome"] = matrix.outcome(case, (
                 bass["bpm"], "shadow_bass", base[2]))["result"]

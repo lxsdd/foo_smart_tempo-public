@@ -1508,6 +1508,48 @@ def role_agreement(rows):
     return records
 
 
+def witness_phase_audit(beats, period, extent, rate, witnesses, matches, bass, scores):
+    """Bind cross-half comparisons to measured rival events, never to labels."""
+    from bisect import bisect_left
+    tol = min(.02*rate, .08*period)
+    def near(grid, t):
+        i = bisect_left(grid, t-tol)
+        return i < len(grid) and grid[i] <= t+tol
+    mids = [((a+b)/2, round((a-beats[0])/period))
+            for a,b in zip(beats,beats[1:]) if abs(b-a-period) <= .05*period]
+    mid_times = [m for m,_ in mids]
+    records = []
+    for source, ratio, _ in witnesses:
+        grid = matches[tuple(source)]
+        # For a p:q frequency ratio, q beats span a complete phase cycle.
+        choices = [(abs(ratio-p/q),q) for q in (3,5) for p in range(1,6)
+                   if math.gcd(p,q) == 1]
+        error, stride = min(choices)
+        align = []
+        if error <= .015*ratio:
+            for late in (False, True):
+                indices = [n%stride for t,n in mids if (t >= extent//2)==late and near(grid,t)]
+                align.append(indices[0] if len(indices)>=2 and len(set(indices))==1 else None)
+        phase = align[0] if align and align[0]==align[1] else None
+        values = {k:v for d,k,_,v in scores if d==stride and v is not None}
+        observed = values.get(phase)
+        alternate = max((v for k,v in values.items() if k != phase), default=None)
+        # Separate bass-supported displacements from attacks near silence.
+        displacements = [[0,0,0],[0,0,0]]
+        for t in grid:
+            j = bisect_left(beats,t)
+            if (not j or j==len(beats) or beats[j]-beats[j-1]>=2*rate
+                    or near(beats,t) or near(mid_times,t)):
+                continue
+            half = displacements[int(t>=extent//2)]
+            half[0] += 1
+            if near(bass,t):
+                half[1] += 1
+                half[2] += int(abs(abs((t-beats[0])/period-round((t-beats[0])/period))-.25)*period <= tol)
+        records.append((source, ratio, phase, observed, alternate, displacements))
+    return records
+
+
 def short_role_audit(rows):
     """Report support and cross-half rank separately, never authorize a decision."""
     out = []
@@ -1607,6 +1649,7 @@ def summarize_bass(corpus, rows):
         signature = "".join(str(int(v)) for v in guards) if guards else "-"
         if guards:
             witnesses = row['shadow_clock']
+            print('V3_BOUND_ROLE', corpus, row['case_id'], signature, outcome, row.get('shadow_bound'))
             print('V3_SHORT_ROLE', corpus, row['case_id'], signature, outcome, row.get('shadow_short'))
             print("V3_ROLE_DELTA", corpus, row["case_id"], decision["route"], outcome,
                   signature, clock_class(witnesses), row.get("shadow_agreement"))

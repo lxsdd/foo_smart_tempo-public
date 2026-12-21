@@ -380,6 +380,7 @@ def strict_pause_layer_controls(binary, analyze_pcm):
                       score, lag, power, floor)
         from music_terminal_composition import clock_class
         print('V3_MIXED_CLOCK', shape, ratio, phase, gain, clock_class(probe.get('shadow_clock') or []))
+        print('V3_BOUND_MIXED', shape, cid, ratio, phase, gain, probe.get('shadow_bound'))
         print('V3_SHORT_MIXED', shape, cid, ratio, phase, gain, probe.get('shadow_short'))
         print('V3_MIXED_DELTA', shape, cid, ratio, phase, gain, probe.get('shadow_agreement'))
         print("V3_MIXED_ROLE", shape, ratio, phase, gain, flags)
@@ -400,6 +401,7 @@ def paired_clock_stress(binary, analyze_pcm):
     def signature(case, data, context):
         row = analyze_pcm(binary, data, case)[-1]
         flags = row.get("shadow_bass_guards")
+        print('V3_BOUND_PAIR', case[0], context, flags, row.get('shadow_bound'))
         print('V3_SHORT_PAIR', case[0], context, flags, row.get('shadow_short'))
         print("V3_PAIR_DELTA", case[0], context, flags, row.get("shadow_agreement"))
         if flags == (False, True, True, False):

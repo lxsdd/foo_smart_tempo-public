@@ -27,6 +27,24 @@ class EventProfileTest(unittest.TestCase):
         self.assertNotEqual(event_profile(None), event_profile({"rows": []}))
 
 
+class WitnessPhaseTest(unittest.TestCase):
+    def test_competing_phase_not_best_scoring_phase(self):
+        from music_terminal_composition import witness_phase_audit
+        scores = [(3,0,(),.95),(3,1,(),.3),(3,2,(),None)]
+        beats = list(range(0, 25000, 500))
+        for shift in (0, 500):
+            grid = [t+(shift if t>=12000 else 0) for t in range(0,24000,750)]
+            row, = witness_phase_audit(beats,500,24000,1000,[(A,2/3,[])],
+                                       {A:grid},[],scores)
+            self.assertEqual(row[2:5], (None,None,.95) if shift else (1,.3,.95))
+
+    def test_gap_is_not_syncopation(self):
+        from music_terminal_composition import witness_phase_audit
+        row, = witness_phase_audit([0,500,3000,3500],500,4000,1000,[(A,.8,[])],
+                                   {A:[125,1125,3125]},[125,1125],[])
+        self.assertEqual(row[-1], [[1,1,1],[1,0,0]])
+
+
 class ShortRoleTest(unittest.TestCase):
     def test_support_ties_shift_and_missing_half(self):
         from music_terminal_composition import short_role_audit
