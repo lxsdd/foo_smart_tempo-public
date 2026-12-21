@@ -378,19 +378,22 @@ def paired_clock_stress(binary, analyze_pcm):
     import sys
     import random
 
+    from music_terminal_composition import clock_class
     def signature(case, data):
-        flags = analyze_pcm(binary, data, case)[-1].get("shadow_bass_guards")
-        return "".join(str(int(v)) for v in flags) if flags else "-"
-
+        row = analyze_pcm(binary, data, case)[-1]
+        flags = row.get("shadow_bass_guards")
+        return ("".join(str(int(v)) for v in flags) if flags else "-",
+                clock_class(row.get("shadow_clock") or []))
+    additional = Counter()
     counts = Counter()
     for case in matrix.cases():
         _, family, tempo, variation = case
         if family != "breaks" or tempo not in (92, 144, 168) or variation not in (5, 9):
             continue
         clean = matrix.render(case)
-        baseline = signature(case, clean)
+        baseline, clean_role = signature(case, clean)
         for ratio in (1.5, 2.5):
-            for phase in (0., .375):
+            for phase in (0., .375, .5, 1.):
                 for timbre in ("chirp", "burst"):
                     pcm = array("h", clean)
                     if sys.byteorder != "little":
@@ -409,10 +412,18 @@ def paired_clock_stress(binary, analyze_pcm):
                         tick += ratio*60/tempo
                     if sys.byteorder != "little":
                         pcm.byteswap()
-                    mixed = signature(case, pcm.tobytes())
+                    mixed, mixed_role = signature(case, pcm.tobytes())
+                    print("V3_CLOCK_PAIR", tempo, variation, ratio, phase, timbre,
+                          baseline, clean_role, mixed, mixed_role)
+                    if phase in (.5, 1.):
+                        additional[(mixed, mixed_role)] += 1
+                        continue
                     counts[baseline, mixed] += 1
                     print("V3_PAIRED_CLOCK", tempo, variation, ratio, phase, timbre,
                           baseline, mixed)
+    if sum(additional.values()) != 48:
+        raise ValueError('incomplete aligned controls')
+    print('V3_ALIGNED_RISK', sorted(additional.items()))
     if sum(counts.values()) != 48:
         raise ValueError("incomplete paired clock stress")
     print("V3_PAIRED_SUMMARY", sorted(counts.items()))
