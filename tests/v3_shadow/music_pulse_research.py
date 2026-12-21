@@ -508,8 +508,9 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
             ledger = ledger_roles(tuple(bass["source"]), bass["bpm"], bass["clock"],
                                   frames, views, matrix.RATE, matrix.FRAMES)
             bass["profile"] = event_profile(ledger)
+            bass['agreement'] = []
             bass["contrast"] = composition.role_spectrum(pcm, frames[tuple(bass["source"])],
-                                                        matrix.RATE, bass["bpm"])
+                                                        matrix.RATE, bass["bpm"], agreement=bass["agreement"])
             bass["guards"] = composition.bass_guards(
                 bass, receipt, frames, views, matrix.RATE, matrix.FRAMES, pcm)
     elif preview is not None or partial is not None:
@@ -545,6 +546,7 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
             result['shadow_clock'] = bass.get('clock')
             result['shadow_profile'] = bass.get('profile')
             result['shadow_contrast'] = bass.get('contrast')
+            result['shadow_agreement'] = bass.get('agreement')
             result['shadow_bass_guards'] = bass.get('guards')
             result["shadow_bass_outcome"] = matrix.outcome(case, (
                 bass["bpm"], "shadow_bass", base[2]))["result"]

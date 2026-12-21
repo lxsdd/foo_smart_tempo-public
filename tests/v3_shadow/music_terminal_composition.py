@@ -1476,7 +1476,39 @@ def bass_guards(bass, receipt, matches, events, rate, extent, pcm):
             persistent_high_attacks(pcm, rate, beat, period))
 
 
-def role_spectrum(pcm, beats, rate, bpm):
+def role_agreement(rows):
+    """Shadow only: compare relative band shapes across disjoint halves."""
+    from statistics import median
+    records = []
+    for stride in (3, 5):
+        for phase in range(stride):
+            differences = []
+            for late in (False, True):
+                hit, rest = [], []
+                for n, h, levels in rows:
+                    if h != late or not sum(levels):
+                        continue
+                    total = sum(levels)
+                    shape = [math.sqrt(v/total) for v in levels]
+                    (hit if n%stride == phase else rest).append(shape)
+                if len(hit) < 3 or len(rest) < 3:
+                    break
+                differences.append([median(x)-median(y)
+                                    for x,y in zip(zip(*hit),zip(*rest))])
+            if len(differences) != 2:
+                continue
+            a,b = differences
+            product = sum(x*y for x,y in zip(a,b))
+            denom = math.sqrt(sum(x*x for x in a)*sum(y*y for y in b))
+            # Each half selects a band; only the OTHER half scores it.
+            def cross(train, test):
+                return test[max(range(len(train)), key=train.__getitem__)]
+            records.append((round(product,6), round(product/denom,6) if denom else 0.,
+                            round(min(cross(a,b),cross(b,a)),6), stride, phase))
+    return records
+
+
+def role_spectrum(pcm, beats, rate, bpm, *, agreement=None):
     """Descriptive only: rank narrow-band recurrence on measured subdivisions."""
     from array import array
     from statistics import median
@@ -1507,6 +1539,8 @@ def role_spectrum(pcm, beats, rate, bpm):
                 prev, last = last, x+coef*last-prev
             levels.append(max(0., prev*prev+last*last-coef*prev*last))
         rows.append((round((a-beats[0])/period), mid >= len(samples)//2, levels))
+    if agreement is not None:
+        agreement.extend(role_agreement(rows))
     best = (0.,0.,0,0)
     for stride in (3,5):
         for phase in range(stride):
@@ -1544,6 +1578,8 @@ def summarize_bass(corpus, rows):
         signature = "".join(str(int(v)) for v in guards) if guards else "-"
         if guards:
             witnesses = row['shadow_clock']
+            print("V3_ROLE_DELTA", corpus, row["case_id"], decision["route"], outcome,
+                  signature, clock_class(witnesses), row.get("shadow_agreement"))
             if signature == "0110":
                 print("V3_ROLE_BANK", corpus, decision["route"], outcome,
                       clock_class(witnesses), row["shadow_profile"], row["shadow_contrast"])

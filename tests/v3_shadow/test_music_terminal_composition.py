@@ -27,6 +27,24 @@ class EventProfileTest(unittest.TestCase):
         self.assertNotEqual(event_profile(None), event_profile({"rows": []}))
 
 
+class AgreementTest(unittest.TestCase):
+    def test_gain_invariance_and_one_sided_controls(self):
+        from music_terminal_composition import role_agreement
+        def data(mode, gain):
+            rows = []
+            for i in range(30):
+                hit = i%3 == 1
+                levels = [1,1,1]
+                if hit and (i < 15 or mode != "early"):
+                    levels[int(i >= 15 and mode == "shift")] = 9
+                rows.append((i, i >= 15, [v*gain*(i+1) for v in levels]))
+            return role_agreement(rows)
+        self.assertEqual(data("both", 1), data("both", 7))
+        self.assertGreater(data("both", 1)[1][2], 0)
+        self.assertLess(data("shift", 1)[1][2], 0)
+        self.assertEqual(data("early", 1)[1][2], 0)
+        self.assertEqual(role_agreement([]), [])
+
 class SpectrumTest(unittest.TestCase):
     def test_silence_and_short_input(self):
         from music_terminal_composition import role_spectrum

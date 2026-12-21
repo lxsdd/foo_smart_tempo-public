@@ -380,6 +380,7 @@ def strict_pause_layer_controls(binary, analyze_pcm):
                       score, lag, power, floor)
         from music_terminal_composition import clock_class
         print('V3_MIXED_CLOCK', shape, ratio, phase, gain, clock_class(probe.get('shadow_clock') or []))
+        print('V3_MIXED_DELTA', shape, cid, ratio, phase, gain, probe.get('shadow_agreement'))
         print("V3_MIXED_ROLE", shape, ratio, phase, gain, flags)
         risk["".join(str(int(v)) for v in flags) if flags else "abstain"] += 1
     print("V3_MIXED_BASS_SHADOW", sorted(risk.items()))
@@ -395,9 +396,10 @@ def paired_clock_stress(binary, analyze_pcm):
     import random
 
     from music_terminal_composition import clock_class
-    def signature(case, data):
+    def signature(case, data, context):
         row = analyze_pcm(binary, data, case)[-1]
         flags = row.get("shadow_bass_guards")
+        print("V3_PAIR_DELTA", case[0], context, flags, row.get("shadow_agreement"))
         if flags == (False, True, True, False):
             print("V3_PAIR_BANK", case[0], row.get("shadow_contrast"))
         return ("".join(str(int(v)) for v in flags) if flags else "-",
@@ -410,7 +412,7 @@ def paired_clock_stress(binary, analyze_pcm):
         if family != "breaks" or tempo not in (92, 144, 168) or variation not in (5, 9):
             continue
         clean = matrix.render(case)
-        baseline, clean_role, clean_profile = signature(case, clean)
+        baseline, clean_role, clean_profile = signature(case, clean, "clean")
         for ratio in (1.5, 2.5):
             for phase in (0., .375, .5, 1.):
                 for timbre in ("chirp", "burst", "decaying_chord"):
@@ -434,7 +436,7 @@ def paired_clock_stress(binary, analyze_pcm):
                         tick += ratio*60/tempo
                     if sys.byteorder != "little":
                         pcm.byteswap()
-                    mixed, mixed_role, mixed_profile = signature(case, pcm.tobytes())
+                    mixed, mixed_role, mixed_profile = signature(case, pcm.tobytes(), (ratio, phase, timbre))
                     if mixed == "0110":
                         print("V3_PAIR_LEDGER", tempo, variation, ratio, phase, timbre,
                               baseline, clean_role, clean_profile, mixed, mixed_role, mixed_profile)
