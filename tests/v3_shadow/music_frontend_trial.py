@@ -408,18 +408,22 @@ def paired_clock_stress(binary, analyze_pcm):
             print("V3_PAIR_BANK", case[0], row.get("shadow_contrast"))
         return ("".join(str(int(v)) for v in flags) if flags else "-",
                 clock_class(row.get("shadow_clock") or []), row.get("shadow_profile") or "absent")
+    blind = Counter()
     chord = Counter()
     additional = Counter()
     counts = Counter()
     for case in matrix.cases():
         _, family, tempo, variation = case
-        if family != "breaks" or tempo not in (92, 144, 168) or variation not in (5, 9):
+        if family != "breaks" or tempo not in (92, 144, 168, 102, 132, 156) or variation not in (5, 9, 3, 7):
+            continue
+        fresh = tempo in (102, 132, 156)
+        if fresh != (variation in (3, 7)):
             continue
         clean = matrix.render(case)
         baseline, clean_role, clean_profile = signature(case, clean, "clean")
         for ratio in (1.5, 2.5):
-            for phase in (0., .375, .5, 1.):
-                for timbre in ("chirp", "burst", "decaying_chord"):
+            for phase in ((0., .5) if fresh else (0., .375, .5, 1.)):
+                for timbre in (("soft_pair", "moving_pair") if fresh else ("chirp", "burst", "decaying_chord")):
                     pcm = array("h", clean)
                     if sys.byteorder != "little":
                         pcm.byteswap()
@@ -435,6 +439,10 @@ def paired_clock_stress(binary, analyze_pcm):
                                 if timbre == "decaying_chord":
                                     carrier = (.6*math.sin(math.tau*1560*t) +
                                                .4*math.sin(math.tau*910*t))
+                                if fresh:
+                                    sweep = 2500 if timbre == "moving_pair" else 0
+                                    carrier = (.55*math.sin(math.tau*(1190*t+sweep*t*t)) +
+                                               .45*math.sin(math.tau*1870*t))
                                 value = pcm[pos+j]+7600*math.exp(-120*t)*carrier
                                 pcm[pos+j] = max(-32768, min(32767, round(value)))
                         tick += ratio*60/tempo
@@ -446,6 +454,9 @@ def paired_clock_stress(binary, analyze_pcm):
                               baseline, clean_role, clean_profile, mixed, mixed_role, mixed_profile)
                     print("V3_CLOCK_PAIR", tempo, variation, ratio, phase, timbre,
                           baseline, clean_role, mixed, mixed_role)
+                    if fresh:
+                        blind[(mixed, mixed_role)] += 1
+                        continue
                     if timbre == 'decaying_chord':
                         chord[(mixed, mixed_role)] += 1
                         continue
@@ -455,6 +466,9 @@ def paired_clock_stress(binary, analyze_pcm):
                     counts[baseline, mixed] += 1
                     print("V3_PAIRED_CLOCK", tempo, variation, ratio, phase, timbre,
                           baseline, mixed)
+    if sum(blind.values()) != 48:
+        raise ValueError('incomplete independent pairs')
+    print('V3_BLIND_RISK', sorted(blind.items()))
     if sum(chord.values()) != 48:
         raise ValueError('incomplete decaying chord controls')
     print('V3_CHORD_RISK', sorted(chord.items()))
