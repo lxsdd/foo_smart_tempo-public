@@ -10,6 +10,21 @@ import audit_smart_tempo_v3_preview as preview
 
 
 class PreviewReceipt(unittest.TestCase):
+    def test_ledger_identity_and_unique_frames(self):
+        from v3_event_ledger import ledger_roles
+        key, same, other = (4,1,1), (4,1,2), (2,1,3)
+        matches = {key: [0,500,1000,4000], same: [0,250,750,2500], other: [0,250]}
+        events = {4: [0,250,500,750,760,1000,2500,4000], 2: [0,250]}
+        witnesses = [(k, 0, []) for k in (same, other, same)]
+        result = ledger_roles(key, 120, witnesses, matches, events, 1000, 4000)
+        self.assertEqual(result["unique"], [5,1])
+        self.assertEqual(result["rows"][0][1], [
+            dict(same_beat=1, same_mid=1, ambiguous_mid=1), dict(raw_other=1)])
+        self.assertEqual(result["rows"][1][1][0], dict(cross_near=2))
+        events[2] = []
+        with self.assertRaises(ValueError):
+            ledger_roles(key, 120, witnesses, matches, events, 1000, 4000)
+
     def test_role_evidence_must_recur_on_same_source(self):
         from v3_shadow_bass_probe import clock_class
         a = ([2, 1, 0], 1.5, [[4, 0, 3], [4, 0, 0]])

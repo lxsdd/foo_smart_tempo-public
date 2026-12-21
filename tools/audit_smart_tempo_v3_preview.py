@@ -204,6 +204,9 @@ def replay(result, proof, pcm):
             raise ValueError("unaccounted clock veto")
         probe["witnesses"] = witnesses
         probe["role"] = clock_class(witnesses)
+        from v3_event_ledger import ledger_roles
+        probe["ledger"] = ledger_roles(tuple(probe["source"]), probe["bpm"], witnesses,
+                                       matches, events, rate, extent)
     row.update(status=result["status"], reason=result["reason"],
                active_regions=active["active_regions"], flux_events=active["pcm_flux_events"])
     if row["scalar"] is None and row["layers"] is None:
@@ -330,6 +333,8 @@ def report(captures, args):
             raise ValueError("shadow guard architecture mismatch")
         if shadow_signature(left) != "absent":
             a, b = left["bass_trial"], right["bass_trial"]
+            if a['ledger'] != b['ledger']:
+                raise ValueError('event ledger architecture mismatch')
             if a['witnesses'] != b['witnesses']:
                 raise ValueError('clock provenance architecture mismatch')
             if a["source"] != b["source"] or abs(a["bpm"]-b["bpm"]) > 1e-6:
