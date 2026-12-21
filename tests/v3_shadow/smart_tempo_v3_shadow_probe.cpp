@@ -1,0 +1,90 @@
+// Isolated synthetic CI source; native SDK/MSVC qualification still required.
+// Qualification owns the generated, input-only fixture table and runner.
+// Never link this initquit into a normal or Legacy diagnostic build.
+#if !defined(_WIN32) || !defined(SMART_TEMPO_CI_ORACLE_PROBE) || !defined(SMART_TEMPO_V3_SYNTHETIC_SHADOW)
+#error "isolated synthetic v3 host probe only"
+#endif
+#include "../../src/foo_smart_tempo/stdafx.h"
+// Winsock2 must precede the fixture lease's windows.h and all foobar SDK headers.
+#include <winsock2.h>
+#include "foobar_leased_shadow_candidate.hpp"
+#include "shadow_probe_request.hpp"
+#include "qualification_fixture_specs.hpp"
+#include <chrono>
+#include <optional>
+#include <limits>
+namespace {
+using namespace smart_tempo::rhythm_r8c;
+namespace qual=smart_tempo::rhythm_v3_qualification;
+static_assert(qual::fixture_count>0&&qual::fixture_count<=1000,"synthetic case count");
+std::optional<Request> g_request;
+UINT_PTR g_timer=0;
+OneShot g_once;
+std::wstring env(const wchar_t* key){
+ wchar_t b[1024]{};auto n=::GetEnvironmentVariableW(key,b,1024);
+ if(n>=1024)throw std::invalid_argument("probe environment length");
+ return std::wstring(b,n);
+}
+bool env_present(const wchar_t* key){::SetLastError(ERROR_SUCCESS);wchar_t b[2]{};return ::GetEnvironmentVariableW(key,b,2)!=0||::GetLastError()!=ERROR_ENVVAR_NOT_FOUND;}
+// Only the dedicated private runner-created directory is an output target.
+// No replacement of an existing result. Runner checks ACL, process identity,
+// unexpected files, timeouts and final digest, and owns cleanup.
+void publish(const Request& r,const std::string& data){
+ const auto final=receipt_path(r,qual::fixture_count);
+ const auto temporary=final+L".partial";
+ if(data.size()>smart_tempo::rhythm_r6c::receipt_byte_limit)throw std::runtime_error("probe receipt size");
+ HANDLE h=::CreateFileW(temporary.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+ if(h==INVALID_HANDLE_VALUE)throw std::runtime_error("probe output create");
+ bool ok=true;std::size_t offset=0;
+ while(offset<data.size()){
+  const auto remaining=data.size()-offset;const auto want=static_cast<DWORD>((std::min)(remaining,std::size_t(65536)));
+  DWORD written=0;if(!::WriteFile(h,data.data()+offset,want,&written,nullptr)||written!=want){ok=false;break;}offset+=written;
+ }
+ if(ok&&!::FlushFileBuffers(h))ok=false;
+ if(!::CloseHandle(h))ok=false;
+ if(ok&&::MoveFileExW(temporary.c_str(),final.c_str(),MOVEFILE_WRITE_THROUGH))return;
+ (void)::DeleteFileW(temporary.c_str());throw std::runtime_error("probe output commit");
+}
+ProbePath path_state(const std::wstring& path){
+ const auto attrs=::GetFileAttributesW(path.c_str());
+ if(attrs==INVALID_FILE_ATTRIBUTES){
+  const auto error=::GetLastError();
+  return error==ERROR_FILE_NOT_FOUND?ProbePath::missing:ProbePath::invalid;
+ }
+ return attrs&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DEVICE)?ProbePath::invalid:ProbePath::regular;
+}
+void stop_timer()noexcept{if(g_timer){const auto timer=g_timer;g_timer=0;::KillTimer(nullptr,timer);}}
+void CALLBACK run(HWND,UINT,UINT_PTR timer,DWORD){
+ if(!g_request||!g_timer||timer!=g_timer)return;
+ try {
+  const auto final=receipt_path(*g_request,qual::fixture_count);
+  const auto marker=ready_path(*g_request,qual::fixture_count);
+  if(!probe_start(path_state(marker),path_state(final),path_state(final+L".partial")))return;
+  stop_timer();
+  const auto r=*g_request;g_request.reset();
+  const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(90);
+  auto checkpoint=[&]{if(std::chrono::steady_clock::now()>=deadline)throw std::runtime_error("probe deadline");};
+  const ProbeFixture fixture=qual::fixture_spec(r.index);
+  checkpoint();smart_tempo::rhythm_r8b::FixtureLease lease(r.root,r.index,qual::fixture_count,fixture_bytes(fixture));
+  // The actual carrier and directory handles remain held across publication.
+  g_once.execute([&]{
+   return smart_tempo::rhythm_r8b::capture_leased_fixture(lease,fixture,fb2k::noAbort,checkpoint);
+  },[&](const std::string& complete){lease.verify_current();checkpoint();publish(r,complete);});
+  FB2K_console_formatter()<<"SMART_TEMPO_V3_PROBE_RECEIPT_WRITTEN";
+ }catch(...){stop_timer();g_request.reset();FB2K_console_formatter()<<"SMART_TEMPO_V3_PROBE_FAILED";}
+}
+class v3_shadow_probe:public initquit {
+public:
+ void on_init()override{
+  try {
+   auto opt=env(L"SMART_TEMPO_V3_PROBE");if(opt.empty())return;
+   g_request=request(env(L"GITHUB_ACTIONS"),opt,env(L"RUNNER_TEMP"),env(L"SMART_TEMPO_V3_TOKEN"),env(L"SMART_TEMPO_V3_INDEX"),env_present(L"SMART_TEMPO_CI_FIXTURE"),qual::fixture_count);
+   if(!g_request)return;
+   g_timer=::SetTimer(nullptr,0,750,&run);
+   if(!g_timer){g_request.reset();throw std::runtime_error("probe timer");}
+  }catch(...){FB2K_console_formatter()<<"SMART_TEMPO_V3_PROBE_FAILED";}
+ }
+ void on_quit()override{stop_timer();g_request.reset();}
+};
+static initquit_factory_t<v3_shadow_probe> g_v3_shadow_probe;
+}
