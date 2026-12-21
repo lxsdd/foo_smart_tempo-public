@@ -550,6 +550,11 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
             raise ValueError("missing stationary floor replay")
         result["stationary_floor"]=floor
         result["terminal_pair"] = terminal_pair
+        grid_source = expected_preview["source"]
+        if grid_source is None and terminal_pair is None and bass and bass["proposed"]:
+            grid_source = bass["source"]
+        if grid_source is not None and frames[tuple(grid_source)]:
+            result["transfer_origin"] = frames[tuple(grid_source)][0]
         result["role_transfer"] = audit_roles(
             pcm, expected_preview, terminal_pair, bass, frames, matrix.RATE)
         result["shadow_probe_state"] = (

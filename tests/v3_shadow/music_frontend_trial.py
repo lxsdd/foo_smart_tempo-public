@@ -442,6 +442,36 @@ def matched_summary(records):
     return strata
 
 
+def rotation_audit(case, context, row):
+    """Post-score only. Bind expected phase to the actual measured origin."""
+    if context == "clean":
+        return
+    ratio, phase, timbre = context[-3:]
+    mode = context[0] if len(context)==4 else "regular"
+    record = row["role_transfer"]
+    origin = row.get("transfer_origin")
+    stride = round(2*ratio)
+    status = "missing"
+    detail = ()
+    if origin is not None and record[0] in ("held","scalar"):
+        period = matrix.RATE*60/case[2]
+        offset = 2*((.12+case[3]*.013)*matrix.RATE-origin)/period+2*phase
+        target = round(offset) % stride
+        values = {p:(x,y) for s,p,x,y in record[3] if s==stride}
+        if abs(record[2]-case[2]) > matrix.TOLERANCE:
+            status = "other_grid"
+        elif abs(offset-round(offset)) > .08:
+            status = "unaligned"
+        elif len(values)==stride:
+            cross,same = values[target]
+            rival = max(v[0] for k,v in values.items() if k!=target)
+            status = ("tie" if cross==rival else "shifted" if cross<rival else
+                      "nonpositive" if cross<=0 else "joint" if same>0 else "cross_only")
+            detail = (target,cross,same,rival)
+    print("V3_ROTATION",case[0],mode,ratio,phase,timbre,record[0],status,detail)
+    return status
+
+
 def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
     """Shadow only. No injected clock or clean result enters inference."""
     from array import array
@@ -454,6 +484,7 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
     def signature(case, data, context):
         row = original_rows[case[0]] if context == "clean" else analyze_pcm(binary, data, case)[-1]
         disposition = pair_disposition(row)
+        rotation_audit(case, context, row)
         print("V3_TRANSFER_PAIR", case[0], context, disposition, row["role_transfer"])
         flags = row.get("shadow_bass_guards")
         print('V3_BOUND_PAIR', case[0], context, flags, row.get('shadow_bound'))

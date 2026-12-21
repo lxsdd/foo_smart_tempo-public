@@ -37,6 +37,17 @@ def captures():
     return orig,stress
 
 class PairPathTests(unittest.TestCase):
+    def test_rotation_origin_and_abstention(self):
+        def observe(origin, scores, bpm=120):
+            row=dict(transfer_origin=origin,role_transfer=("held",(),bpm,scores))
+            return frontend.rotation_audit(("x","other",120,0),(1.5,0.,"tone"),row)
+        scores = [(3,p,float(p==1),1.) for p in range(3)]
+        self.assertEqual(observe(9920,scores),"joint")
+        self.assertEqual(observe(1920,scores),"shifted")
+        self.assertEqual(observe(3920,scores),"unaligned")
+        self.assertEqual(observe(9920,scores,60),"other_grid")
+        self.assertEqual(observe(9920,[]),"missing")
+
     def test_timing_pairs_are_source_bound(self):
         held = ("hold","base","proposed",None)
         scalar = ("scalar","metric_phase","proposed",120.)
