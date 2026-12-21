@@ -1121,6 +1121,46 @@ def score_preview(row):
     return before, after
 
 
+def recurring_tonal_tail(samples, rate, beats, period):
+    """Shadow: look past masking attacks for phase-specific pitched decay."""
+    from statistics import median
+    if not beats:
+        return False
+    hop = round(.002*rate)
+    rows = []
+    for a,b in zip(beats, beats[1:]):
+        if abs(b-a-period) > .05*period:
+            continue
+        mid = round((a+b)/2)
+        if mid < 11*hop or mid+26*hop >= len(samples):
+            continue
+        def energy(i):
+            return sum((samples[j]-samples[j-1])**2 for j in range(i,i+hop))
+        onset = max(range(mid-10*hop, mid+10*hop, hop), key=energy)
+        # Pitch should survive the broadband attack, not just dominate
+        # a single high-energy onset frame.
+        start = onset+6*hop
+        tail = [samples[j]-samples[j-1] for j in range(start,start+6*hop)]
+        norm = sum(x*x for x in tail)
+        lag, score = 0, 0.
+        if onset >= 13*hop and norm > 6*energy(onset-12*hop):
+            score, lag = max((sum(x*y for x,y in zip(tail,tail[d:]))/norm,d)
+                             for d in range(4,hop+1))
+        rows.append((round((a-beats[0])/period), mid >= len(samples)//2, score, lag))
+    for stride in (3,5):
+        for phase in range(stride):
+            for pitch in {d for n,h,s,d in rows if n%stride == phase and s > .6}:
+                def coherent(late):
+                    hit = [s if abs(pitch-d)<=1 else 0 for n,h,s,d in rows
+                           if h == late and n%stride == phase]
+                    rest = [s for n,h,s,d in rows if h == late and n%stride != phase]
+                    return (len(hit)>=2 and len(rest)>=4 and
+                            median(hit) > .6 and median(rest) < .4)
+                if coherent(False) and coherent(True):
+                    return True
+    return False
+
+
 def masked_subdivision_tone(samples, rate, beats, period):
     """Shadow: distinguish recurrent narrow-band overlays from uniform hats."""
     from statistics import median
@@ -1330,7 +1370,8 @@ def persistent_high_attacks(pcm, rate, beats, period):
                             ratios[int(h)].append(v/baseline)
                 if all(len(group) >= 2 and median(group) > 2 for group in ratios):
                     return True
-    return masked_subdivision_tone(samples, rate, beats, period)
+    return (masked_subdivision_tone(samples, rate, beats, period) or
+            recurring_tonal_tail(samples, rate, beats, period))
 
 
 def clock_provenance(board, matches, key, rate, extent, *, detailed=False):

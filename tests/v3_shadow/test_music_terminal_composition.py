@@ -40,6 +40,27 @@ class ClockProvenanceTest(unittest.TestCase):
         self.assertEqual(clock_class([]), "none")
 
 
+class TailRoleTest(unittest.TestCase):
+    def test_masked_release_requires_repetition(self):
+        import math
+        import random
+        from music_terminal_composition import recurring_tonal_tail
+        rate, step = 16000, 6400
+        beats = list(range(0, 41*step, step))
+        for mode in ("repeated", "early", "uniform", "noise"):
+            rng = random.Random(78)
+            samples = [0]*(42*step)
+            for i,t in enumerate(beats):
+                tone = mode == "uniform" or (i%3 == 1 and
+                        (mode == "repeated" or (mode == "early" and i < 20)))
+                for j in range(480):
+                    noise = rng.uniform(-9000,9000) if j < 80 else 0
+                    samples[t+step//2+j] = int(noise + (
+                        2400*math.sin(math.tau*1900*j/rate) if tone else 0))
+            self.assertEqual(recurring_tonal_tail(samples, rate, beats, step),
+                             mode == "repeated", mode)
+
+
 class MaskedToneTest(unittest.TestCase):
     def test_role_specific_tone(self):
         import math
