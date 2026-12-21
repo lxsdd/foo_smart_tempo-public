@@ -36,6 +36,20 @@ def captures():
         stress.append((row,t,None,None))
     return orig,stress
 
+class PairPathTests(unittest.TestCase):
+    def test_absence_is_not_a_pass(self):
+        row = dict(verified_preview=dict(bpm=None, route="base"), shadow_probe_state="proposed")
+        with self.assertRaises(ValueError):
+            frontend.pair_disposition(row)
+        row["verified_preview"]["bpm"] = 120
+        self.assertEqual(frontend.pair_disposition(row)[0], "scalar")
+        row["verified_preview"].update(bpm=None, layers=[1,2])
+        self.assertEqual(frontend.pair_disposition(row)[0], "layers")
+        row["verified_preview"]["layers"] = None
+        row["shadow_probe_state"] = "close_rival"
+        self.assertEqual(frontend.pair_disposition(row)[:3], ("hold","base","close_rival"))
+
+
 class FrontendTrialTests(unittest.TestCase):
     def test_cli_dispatch_after_frozen_baseline(self):
         # The former bug overwrote argparse's result in the baseline report.

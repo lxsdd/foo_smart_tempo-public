@@ -389,7 +389,27 @@ def strict_pause_layer_controls(binary, analyze_pcm):
     print(f"STRICT_PAUSE_LAYER_CONTROLS {len(controls)}/{len(controls)} PASS")
 
 
-def paired_clock_stress(binary, analyze_pcm):
+def pair_disposition(row):
+    decision = row["verified_preview"]
+    state = row["shadow_probe_state"]
+    flags = row.get("shadow_bass_guards")
+    if decision["bpm"] is not None:
+        kind = "scalar"
+    elif decision.get("layers"):
+        kind = "layers"
+    else:
+        kind = "hold"
+        if (state == "proposed") != (flags is not None):
+            raise ValueError("incomplete held proposal evidence")
+    return (kind, decision["route"], state, decision["bpm"])
+
+
+# Public synthetic held cases from native run 50769774073. Test scope only.
+FOCUS = frozenset("m1_%04d" % i for i in (
+    207,225,269,500,503,544,548,555,570,573,577,584,585,588,592,595,596,599))
+
+
+def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
     """Shadow only. No injected clock or clean result enters inference."""
     from array import array
     from collections import Counter
@@ -399,7 +419,8 @@ def paired_clock_stress(binary, analyze_pcm):
 
     from music_terminal_composition import clock_class
     def signature(case, data, context):
-        row = analyze_pcm(binary, data, case)[-1]
+        row = original_rows[case[0]] if context == "clean" else analyze_pcm(binary, data, case)[-1]
+        disposition = pair_disposition(row)
         flags = row.get("shadow_bass_guards")
         print('V3_BOUND_PAIR', case[0], context, flags, row.get('shadow_bound'))
         print('V3_SHORT_PAIR', case[0], context, flags, row.get('shadow_short'))
@@ -407,23 +428,32 @@ def paired_clock_stress(binary, analyze_pcm):
         if flags == (False, True, True, False):
             print("V3_PAIR_BANK", case[0], row.get("shadow_contrast"))
         return ("".join(str(int(v)) for v in flags) if flags else "-",
-                clock_class(row.get("shadow_clock") or []), row.get("shadow_profile") or "absent")
+                clock_class(row.get("shadow_clock") or []), row.get("shadow_profile") or "absent", disposition)
     blind = Counter()
     chord = Counter()
     additional = Counter()
     counts = Counter()
+    original_rows = {r[-1]["case_id"]: r[-1] for r in originals}
+    focus = Counter()
+    seen = set()
     for case in matrix.cases():
-        _, family, tempo, variation = case
-        if family != "breaks" or tempo not in (92, 144, 168, 102, 132, 156) or variation not in (5, 9, 3, 7):
+        cid, family, tempo, variation = case
+        focus_case = cid in FOCUS
+        fresh = family == "breaks" and tempo in (102,132,156) and variation in (3,7)
+        legacy = family == "breaks" and tempo in (92,144,168) and variation in (5,9)
+        if not (focus_case or fresh or legacy):
             continue
-        fresh = tempo in (102, 132, 156)
-        if fresh != (variation in (3, 7)):
-            continue
-        clean = matrix.render(case)
-        baseline, clean_role, clean_profile = signature(case, clean, "clean")
+        clean = render_pcm(case)
+        if hashlib.sha256(clean).hexdigest() != original_rows[cid]["pcm_sha256"]:
+            raise ValueError("unpaired clean stimulus")
+        baseline, clean_role, clean_profile, before = signature(case, clean, "clean")
         for ratio in (1.5, 2.5):
-            for phase in ((0., .5) if fresh else (0., .375, .5, 1.)):
-                for timbre in (("soft_pair", "moving_pair") if fresh else ("chirp", "burst", "decaying_chord")):
+            for phase in ((0., .375, .5, 1.) if legacy else (0., .5)):
+                timbres = ("chirp", "burst", "decaying_chord") if legacy else ()
+                if (focus_case or fresh) and phase in (0., .5):
+                    timbres += ("soft_pair", "moving_pair")
+                for timbre in timbres:
+                    dyad = timbre in ("soft_pair", "moving_pair")
                     pcm = array("h", clean)
                     if sys.byteorder != "little":
                         pcm.byteswap()
@@ -439,7 +469,7 @@ def paired_clock_stress(binary, analyze_pcm):
                                 if timbre == "decaying_chord":
                                     carrier = (.6*math.sin(math.tau*1560*t) +
                                                .4*math.sin(math.tau*910*t))
-                                if fresh:
+                                if dyad:
                                     sweep = 2500 if timbre == "moving_pair" else 0
                                     carrier = (.55*math.sin(math.tau*(1190*t+sweep*t*t)) +
                                                .45*math.sin(math.tau*1870*t))
@@ -448,12 +478,18 @@ def paired_clock_stress(binary, analyze_pcm):
                         tick += ratio*60/tempo
                     if sys.byteorder != "little":
                         pcm.byteswap()
-                    mixed, mixed_role, mixed_profile = signature(case, pcm.tobytes(), (ratio, phase, timbre))
+                    mixed, mixed_role, mixed_profile, after = signature(case, pcm.tobytes(), (ratio, phase, timbre))
                     if mixed == "0110":
                         print("V3_PAIR_LEDGER", tempo, variation, ratio, phase, timbre,
                               baseline, clean_role, clean_profile, mixed, mixed_role, mixed_profile)
                     print("V3_CLOCK_PAIR", tempo, variation, ratio, phase, timbre,
                           baseline, clean_role, mixed, mixed_role)
+                    print("V3_PAIR_PATH", cid, ratio, phase, timbre, before, after, mixed)
+                    if focus_case and dyad:
+                        seen.add((cid, ratio, phase, timbre))
+                        focus[before[0], after[0], after[2], mixed] += 1
+                        if not fresh:
+                            continue
                     if fresh:
                         blind[(mixed, mixed_role)] += 1
                         continue
@@ -466,6 +502,9 @@ def paired_clock_stress(binary, analyze_pcm):
                     counts[baseline, mixed] += 1
                     print("V3_PAIRED_CLOCK", tempo, variation, ratio, phase, timbre,
                           baseline, mixed)
+    if len(seen) != 144 or sum(focus.values()) != 144:
+        raise ValueError("missing focused challenge")
+    print("V3_FOCUS_PATHS", sorted(focus.items()))
     if sum(blind.values()) != 48:
         raise ValueError('incomplete independent pairs')
     print('V3_BLIND_RISK', sorted(blind.items()))
@@ -567,7 +606,7 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm,render_pcm=matrix.
                 role_controls.summarize(r01_new_controls,role_controls.evaluate(binary,capture,jobs,True))
             if arm=="R01":
                 strict_pause_layer_controls(binary, analyze_pcm)
-                paired_clock_stress(binary, analyze_pcm)
+                paired_clock_stress(binary, analyze_pcm, rows, render_pcm)
                 displaced_compound_control(binary, analyze_pcm)
                 from music_pulse_research import summarize_terminal_grid
                 summarize_terminal_grid("R01","original",[x[5] for x in rows])

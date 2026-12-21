@@ -546,6 +546,9 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
         if floor is None:
             raise ValueError("missing stationary floor replay")
         result["stationary_floor"]=floor
+        result["shadow_probe_state"] = (
+            "no_raw" if not bass else "proposed" if bass["proposed"] else
+            "low_support" if bass["support"] < .8 else "close_rival")
         if bass and bass["proposed"]:
             result['shadow_clock'] = bass.get('clock')
             result['shadow_profile'] = bass.get('profile')
