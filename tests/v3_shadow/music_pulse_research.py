@@ -503,7 +503,7 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
         # Read-only counterfactual; never fed back into the terminal composition.
         bass = composition.bass_trial(receipt[0][0][2], frames, views[1], matrix.RATE, matrix.FRAMES)
         if bass and bass["proposed"] and expected_preview["bpm"] is None:
-            bass['clock'] = composition.clock_provenance(receipt[0][0][2], frames, tuple(bass['source']), matrix.RATE, matrix.FRAMES)
+            bass['clock'] = composition.clock_provenance(receipt[0][0][2], frames, tuple(bass['source']), matrix.RATE, matrix.FRAMES, detailed=True)
             bass["guards"] = composition.bass_guards(
                 bass, receipt, frames, views, matrix.RATE, matrix.FRAMES, pcm)
     elif preview is not None or partial is not None:
