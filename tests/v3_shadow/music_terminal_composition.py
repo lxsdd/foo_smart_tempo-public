@@ -1482,6 +1482,7 @@ def summarize_bass(corpus, rows):
     # Separate protected layers, scalar errors and abstentions by existing route.
     shadow_counts = Counter()
     provenance = Counter()
+    profiles = Counter()
     for row in rows:
         decision = row["verified_preview"]
         if decision["bpm"] is not None or decision.get("layers"):
@@ -1498,7 +1499,10 @@ def summarize_bass(corpus, rows):
             if bool(witnesses) != guards[1]:
                 raise ValueError('clock provenance mismatch')
             provenance[signature, outcome, clock_class(witnesses)] += 1
+            if signature == "0110":
+                profiles[decision["route"], outcome, clock_class(witnesses), row["shadow_profile"]] += 1
         shadow_counts[(decision["route"] + ":" + signature, outcome)] += 1
+    print('V3_EVENT_PROFILES', corpus, sorted(profiles.items()))
     print('V3_CLOCK_CLASSES', corpus, sorted(provenance.items()))
     for (route, outcome), count in sorted(shadow_counts.items()):
         print(json.dumps(dict(schema="v3_bass_counterfactual_v1", corpus=corpus, route=route, outcome=outcome, count=count), sort_keys=True))

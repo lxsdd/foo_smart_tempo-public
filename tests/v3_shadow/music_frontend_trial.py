@@ -398,7 +398,7 @@ def paired_clock_stress(binary, analyze_pcm):
         row = analyze_pcm(binary, data, case)[-1]
         flags = row.get("shadow_bass_guards")
         return ("".join(str(int(v)) for v in flags) if flags else "-",
-                clock_class(row.get("shadow_clock") or []))
+                clock_class(row.get("shadow_clock") or []), row.get("shadow_profile") or "absent")
     chord = Counter()
     additional = Counter()
     counts = Counter()
@@ -407,7 +407,7 @@ def paired_clock_stress(binary, analyze_pcm):
         if family != "breaks" or tempo not in (92, 144, 168) or variation not in (5, 9):
             continue
         clean = matrix.render(case)
-        baseline, clean_role = signature(case, clean)
+        baseline, clean_role, clean_profile = signature(case, clean)
         for ratio in (1.5, 2.5):
             for phase in (0., .375, .5, 1.):
                 for timbre in ("chirp", "burst", "decaying_chord"):
@@ -431,7 +431,10 @@ def paired_clock_stress(binary, analyze_pcm):
                         tick += ratio*60/tempo
                     if sys.byteorder != "little":
                         pcm.byteswap()
-                    mixed, mixed_role = signature(case, pcm.tobytes())
+                    mixed, mixed_role, mixed_profile = signature(case, pcm.tobytes())
+                    if mixed == "0110":
+                        print("V3_PAIR_LEDGER", tempo, variation, ratio, phase, timbre,
+                              baseline, clean_role, clean_profile, mixed, mixed_role, mixed_profile)
                     print("V3_CLOCK_PAIR", tempo, variation, ratio, phase, timbre,
                           baseline, clean_role, mixed, mixed_role)
                     if timbre == 'decaying_chord':

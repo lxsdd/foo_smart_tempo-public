@@ -504,6 +504,10 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
         bass = composition.bass_trial(receipt[0][0][2], frames, views[1], matrix.RATE, matrix.FRAMES)
         if bass and bass["proposed"] and expected_preview["bpm"] is None:
             bass['clock'] = composition.clock_provenance(receipt[0][0][2], frames, tuple(bass['source']), matrix.RATE, matrix.FRAMES, detailed=True)
+            from v3_event_ledger import ledger_roles, event_profile
+            ledger = ledger_roles(tuple(bass["source"]), bass["bpm"], bass["clock"],
+                                  frames, views, matrix.RATE, matrix.FRAMES)
+            bass["profile"] = event_profile(ledger)
             bass["guards"] = composition.bass_guards(
                 bass, receipt, frames, views, matrix.RATE, matrix.FRAMES, pcm)
     elif preview is not None or partial is not None:
@@ -537,6 +541,7 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
         result["stationary_floor"]=floor
         if bass and bass["proposed"]:
             result['shadow_clock'] = bass.get('clock')
+            result['shadow_profile'] = bass.get('profile')
             result['shadow_bass_guards'] = bass.get('guards')
             result["shadow_bass_outcome"] = matrix.outcome(case, (
                 bass["bpm"], "shadow_bass", base[2]))["result"]

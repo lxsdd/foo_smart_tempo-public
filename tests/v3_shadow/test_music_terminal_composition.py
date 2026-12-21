@@ -14,6 +14,19 @@ D = (4, 32769, 3) # same BPM as A, deliberately distinct source
 BOARD = {A: 72., B: 144., C: 72., D: 72.}
 
 
+class EventProfileTest(unittest.TestCase):
+    def test_equal_samples_in_different_views_are_not_one_event(self):
+        from v3_event_ledger import ledger_roles, event_profile
+        beat, same, other = (4,1,1), (4,1,2), (2,1,1)
+        events = {4: [0,250,500,745,755,1000], 2: [0,250]}
+        matches = {beat: [0,500,1000], same: [0,250,745], other: [0,250]}
+        witnesses = [(k, 0, []) for k in (same, other, same)]
+        data = ledger_roles(beat, 120, witnesses, matches, events, 1000, 2000)
+        self.assertEqual(data["unique"], [5,0])
+        self.assertEqual(event_profile(data), "ambiguous_mid+cross_near+same_beat+same_mid")
+        self.assertNotEqual(event_profile(None), event_profile({"rows": []}))
+
+
 class ClockProvenanceTest(unittest.TestCase):
     def test_outside_events_are_not_imputed(self):
         from music_terminal_composition import clock_provenance, clock_class
