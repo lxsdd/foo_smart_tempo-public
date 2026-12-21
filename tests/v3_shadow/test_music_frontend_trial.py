@@ -37,6 +37,12 @@ def captures():
     return orig,stress
 
 class PairPathTests(unittest.TestCase):
+    def test_delete_beat_keeps_phase_and_period_scope(self):
+        from v3_event_ledger import delete_beat_check,transfer_scores
+        rows = [(i,i>=24,(float(i%3==1),)) for i in range(48)]
+        self.assertEqual(delete_beat_check(rows,transfer_scores(rows)),("peak",(3,1),24,0,0))
+        self.assertEqual(delete_beat_check([],[]),("missing",))
+
     def test_blind_phase_competes_across_periods(self):
         from v3_event_ledger import blind_rotation
         def score(rows):

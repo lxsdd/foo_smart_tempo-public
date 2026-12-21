@@ -447,6 +447,7 @@ def rotation_audit(case, context, row):
     from v3_event_ledger import blind_rotation
     blind = blind_rotation(row["role_transfer"])
     print("V3_BLIND_PHASE",case[0],context,blind)
+    print("V3_DELETE_BEAT",case[0],context,row.get("beat_stability",[]))
     if context == "clean":
         return
     ratio, phase, timbre = context[-3:]

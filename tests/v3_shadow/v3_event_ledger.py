@@ -77,7 +77,7 @@ def verify_pair(line, decision, strict):
     return pair
 
 
-def transfer_scores(rows):
+def transfer_scores(rows, minimum=2):
     """Cross-role replication, not a vote. Index in half beats, not event order.
 
     At odd strides, a distinct clock alternates beat and offbeat positions.
@@ -94,7 +94,7 @@ def transfer_scores(rows):
         bins = [[] for _ in range(stride)]
         for i,v in group:
             bins[i % stride].append(v)
-        if min(map(len,bins)) < 2:
+        if min(map(len,bins)) < minimum:
             return None
         prototypes = [tuple(map(median,zip(*bucket))) for bucket in bins]
         center = tuple(map(median,zip(*prototypes)))
@@ -149,7 +149,7 @@ def fingerprints(pcm, frames, rate, bpm):
     return rows
 
 
-def audit_roles(pcm, decision, pair, bass, matches, rate):
+def audit_roles(pcm, decision, pair, bass, matches, rate, stability=None):
     """Shadow only. Audit scalars on their own grid even without a bass proposal."""
     if pair is not None:
         return ("layers",)
@@ -162,7 +162,10 @@ def audit_roles(pcm, decision, pair, bass, matches, rate):
     else:
         return ("no_grid",)
     key = tuple(primary["source"])
-    scores = transfer_scores(fingerprints(pcm, matches[key], rate, primary["bpm"]))
+    rows = fingerprints(pcm, matches[key], rate, primary["bpm"])
+    scores = transfer_scores(rows)
+    if stability is not None:
+        stability.extend(delete_beat_check(rows,scores))
     # Retain the full rotation inventory. No winner, threshold or decision.
     return (kind, key, primary["bpm"],
             [(s,p,round(cross,7),round(same,7)) for s,p,cross,same in scores])
@@ -204,3 +207,23 @@ def blind_rotation(record):
     rival = ranked[-2][0]
     state = "absent" if peak<=0 else "tie" if peak==rival else "peak"
     return (state,periods,(s,p) if state=="peak" else None,peak,rival)
+
+def delete_beat_check(rows,scores):
+    """Stress only: freeze full-data periods; singleton bins never authorize a vote."""
+    def peak(values):
+        return blind_rotation(("held",(),0,[(s,p,round(x,7),round(y,7)) for s,p,x,y in values]))
+    base = peak(scores)
+    if base[0] != "peak":
+        return (base[0],)
+    votes = Counter()
+    for beat in sorted({i//2 for i,_,_ in rows}):
+        reduced = [r for r in rows if r[0]//2 != beat]
+        values = [v for v in transfer_scores(reduced,minimum=1) if v[0] in base[1]]
+        test = peak(values)
+        if test[0]=="missing" or test[1]!=base[1]:
+            votes["missing"] += 1
+        elif test[2]==base[2]:
+            votes["same"] += 1
+        else:
+            votes["changed"] += 1
+    return ("peak",base[2],votes["same"],votes["changed"],votes["missing"])
