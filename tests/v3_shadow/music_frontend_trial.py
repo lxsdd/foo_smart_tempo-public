@@ -399,6 +399,7 @@ def paired_clock_stress(binary, analyze_pcm):
         flags = row.get("shadow_bass_guards")
         return ("".join(str(int(v)) for v in flags) if flags else "-",
                 clock_class(row.get("shadow_clock") or []))
+    chord = Counter()
     additional = Counter()
     counts = Counter()
     for case in matrix.cases():
@@ -409,7 +410,7 @@ def paired_clock_stress(binary, analyze_pcm):
         baseline, clean_role = signature(case, clean)
         for ratio in (1.5, 2.5):
             for phase in (0., .375, .5, 1.):
-                for timbre in ("chirp", "burst"):
+                for timbre in ("chirp", "burst", "decaying_chord"):
                     pcm = array("h", clean)
                     if sys.byteorder != "little":
                         pcm.byteswap()
@@ -422,6 +423,9 @@ def paired_clock_stress(binary, analyze_pcm):
                                 t = j/matrix.RATE
                                 carrier = (math.sin(math.tau*(1300*t+12000*t*t))
                                            if timbre == "chirp" else rng.uniform(-1, 1))
+                                if timbre == "decaying_chord":
+                                    carrier = (.6*math.sin(math.tau*1560*t) +
+                                               .4*math.sin(math.tau*910*t))
                                 value = pcm[pos+j]+7600*math.exp(-120*t)*carrier
                                 pcm[pos+j] = max(-32768, min(32767, round(value)))
                         tick += ratio*60/tempo
@@ -430,12 +434,18 @@ def paired_clock_stress(binary, analyze_pcm):
                     mixed, mixed_role = signature(case, pcm.tobytes())
                     print("V3_CLOCK_PAIR", tempo, variation, ratio, phase, timbre,
                           baseline, clean_role, mixed, mixed_role)
+                    if timbre == 'decaying_chord':
+                        chord[(mixed, mixed_role)] += 1
+                        continue
                     if phase in (.5, 1.):
                         additional[(mixed, mixed_role)] += 1
                         continue
                     counts[baseline, mixed] += 1
                     print("V3_PAIRED_CLOCK", tempo, variation, ratio, phase, timbre,
                           baseline, mixed)
+    if sum(chord.values()) != 48:
+        raise ValueError('incomplete decaying chord controls')
+    print('V3_CHORD_RISK', sorted(chord.items()))
     if sum(additional.values()) != 48:
         raise ValueError('incomplete aligned controls')
     print('V3_ALIGNED_RISK', sorted(additional.items()))
