@@ -1121,7 +1121,7 @@ def score_preview(row):
     return before, after
 
 
-def recurring_tonal_tail(samples, rate, beats, period):
+def recurring_tonal_tail(samples, rate, beats, period, *, trace=None):
     """Shadow: look past masking attacks for phase-specific pitched decay."""
     from statistics import median
     if not beats:
@@ -1146,6 +1146,10 @@ def recurring_tonal_tail(samples, rate, beats, period):
         if onset >= 13*hop and norm > 6*energy(onset-12*hop):
             score, lag = max((sum(x*y for x,y in zip(tail,tail[d:]))/norm,d)
                              for d in range(4,hop+1))
+        if trace is not None:
+            trace.append((round((a-beats[0])/period), int(mid >= len(samples)//2),
+                          onset, round(score, 3), lag, round(norm),
+                          energy(onset-12*hop) if onset >= 13*hop else None))
         rows.append((round((a-beats[0])/period), mid >= len(samples)//2, score, lag))
     for stride in (3,5):
         for phase in range(stride):

@@ -360,8 +360,23 @@ def strict_pause_layer_controls(binary, analyze_pcm):
         lines = [line for line in result.stdout.splitlines() if line.startswith(b"PREVIEW ")]
         if result.stderr or lines != [b"PREVIEW base HOLD"]:
             raise ValueError(f"strict pause independent layer promoted: {shape}, {cid}, {ratio}, {phase}, {gain}, {lines}")
-        probe = analyze_pcm(binary, pcm.tobytes(), case)[-1]
+        # Observe rather than alter the detector. The synthetic timing is
+        # used exclusively here after inference to label masked attacks.
+        from unittest.mock import patch
+        import music_terminal_composition as comp
+        trace = []
+        detector = comp.recurring_tonal_tail
+        with patch.object(comp, "recurring_tonal_tail",
+                          side_effect=lambda *args: detector(*args, trace=trace)):
+            probe = analyze_pcm(binary, pcm.tobytes(), case)[-1]
         flags = probe.get("shadow_bass_guards")
+        if flags and not flags[3]:
+            for n, late, onset, score, lag, power, floor in trace:
+                origin = .12 + case[3]*.013 + period*phase
+                tick = round((onset/matrix.RATE-origin)/(period*ratio))
+                expected = round((origin+tick*period*ratio)*matrix.RATE)
+                print("V3_TAIL_TRACE", shape, cid, n, late, onset-expected,
+                      score, lag, power, floor)
         from music_terminal_composition import clock_class
         print('V3_MIXED_CLOCK', shape, ratio, phase, gain, clock_class(probe.get('shadow_clock') or []))
         print("V3_MIXED_ROLE", shape, ratio, phase, gain, flags)
