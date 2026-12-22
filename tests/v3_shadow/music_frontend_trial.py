@@ -524,7 +524,7 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
             raise ValueError("unpaired clean stimulus")
         baseline, clean_role, clean_profile, before = signature(case, clean, "clean")
         for ratio in (1.5, 2.5):
-            for phase in ((0., .375, .5, 1.) if legacy else (0., .5)):
+            for phase in ((0., .125, .375, .5, .625, .875, 1.) if legacy else (0., .5)):
                 timbres = ("chirp", "burst", "decaying_chord") if legacy else ()
                 if (focus_case or fresh) and phase in (0., .5):
                     timbres += ("soft_pair", "moving_pair")
@@ -593,6 +593,8 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
                     if sys.byteorder != "little":
                         pcm.byteswap()
                     mixed, mixed_role, mixed_profile, after = signature(case, pcm.tobytes(), (ratio, phase, timbre))
+                    if phase in (.125,.625,.875):
+                        continue
                     if mixed == "0110":
                         print("V3_PAIR_LEDGER", tempo, variation, ratio, phase, timbre,
                               baseline, clean_role, clean_profile, mixed, mixed_role, mixed_profile)

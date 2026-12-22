@@ -260,6 +260,7 @@ def residual_trains(raw, origin, bpm, rate, extent):
     def support(stride):
         lag = stride*period/2
         best = (0,0)
+        chain = 0
         for anchor in outside:
             # One observed attack per cycle. Count adjacent cycles only;
             # a gap or the midpoint cannot supply a missing interval.
@@ -270,5 +271,13 @@ def residual_trains(raw, origin, bpm, rate, extent):
                     slots[int(2*t>=extent)].add(k)
             pairs = [sum(k+1 in half for k in half) for half in slots]
             best = max(best,(min(pairs),sum(pairs)))
-        return best
+            def longest(half):
+                return max((length(k,half) for k in half if k-1 not in half),default=0)
+            def length(k,half):
+                end = k
+                while end+1 in half:
+                    end += 1
+                return end-k
+            chain = max(chain,min(map(longest,slots)))
+        return (*best,chain)
     return (len(outside),support(3),support(5))
