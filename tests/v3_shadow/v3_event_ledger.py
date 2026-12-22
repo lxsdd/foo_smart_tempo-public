@@ -115,7 +115,7 @@ def transfer_scores(rows, minimum=2):
     return scores
 
 
-def fingerprints(pcm, frames, rate, bpm, envelope=None):
+def fingerprints(pcm, frames, rate, bpm, envelope=None, level=None):
     """Normalized short-lag autocorrelation of the onset derivative, no pitch template."""
     from array import array
     import sys
@@ -142,6 +142,12 @@ def fingerprints(pcm, frames, rate, bpm, envelope=None):
                         key=lambda i: sum(x*x for x in delta[i:i+hop]))
             block = delta[start:start+width]
             norm = sum(x*x for x in block)
+            if level is not None:
+                # Preserve relative level across events. Within-role log
+                # contrasts cancel common gain, unlike per-event normalization.
+                import math
+                if norm:
+                    level.append((2*n+role,2*center>=len(samples),(math.log(norm),)))
             if envelope is not None:
                 # Relative attack/decay, invariant to gain and polarity.
                 # Preserve actual event indices even on silent positions.
@@ -157,7 +163,7 @@ def fingerprints(pcm, frames, rate, bpm, envelope=None):
     return rows
 
 
-def audit_roles(pcm, decision, pair, bass, matches, rate, stability=None, decay=None):
+def audit_roles(pcm, decision, pair, bass, matches, rate, stability=None, decay=None, level=None):
     """Shadow only. Audit scalars on their own grid even without a bass proposal."""
     if pair is not None:
         return ("layers",)
@@ -171,7 +177,10 @@ def audit_roles(pcm, decision, pair, bass, matches, rate, stability=None, decay=
         return ("no_grid",)
     key = tuple(primary["source"])
     shape = [] if decay is not None else None
-    rows = fingerprints(pcm, matches[key], rate, primary["bpm"], shape)
+    energy = [] if level is not None else None
+    rows = fingerprints(pcm, matches[key], rate, primary["bpm"], shape, energy)
+    if energy is not None:
+        level.extend(delete_beat_check(energy,transfer_scores(energy)))
     if shape is not None:
         decay.extend(delete_beat_check(shape,transfer_scores(shape)))
     scores = transfer_scores(rows)

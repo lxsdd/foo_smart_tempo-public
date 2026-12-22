@@ -49,6 +49,11 @@ class PairPathTests(unittest.TestCase):
             grid = list(range(4000,44000,8000))
             before = fingerprints(pcm,grid,16000,120)
             self.assertEqual(before,fingerprints(pcm,grid,16000,120,envelope))
+            levels = []
+            fingerprints(pcm,grid,16000,120,level=levels)
+            self.assertEqual(len(levels),len(envelope))
+            self.assertGreater(len(levels),1)
+            self.assertEqual(len(set(v for _,_,v in levels)),1)
             self.assertTrue(envelope)
             return envelope
         self.assertEqual(capture(1),capture(-3))
