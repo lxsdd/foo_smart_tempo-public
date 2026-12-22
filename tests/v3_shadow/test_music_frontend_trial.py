@@ -37,6 +37,20 @@ def captures():
     return orig,stress
 
 class PairPathTests(unittest.TestCase):
+    def test_residual_clock_requires_observed_intervals(self):
+        from v3_event_ledger import residual_trains
+        def probe(events):
+            return residual_trains(events,0,60,1000,24000)
+        self.assertEqual(probe(range(0,24000,500)),(0,(0,0),(0,0)))
+        for stride in (3,5):
+            for phase in (125,375,625,875):
+                events = list(range(phase,24000,stride*500))
+                idx = 1 if stride==3 else 2
+                self.assertGreater(probe(events)[idx][0],0)
+                self.assertEqual(probe(events[::2])[idx][0],0)
+                self.assertEqual(probe([t for t in events if t<12000])[idx][0],0)
+        self.assertEqual(probe([11875,13375])[1],(0,0))
+
     def test_envelope_is_polarity_and_gain_invariant(self):
         from v3_event_ledger import fingerprints
         import struct

@@ -247,3 +247,28 @@ def delete_beat_check(rows,scores):
         else:
             votes["changed"] += 1
     return ("peak",base[2],votes["same"],votes["changed"],votes["missing"])
+
+def residual_trains(raw, origin, bpm, rate, extent):
+    """Shadow: recurring raw events outside both half-beat roles.
+    Time domain only; never fill missing beats or vote on a BPM.
+    """
+    if origin is None:
+        return None
+    period = rate*60/bpm
+    tol = min(.020*rate, .08*period)
+    outside = [t for t in raw if abs((t-origin+period/4)%(period/2)-period/4)>tol]
+    def support(stride):
+        lag = stride*period/2
+        best = (0,0)
+        for anchor in outside:
+            # One observed attack per cycle. Count adjacent cycles only;
+            # a gap or the midpoint cannot supply a missing interval.
+            slots = [set(),set()]
+            for t in outside:
+                k = round((t-anchor)/lag)
+                if abs(t-anchor-k*lag)<=tol:
+                    slots[int(2*t>=extent)].add(k)
+            pairs = [sum(k+1 in half for k in half) for half in slots]
+            best = max(best,(min(pairs),sum(pairs)))
+        return best
+    return (len(outside),support(3),support(5))

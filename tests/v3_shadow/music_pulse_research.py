@@ -558,6 +558,11 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
         result["role_transfer"] = audit_roles(
             pcm, expected_preview, terminal_pair, bass, frames, matrix.RATE, stability=result.setdefault("beat_stability", []),
             decay=result.setdefault("decay_stability", []), level=result.setdefault("level_stability", []))
+        from v3_event_ledger import residual_trains
+        grid = expected_preview if expected_preview["source"] is not None else bass
+        result["residual_trains"] = (residual_trains(
+            views[4],result.get("transfer_origin"),grid["bpm"],matrix.RATE,matrix.FRAMES)
+            if grid else None)
         result["shadow_probe_state"] = (
             "no_raw" if not bass else "proposed" if bass["proposed"] else
             "low_support" if bass["support"] < .8 else "close_rival")
