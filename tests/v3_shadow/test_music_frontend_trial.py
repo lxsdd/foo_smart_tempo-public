@@ -37,6 +37,22 @@ def captures():
     return orig,stress
 
 class PairPathTests(unittest.TestCase):
+    def test_indexed_residual_boundaries(self):
+        from v3_event_ledger import residual_trains
+        import random
+        rng = random.Random(731)
+        for rate in (16000,44100):
+            extent = rate*24
+            for bpm in (60,97.49,144,173.013,359):
+                period = rate*60/bpm
+                tol = min(.020*rate,.08*period)
+                raw = sorted({round(k*period/2+delta)
+                              for k in range(1,44)
+                              for delta in (-tol,0,tol,period/8,period/8+tol)}
+                             | {rng.randrange(extent) for _ in range(80)})
+                args = (raw,round(period/4),bpm,rate,extent)
+                self.assertEqual(residual_trains(*args),residual_trains(*args,indexed=True))
+
     def test_residual_clock_requires_observed_intervals(self):
         from v3_event_ledger import residual_trains
         def probe(events):

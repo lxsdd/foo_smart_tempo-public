@@ -560,9 +560,17 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
             decay=result.setdefault("decay_stability", []), level=result.setdefault("level_stability", []))
         from v3_event_ledger import residual_trains
         grid = expected_preview if expected_preview["source"] is not None else bass
+        from time import thread_time_ns
+        from v3_event_ledger import check_residual_cost
+        start_cost = thread_time_ns()
         result["residual_trains"] = (residual_trains(
             views[4],result.get("transfer_origin"),grid["bpm"],matrix.RATE,matrix.FRAMES)
             if grid else None)
+        if result["residual_trains"] is not None:
+            baseline_ns = thread_time_ns()-start_cost
+            indexed_ns = check_residual_cost(views[4],result["transfer_origin"],grid["bpm"],
+                matrix.RATE,matrix.FRAMES,result["residual_trains"])
+            result["residual_cost"] = (baseline_ns,indexed_ns)
         result["shadow_probe_state"] = (
             "no_raw" if not bass else "proposed" if bass["proposed"] else
             "low_support" if bass["support"] < .8 else "close_rival")

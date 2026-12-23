@@ -593,6 +593,8 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
                     if sys.byteorder != "little":
                         pcm.byteswap()
                     mixed, mixed_role, mixed_profile, after = signature(case, pcm.tobytes(), (ratio, phase, timbre))
+                    if phase in (.125,.375,.625,.875):
+                        print("V3_EIGHTH_PATH",cid,ratio,phase,timbre,before,after)
                     if phase in (.125,.625,.875):
                         continue
                     if mixed == "0110":
@@ -750,6 +752,10 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm,render_pcm=matrix.
                 for group in (rows,prospective_rows):
                     for capture_row in group:
                         item = capture_row[-1]
+                        ref = item.get("terminal_pair_reference",item["pair_reference"])
+                        print("V3_RESIDUAL_JOIN",item["case_id"],item["role_transfer"][0],
+                              ref,item.get("shadow_bass_outcome"),item["residual_trains"],
+                              item.get("residual_cost"))
                         print("V3_RESIDUAL_BOARD",item["case_id"],item["role_transfer"][0],
                               item["residual_trains"])
                         print("V3_STABILITY_BOARD",item["case_id"],item["role_transfer"][0],

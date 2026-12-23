@@ -248,7 +248,7 @@ def delete_beat_check(rows,scores):
             votes["changed"] += 1
     return ("peak",base[2],votes["same"],votes["changed"],votes["missing"])
 
-def residual_trains(raw, origin, bpm, rate, extent):
+def residual_trains(raw, origin, bpm, rate, extent, *, indexed=False):
     """Shadow: recurring raw events outside both half-beat roles.
     Time domain only; never fill missing beats or vote on a BPM.
     """
@@ -261,11 +261,24 @@ def residual_trains(raw, origin, bpm, rate, extent):
         lag = stride*period/2
         best = (0,0)
         chain = 0
+        # Circular phase shortlist only. The original exact time test below
+        # remains authoritative, including at the wrap and tolerance boundary.
+        if indexed:
+            from bisect import bisect_left, bisect_right
+            import math
+            pad = 32*math.ulp(float(max(extent,lag)))
+            index = sorted((t%lag+offset,t) for t in outside for offset in (-lag,0,lag))
         for anchor in outside:
             # One observed attack per cycle. Count adjacent cycles only;
             # a gap or the midpoint cannot supply a missing interval.
             slots = [set(),set()]
-            for t in outside:
+            candidates = outside
+            if indexed:
+                phase = anchor%lag
+                lo = bisect_left(index,(phase-tol-pad,))
+                hi = bisect_right(index,(phase+tol+pad,extent))
+                candidates = (index[i][1] for i in range(lo,hi))
+            for t in candidates:
                 k = round((t-anchor)/lag)
                 if abs(t-anchor-k*lag)<=tol:
                     slots[int(2*t>=extent)].add(k)
@@ -281,3 +294,12 @@ def residual_trains(raw, origin, bpm, rate, extent):
             chain = max(chain,min(map(longest,slots)))
         return (*best,chain)
     return (len(outside),support(3),support(5))
+
+def check_residual_cost(raw, origin, bpm, rate, extent, baseline):
+    from time import thread_time_ns
+    start = thread_time_ns()
+    result = residual_trains(raw,origin,bpm,rate,extent,indexed=True)
+    elapsed = thread_time_ns()-start
+    if result != baseline:
+        raise ValueError("indexed residual evidence mismatch")
+    return elapsed
