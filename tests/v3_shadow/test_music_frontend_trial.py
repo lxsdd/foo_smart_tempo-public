@@ -37,6 +37,17 @@ def captures():
     return orig,stress
 
 class PairPathTests(unittest.TestCase):
+    def test_compound_shared_beats_are_not_extra_votes(self):
+        from v3_event_ledger import compound_cycles
+        def probe(events):
+            return compound_cycles(sorted(events),0,120,12000,288000)
+        grid = set(range(0,288000,3000))
+        self.assertEqual(probe(grid),(0,0))
+        for phase in (0,750,1500,3000):
+            other = set(range(phase,288000,8000))
+            self.assertEqual(probe(grid|other),(6,12))
+            self.assertEqual(probe(grid|{t for t in other if t<144000})[0],0)
+
     def test_indexed_residual_boundaries(self):
         from v3_event_ledger import residual_trains
         import random

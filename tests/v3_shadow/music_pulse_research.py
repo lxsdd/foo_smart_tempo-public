@@ -571,6 +571,10 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
             indexed_ns = check_residual_cost(views[4],result["transfer_origin"],grid["bpm"],
                 matrix.RATE,matrix.FRAMES,result["residual_trains"])
             result["residual_cost"] = (baseline_ns,indexed_ns)
+        from v3_event_ledger import compound_cycles
+        result["compound_cycles"] = (compound_cycles(
+            views[4],result.get("transfer_origin"),grid["bpm"],matrix.RATE,matrix.FRAMES)
+            if grid else None)
         result["shadow_probe_state"] = (
             "no_raw" if not bass else "proposed" if bass["proposed"] else
             "low_support" if bass["support"] < .8 else "close_rival")

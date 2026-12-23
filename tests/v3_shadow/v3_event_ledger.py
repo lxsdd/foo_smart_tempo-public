@@ -303,3 +303,39 @@ def check_residual_cost(raw, origin, bpm, rate, extent, baseline):
     if result != baseline:
         raise ValueError("indexed residual evidence mismatch")
     return elapsed
+
+def compound_cycles(raw, origin, bpm, rate, extent):
+    """Four beats against three: require two off-grid attacks per complete cycle.
+    Shared beats can bridge events, never establish a rival by themselves.
+    """
+    from bisect import bisect_left
+    if origin is None:
+        return None
+    period = rate*60/bpm
+    tol = min(.020*rate,.08*period)
+    def outside(t):
+        return abs((t-origin+period/4)%(period/2)-period/4)>tol
+    def support(lag):
+        best = (0,0)
+        for anchor in raw:
+            if not outside(anchor):
+                continue
+            hits = [0,0]
+            for half in (0,1):
+                lo = half*(extent//2)
+                hi = extent if half else extent//2
+                first = math.ceil((lo-anchor)/lag)
+                for k in range(first,math.ceil((hi-anchor)/lag)-2,3):
+                    triple = []
+                    for j in range(3):
+                        center = anchor+(k+j)*lag
+                        a = bisect_left(raw,max(lo,center-tol))
+                        if a==len(raw) or raw[a]>=hi or raw[a]>center+tol:
+                            break
+                        triple.append(raw[a])
+                    if len(triple)==3 and sum(map(outside,triple))>=2:
+                        hits[half] += 1
+            best = max(best,(min(hits),sum(hits)))
+        return best
+    import math
+    return support(period*4/3)

@@ -447,6 +447,7 @@ def rotation_audit(case, context, row):
     from v3_event_ledger import blind_rotation
     blind = blind_rotation(row["role_transfer"])
     print("V3_BLIND_PHASE",case[0],context,blind)
+    print("V3_CYCLE_PAIR",case[0],context,row.get("compound_cycles"))
     print("V3_RESIDUAL",case[0],context,row.get("residual_trains"))
     print("V3_LEVEL",case[0],context,row.get("level_stability",[]))
     print("V3_DECAY", case[0],context,row.get("decay_stability",[]))
@@ -753,6 +754,8 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm,render_pcm=matrix.
                     for capture_row in group:
                         item = capture_row[-1]
                         ref = item.get("terminal_pair_reference",item["pair_reference"])
+                        print("V3_COMPOUND",item["case_id"],item["role_transfer"][0],
+                              ref,item["compound_cycles"],item["residual_trains"])
                         print("V3_RESIDUAL_JOIN",item["case_id"],item["role_transfer"][0],
                               ref,item.get("shadow_bass_outcome"),item["residual_trains"],
                               item.get("residual_cost"))
