@@ -12,6 +12,8 @@
 #define IDD_BPM_ROUTING_IMPORT_DIALOG   110
 #define IDD_BPM_PREF_GENRES             111
 #define IDD_BPM_MEASURED_CANDIDATE_DIALOG 112
+#define IDD_BPM_PREF_V3                 113
+#define IDD_BPM_V3_DECISION_DIALOG      114
 #define ID_BPM_RESULT_LIST              1006
 #define ID_CONFIG_BPM_PRECISION         1012
 #define ID_CONFIG_BPM_TAG               1021
@@ -78,14 +80,19 @@
 #define ID_BPM_MANUAL_STABILITY         1139
 #define ID_CONFIG_ANALYSIS_SECONDS      1140
 #define ID_CONFIG_ANALYSIS_PASSES       1141
+#define IDC_V3_DECISION_TEXT            1142
+#define IDC_V3_DECISION_LIST            1143
+#define IDC_V3_AUDITION_START           1144
+#define IDC_V3_AUDITION_STOP            1145
+#define IDC_V3_AUDITION_STATUS          1146
 
 // Next default values for new objects
 //
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
-#define _APS_NEXT_RESOURCE_VALUE        113
+#define _APS_NEXT_RESOURCE_VALUE        115
 #define _APS_NEXT_COMMAND_VALUE         40001
-#define _APS_NEXT_CONTROL_VALUE        1142
+#define _APS_NEXT_CONTROL_VALUE        1147
 #define _APS_NEXT_SYMED_VALUE           104
 #endif
 #endif

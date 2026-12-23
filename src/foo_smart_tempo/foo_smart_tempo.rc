@@ -99,7 +99,7 @@ CAPTION "Smart Tempo Analysis Results"
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
     CONTROL         "",ID_BPM_RESULT_LIST,"SysListView32",LVS_REPORT | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP,7,7,381,191
-    LTEXT           "",ID_RESULT_BPM_TAG,8,204,210,8
+    LTEXT           "",ID_RESULT_BPM_TAG,8,204,210,16
     PUSHBUTTON      "&Double BPM",ID_DOUBLE_BPM_BUTTON,6,221,54,14
     PUSHBUTTON      "&Halve BPM",ID_HALVE_BPM_BUTTON,64,221,54,14
     PUSHBUTTON      "Measured BPM...",ID_RESULT_MEASURED_CANDIDATES_BUTTON,122,221,96,14
@@ -116,11 +116,42 @@ BEGIN
     CONTROL         "",ID_CONFIG_PREF_TABS,"SysTabControl32",WS_TABSTOP | WS_CLIPCHILDREN,0,0,332,288
 END
 
+IDD_BPM_V3_DECISION_DIALOG DIALOGEX 0, 0, 420, 294
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Smart Tempo V3 - Decision details"
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    EDITTEXT        IDC_V3_DECISION_TEXT,7,7,406,76,ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Measured candidates (full track, source order; not ranked recommendations)",IDC_STATIC,7,89,406,10
+    CONTROL         "",IDC_V3_DECISION_LIST,"SysListView32",LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP,7,101,406,127
+    GROUPBOX        "Listen to a measured pulse - no tag or playback changes",IDC_STATIC,7,234,406,36
+    PUSHBUTTON      "Start / Sync",IDC_V3_AUDITION_START,14,246,64,14
+    PUSHBUTTON      "Stop",IDC_V3_AUDITION_STOP,84,246,42,14
+    LTEXT           "Select one candidate (40-220 BPM for audition).",IDC_V3_AUDITION_STATUS,134,246,272,18
+    DEFPUSHBUTTON   "Close",IDCANCEL,356,276,57,14
+END
+
+IDD_BPM_PREF_V3 DIALOGEX 0, 0, 326, 272
+STYLE DS_SETFONT | DS_FIXEDSYS | WS_CHILD | DS_CONTROL
+FONT 8, "MS Shell Dlg", 400, 0, 0x0
+BEGIN
+    GROUPBOX        "Smart Tempo V3 - audio-only analysis",IDC_STATIC,7,7,312,89
+    LTEXT           "Select local tracks, then Smart Tempo > Analyze with Smart Tempo V3 (read-only).",IDC_STATIC,14,20,298,19
+    LTEXT           "V3 measures complete decoded audio. Genre, existing BPM tags, window presets and legacy routing do not select the tempo.",IDC_STATIC,14,43,298,24
+    LTEXT           "One track is analyzed at a time. No tags or playlists are changed.",IDC_STATIC,14,73,298,18
+    GROUPBOX        "Review results",IDC_STATIC,7,103,312,71
+    LTEXT           "Measured BPM: a supported single pulse. Two pulses: concurrent tempos. Review: no single tempo was chosen.",IDC_STATIC,14,116,298,23
+    LTEXT           "Choose Details to inspect actual V3 candidates and audition a measured pulse. No candidate is written.",IDC_STATIC,14,143,298,24
+    GROUPBOX        "Existing settings and compatibility",IDC_STATIC,7,181,312,82
+    LTEXT           "The other tabs apply to the previous engine and existing manual/tagging tools only. Your existing settings are preserved.",IDC_STATIC,14,194,298,24
+    LTEXT           "V3 is currently read-only. Automatic tag writing and the legacy candidate editor do not apply to V3.",IDC_STATIC,14,225,298,27
+END
+
 IDD_BPM_PREF_TAGGING DIALOGEX 0, 0, 326, 272
 STYLE DS_SETFONT | DS_FIXEDSYS | WS_CHILD | DS_CONTROL
 FONT 8, "MS Shell Dlg", 400, 0, 0x0
 BEGIN
-    GROUPBOX        "Tagging Options",ID_GROUP_TAGGING,7,7,312,76
+    GROUPBOX        "Existing tagging and manual tools",ID_GROUP_TAGGING,7,7,312,76
     LTEXT           "Tag name",IDC_STATIC,14,20,50,8,SS_CENTERIMAGE
     EDITTEXT        ID_CONFIG_BPM_TAG,88,17,110,14,ES_AUTOHSCROLL
     LTEXT           "Write precision",IDC_STATIC,14,34,60,8,SS_CENTERIMAGE
@@ -155,7 +186,7 @@ BEGIN
     CONTROL         "Create playlist",ID_CONFIG_CREATE_REVIEW_PLAYLIST,
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,214,99,98,10
 
-    GROUPBOX        "BPM Analysis Engine",IDC_STATIC,7,127,312,96
+    GROUPBOX        "Legacy BPM Analysis Engine",IDC_STATIC,7,127,312,96
     LTEXT           "CPU usage:",IDC_STATIC,14,140,68,8,SS_CENTERIMAGE
     COMBOBOX        ID_CONFIG_WORKER_MODE,88,137,100,70,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     LTEXT           "Seconds/window:",IDC_STATIC,14,162,72,8,SS_CENTERIMAGE
