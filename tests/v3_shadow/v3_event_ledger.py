@@ -304,7 +304,7 @@ def check_residual_cost(raw, origin, bpm, rate, extent, baseline):
         raise ValueError("indexed residual evidence mismatch")
     return elapsed
 
-def compound_cycles(raw, origin, bpm, rate, extent):
+def compound_cycles(raw, origin, bpm, rate, extent, *, cached=False):
     """Four beats against three: require two off-grid attacks per complete cycle.
     Shared beats can bridge events, never establish a rival by themselves.
     """
@@ -315,10 +315,16 @@ def compound_cycles(raw, origin, bpm, rate, extent):
     tol = min(.020*rate,.08*period)
     def outside(t):
         return abs((t-origin+period/4)%(period/2)-period/4)>tol
+    classify = outside
+    if cached:
+        off = {t for t in raw if outside(t)}
+        if not off:
+            return (0,0)
+        classify = off.__contains__
     def support(lag):
         best = (0,0)
         for anchor in raw:
-            if not outside(anchor):
+            if not classify(anchor):
                 continue
             hits = [0,0]
             for half in (0,1):
@@ -333,7 +339,7 @@ def compound_cycles(raw, origin, bpm, rate, extent):
                         if a==len(raw) or raw[a]>=hi or raw[a]>center+tol:
                             break
                         triple.append(raw[a])
-                    if len(triple)==3 and sum(map(outside,triple))>=2:
+                    if len(triple)==3 and sum(map(classify,triple))>=2:
                         hits[half] += 1
             best = max(best,(min(hits),sum(hits)))
         return best

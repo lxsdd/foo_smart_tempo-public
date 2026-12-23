@@ -509,6 +509,7 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
     additional = Counter()
     counts = Counter()
     original_rows = {r[-1]["case_id"]: r[-1] for r in originals}
+    compound_seen = set()
     focus = Counter()
     records = {}
     placebo = Counter()
@@ -524,6 +525,36 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
         if hashlib.sha256(clean).hexdigest() != original_rows[cid]["pcm_sha256"]:
             raise ValueError("unpaired clean stimulus")
         baseline, clean_role, clean_profile, before = signature(case, clean, "clean")
+        if focus_case:
+            # Secondary layer continues through a primary break. Timing
+            # controls reuse identical bursts, including their noise samples.
+            period = 60*matrix.RATE/tempo
+            for phase in (0., .217):
+                for noise in (False,True):
+                    for shifted in (False,True):
+                        buf = array("h",clean)
+                        if sys.byteorder!="little":
+                            buf.byteswap()
+                        carrier = random.Random(901)
+                        timing = random.Random(643)
+                        start = (.12+variation*.013)*matrix.RATE + phase*period
+                        k = 0
+                        while start + (4*k/3+.28)*period + 400 < len(buf):
+                            delta = timing.uniform(-.27,.27) if shifted and k else 0.
+                            pos = round(start + (4*k/3+delta)*period)
+                            for j in range(400):
+                                wave = (carrier.uniform(-1,1) if noise else
+                                        math.sin(math.tau*1043*j/matrix.RATE))
+                                value = buf[pos+j]+round(8500*math.exp(-j/90)*wave)
+                                buf[pos+j] = max(-32768,min(32767,value))
+                            k += 1
+                        if sys.byteorder!="little":
+                            buf.byteswap()
+                        probe = analyze_pcm(binary,buf.tobytes(),case)[-1]
+                        compound_seen.add((cid,phase,noise,shifted))
+                        print("V3_COMPOUND_CONTROL",cid,phase,noise,shifted,k,
+                              pair_disposition(probe),probe["compound_cycles"],
+                              probe["residual_trains"],probe.get("shadow_bass_guards"))
         for ratio in (1.5, 2.5):
             for phase in ((0., .125, .375, .5, .625, .875, 1.) if legacy else (0., .5)):
                 timbres = ("chirp", "burst", "decaying_chord") if legacy else ()
@@ -645,6 +676,8 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
         raise ValueError("missing focused challenge")
     if sum(placebo.values()) != 144:
         raise ValueError("missing matched controls")
+    if len(compound_seen)!=144:
+        raise ValueError("incomplete compound challenge")
     matched_summary(records)
     print("V3_MATCHED_COUNTS", sorted(placebo.items()))
     print("V3_FOCUS_PATHS", sorted(focus.items()))
@@ -754,6 +787,7 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm,render_pcm=matrix.
                     for capture_row in group:
                         item = capture_row[-1]
                         ref = item.get("terminal_pair_reference",item["pair_reference"])
+                        print("V3_CYCLE_COST",item["case_id"],item.get("cycle_cost"))
                         print("V3_COMPOUND",item["case_id"],item["role_transfer"][0],
                               ref,item["compound_cycles"],item["residual_trains"])
                         print("V3_RESIDUAL_JOIN",item["case_id"],item["role_transfer"][0],
