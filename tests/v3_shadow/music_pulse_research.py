@@ -579,10 +579,12 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
             args = views[4],result["transfer_origin"],grid["bpm"],matrix.RATE,matrix.FRAMES
             first = bool(int(row["pcm_sha256"][-1], 16) & 1)
             costs, evidence = {}, {}
-            for bounded in (first, not first):
+            for bounded in (first, not first, not first, first):
                 started = thread_time_ns()
                 evidence[bounded] = compound_cycles(*args, bounded=bounded)
-                costs[bounded] = thread_time_ns() - started
+                costs[bounded] = costs.get(bounded, 0) + (thread_time_ns() - started)
+                if len(evidence) == 2 and evidence[False] != evidence[True]:
+                    raise ValueError("crossover mismatch")
             if evidence[False] != evidence[True]:
                 raise ValueError("bounded cycle mismatch")
             print("V3_BOUND_COST", int(first), costs[False], costs[True])
@@ -617,6 +619,23 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
             result['shadow_bass_guards'] = bass.get('guards')
             result["shadow_bass_outcome"] = matrix.outcome(case, (
                 bass["bpm"], "shadow_bass", base[2]))["result"]
+        # Counterfactual only. Never read a reference, case id or outcome.
+        verdict = "ineligible"
+        if (expected_preview["bpm"] is None and terminal_pair is None
+                and bass and bass["proposed"] and bass.get("guards")):
+            _, independent, subdivision, attacks = bass["guards"]
+            trains = result["residual_trains"]
+            if not subdivision or not attacks:
+                verdict = "weak"
+            elif trains is None or shadow is None or source != "primary":
+                verdict = "missing"
+            elif any(train[2] >= 2 for train in trains[1:]):
+                verdict = "repeated"
+            elif any(c and c[0] >= 2 for c in (shadow, rival_cycles)):
+                verdict = "compound"
+            else:
+                verdict = "contrast" if independent else "uncontested"
+        result["contrast_trial"] = verdict
         result["verified_preview"]={**expected_preview,"outcome":matrix.outcome(case,(
             expected_preview["bpm"],expected_preview["route"],base[2]))["result"]}
     result["terminal_grid"]={**terminal,"before":row["baseline"]["result"],"after":outcome["result"]}

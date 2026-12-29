@@ -495,6 +495,7 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
         row = original_rows[case[0]] if context == "clean" else analyze_pcm(binary, data, case)[-1]
         disposition = pair_disposition(row)
         rotation_audit(case, context, row)
+        print("V3_COMPARE_PAIR", case[0], context, row.get("contrast_trial"))
         print("V3_TRANSFER_PAIR", case[0], context, disposition, row["role_transfer"])
         flags = row.get("shadow_bass_guards")
         print('V3_BOUND_PAIR', case[0], context, flags, row.get('shadow_bound'))
@@ -552,6 +553,7 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
                             buf.byteswap()
                         probe = analyze_pcm(binary,buf.tobytes(),case)[-1]
                         compound_seen.add((cid,phase,noise,shifted))
+                        print("V3_COMPARE_CONTROL",cid,phase,noise,shifted,probe.get("contrast_trial"))
                         print("V3_COMPOUND_CONTROL",cid,phase,noise,shifted,k,
                               pair_disposition(probe),probe["compound_cycles"],
                               probe["residual_trains"],probe.get("shadow_bass_guards"),probe["grid_audit"])
@@ -787,6 +789,7 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm,render_pcm=matrix.
                     for capture_row in group:
                         item = capture_row[-1]
                         ref = item.get("terminal_pair_reference",item["pair_reference"])
+                        print("V3_COMPARE_BOARD",item["case_id"],ref,item.get("contrast_trial"),item.get("shadow_bass_outcome"))
                         print("V3_GRID_AUDIT",item["case_id"],item.get("grid_audit"))
                         print("V3_COMPOUND",item["case_id"],item["role_transfer"][0],
                               ref,item["compound_cycles"],item["residual_trains"])
