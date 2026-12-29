@@ -845,6 +845,18 @@ private:
   bpm_preferences_page* m_parent = nullptr;
 };
 
+class bpm_preferences_page::bpm_pref_page_v3 : public CDialogImpl<bpm_pref_page_v3> {
+public:
+  enum { IDD = IDD_BPM_PREF_V3 };
+  BEGIN_MSG_MAP_EX(bpm_pref_page_v3)
+  END_MSG_MAP()
+};
+
+bpm_preferences_page::bpm_preferences_page(preferences_page_callback::ptr callback)
+    : m_callback(callback),
+      m_importInstanceNonce(NextImportInstanceNonce()),
+      m_list_is_dirty(false) {}
+
 bpm_preferences_page::~bpm_preferences_page() {
   if (m_importAbortToken) {
     m_importAbortToken->store(true, std::memory_order_relaxed);
@@ -1021,6 +1033,9 @@ BOOL bpm_preferences_page::OnInitDialog(CWindow wndFocus, LPARAM lInitParam) {
   m_dark.AddDialogWithControls(m_hWnd);
   m_tabs = GetDlgItem(ID_CONFIG_PREF_TABS);
   if (m_tabs.IsWindow()) {
+    if (m_pageV3 == nullptr) m_pageV3 = std::make_unique<bpm_pref_page_v3>();
+    if (!m_pageV3->IsWindow()) m_pageV3->Create(m_hWnd);
+    if (m_pageV3->IsWindow()) m_dark.AddDialogWithControls(m_pageV3->m_hWnd);
     if (m_pageTagging == nullptr) m_pageTagging = std::make_unique<bpm_pref_page_tagging>();
     if (m_pageAlgo == nullptr) m_pageAlgo = std::make_unique<bpm_pref_page_algo>();
     if (m_pageGenres == nullptr) m_pageGenres = std::make_unique<bpm_pref_page_genres>();
@@ -1194,12 +1209,14 @@ void bpm_preferences_page::InitTabLayout() {
   m_tabs.DeleteAllItems();
   TCITEM item = {};
   item.mask = TCIF_TEXT;
-  item.pszText = const_cast<LPTSTR>(_T("Tagging"));
+  item.pszText = const_cast<LPTSTR>(_T("V3 Analysis"));
   m_tabs.InsertItem(0, &item);
-  item.pszText = const_cast<LPTSTR>(_T("Algorithm"));
+  item.pszText = const_cast<LPTSTR>(_T("Tagging (legacy/manual)"));
   m_tabs.InsertItem(1, &item);
-  item.pszText = const_cast<LPTSTR>(_T("Genre Rules"));
+  item.pszText = const_cast<LPTSTR>(_T("Legacy Algorithm"));
   m_tabs.InsertItem(2, &item);
+  item.pszText = const_cast<LPTSTR>(_T("Legacy Genre Rules"));
+  m_tabs.InsertItem(3, &item);
   m_tabs.SetCurSel(0);
 
   UpdateTabLayout();
@@ -1214,6 +1231,10 @@ void bpm_preferences_page::UpdateTabLayout() {
   m_tabs.AdjustRect(FALSE, &pageRect);
   m_tabs.MapWindowPoints(m_hWnd, &pageRect);
 
+  if (m_pageV3 && m_pageV3->IsWindow()) {
+    m_pageV3->SetWindowPos(HWND_TOP, pageRect.left, pageRect.top, pageRect.Width(),
+                           pageRect.Height(), SWP_NOACTIVATE);
+  }
   if (m_pageTagging && m_pageTagging->IsWindow()) {
     m_pageTagging->SetWindowPos(HWND_TOP, pageRect.left, pageRect.top, pageRect.Width(),
                                 pageRect.Height(), SWP_NOACTIVATE);
@@ -1229,9 +1250,12 @@ void bpm_preferences_page::UpdateTabLayout() {
 }
 
 void bpm_preferences_page::ShowTabPage(int index) {
-  const bool showTagging = (index == 0);
-  const bool showAlgo = (index == 1);
-  const bool showGenres = (index == 2);
+  const bool showTagging = (index == 1);
+  const bool showAlgo = (index == 2);
+  const bool showGenres = (index == 3);
+  if (m_pageV3 && m_pageV3->IsWindow()) {
+    m_pageV3->ShowWindow(index == 0 ? SW_SHOW : SW_HIDE);
+  }
   if (m_pageTagging && m_pageTagging->IsWindow()) {
     m_pageTagging->ShowWindow(showTagging ? SW_SHOW : SW_HIDE);
   }
@@ -2018,8 +2042,8 @@ void bpm_preferences_page::SelectRuleRow(int row) {
 
 void bpm_preferences_page::ShowGenreRulesTab() {
   if (!m_tabs.IsWindow()) return;
-  m_tabs.SetCurSel(2);
-  ShowTabPage(2);
+  m_tabs.SetCurSel(3);
+  ShowTabPage(3);
 }
 
 void bpm_preferences_page::InsertOrUpdateRule(bool isUpdate) {

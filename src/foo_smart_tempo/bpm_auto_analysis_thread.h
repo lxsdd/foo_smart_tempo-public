@@ -28,7 +28,8 @@ public:
     bpm_auto_analysis_thread(
         metadb_handle_list_cref p_tracks,
         bool p_measuredCandidateInspectionMode = false,
-        bool p_batchDryRunMode = false);
+        bool p_batchDryRunMode = false,
+        bool p_v3PreviewMode = false);
     bool start();
 
     BEGIN_MSG_MAP_EX(bpm_auto_analysis_thread)
@@ -99,6 +100,7 @@ private:
         m_routing_context_results;
     std::vector<std::vector<IBpmAnalyzer::MeasuredBpmCandidate>>
         m_measured_bpm_candidate_results;
+    std::vector<std::vector<IBpmAnalyzer::V3ReviewCandidate>> m_v3_review_candidates;
 
     std::atomic<t_size> m_nextIndex{ 0 };
     std::atomic<t_size> m_doneCount{ 0 };
@@ -141,6 +143,7 @@ private:
     double m_analysisElapsedSeconds = 0.0;
     bool m_measuredCandidateInspectionMode = false;
     bool m_batchDryRunMode = false;
+    bool m_v3PreviewMode = false;
     int m_lastDisplayedProgressPermille = 0;
     double m_etaDisplayedRemaining = 0.0;
     double m_smoothedTotalTimeSeconds = 0.0;

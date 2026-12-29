@@ -95,7 +95,9 @@ public:
             p_measured_bpm_candidate_results,
         t_size p_processedTrackCount,
         double p_elapsedSeconds,
-        bool p_batchDryRunMode);
+        bool p_batchDryRunMode,
+        bool p_v3PreviewMode = false,
+        std::vector<std::vector<IBpmAnalyzer::V3ReviewCandidate>> p_v3_review_candidates = {});
 
 private:
     LRESULT OnInitDialog(CWindow wndFocus, LPARAM lInitParam);
@@ -141,6 +143,8 @@ private:
     void LoadWindowPlacement();
     void BuildTextCache();
     void BuildVisibleColumns();
+    void UpdateV3DetailsButton();
+    void ShowV3Details(size_t index);
     int ViewToModelColumn(int viewColumn) const;
     int ModelToViewColumn(int modelColumn) const;
     int VisibleColumnCount() const;
@@ -169,6 +173,7 @@ private:
         m_routing_context_results;
     std::vector<std::vector<IBpmAnalyzer::MeasuredBpmCandidate>>
         m_measured_bpm_candidate_results;
+    std::vector<std::vector<IBpmAnalyzer::V3ReviewCandidate>> m_v3_review_candidates;
     std::vector<uint8_t> m_measuredCandidateAnalysisAttempted;
     std::vector<pfc::string8> m_measuredCandidateAnalysisErrors;
     std::vector<std::wstring> m_artistWide;
@@ -179,6 +184,7 @@ private:
     t_size m_processedTrackCount = 0;
     double m_elapsedSeconds = 0.0;
     bool m_batchDryRunMode = false;
+    bool m_v3PreviewMode = false;
     std::vector<int> m_columnWidths;
     std::vector<int> m_columnContentWidthCache;
     std::vector<int> m_visibleColumns;

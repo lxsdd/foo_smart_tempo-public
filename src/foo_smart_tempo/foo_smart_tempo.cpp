@@ -6,7 +6,11 @@ DECLARE_COMPONENT_VERSION(
     "Smart Tempo", "2.2.0",
     "Smart Tempo v2.2.0\r\n"
     "BPM analysis and review component for foobar2000.\r\n\r\n"
-    "Analysis:\r\n"
+    "V3 evaluation mode (read-only):\r\n"
+    "- Full-track local audio analysis without genre routing or existing BPM tags\r\n"
+    "- Measured tempo, simultaneous pulses, and explicit review holds\r\n"
+    "- Decision details retain measured source identities; no media or playlist writes\r\n\r\n"
+    "Previous analysis and tagging engine:\r\n"
     "- Hodgkinson/Audacity-MIR analysis with KissFFT-backed onset functions\r\n"
     "- Measured-candidate board and pulse-family consistency matrix\r\n"
     "- Soft genre centers that can only re-rank measured BPM candidates\r\n"

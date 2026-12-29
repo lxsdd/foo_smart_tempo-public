@@ -35,7 +35,7 @@ echo [0/4] Pruefe Build-Frische...
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$ErrorActionPreference='Stop';" ^
   "$markerPath = '%BUILD_OK_MARKER%';" ^
-  "$sourceRoots = @((Join-Path '%ROOT_DIR%' 'src\\foo_smart_tempo'));" ^
+  "$sourceRoots = @((Join-Path '%ROOT_DIR%' 'src\\foo_smart_tempo'), (Join-Path '%ROOT_DIR%' 'src\\kiss_fft'), (Join-Path '%ROOT_DIR%' 'tests\\v3_shadow'), (Join-Path '%ROOT_DIR%' 'sdk'), (Join-Path '%ROOT_DIR%' 'wtl\\Include'));" ^
   "$latestSource = $null;" ^
   "foreach($root in $sourceRoots){ if(Test-Path $root){ $cand = Get-ChildItem -Path $root -Recurse -File | Where-Object { $_.Extension -in '.cpp','.c','.h','.hpp','.rc','.inl','.inc' } | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1; if($cand -ne $null -and ($latestSource -eq $null -or $cand.LastWriteTimeUtc -gt $latestSource.LastWriteTimeUtc)){ $latestSource = $cand } } }" ^
   "$latestBuildInput = $latestSource;" ^

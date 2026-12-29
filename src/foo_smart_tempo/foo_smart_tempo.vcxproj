@@ -260,6 +260,16 @@ if exist "$(OutDir)$(TargetName)$(TargetExt)" move /y "$(OutDir)$(TargetName)$(T
   <ItemGroup>
     <ResourceCompile Include="foo_smart_tempo.rc" />
   </ItemGroup>
+  <!-- Isolated 3.0 synthetic host entry. Qualification supplies its own input-only header. -->
+  <ItemGroup Condition="'$(SmartTempoV3SyntheticShadow)'=='true' And '$(SmartTempoCIRuntimeProbe)'!='true'">
+    <ClCompile Include="..\..\tests\v3_shadow\smart_tempo_v3_shadow_probe.cpp">
+      <PreprocessorDefinitions>SMART_TEMPO_CI_ORACLE_PROBE;SMART_TEMPO_V3_SYNTHETIC_SHADOW;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemGroup>
+  <Target Name="ValidateSmartTempoV3SyntheticShadow" BeforeTargets="PrepareForBuild" Condition="'$(SmartTempoV3SyntheticShadow)'=='true'">
+    <Error Condition="'$(SmartTempoCIRuntimeProbe)'=='true'" Text="Legacy and v3 synthetic probe builds must be separate." />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)\..\..\tests\v3_shadow\qualification_fixture_specs.hpp')" Text="The independent qualification input-only fixture table is required." />
+  </Target>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />
 </Project>
