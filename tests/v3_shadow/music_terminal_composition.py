@@ -1062,7 +1062,7 @@ def verify_preview(line, decision):
         raise ValueError("preview measured candidate mismatch")
 
 
-def bass_trial(board, matches, bass, rate, extent):
+def bass_trial(board, matches, bass, rate, extent, *, alternatives=None):
     """Shadow only: compare observed bass attacks and matched raw beats in both halves."""
     tol = max(1, rate // 50)
     def score(a, b):
@@ -1090,6 +1090,11 @@ def bass_trial(board, matches, bass, rate, extent):
     if not ranked:
         return None
     best, bpm, key = ranked[0]
+    if alternatives is not None:
+        for support, value, other in ranked:
+            if abs(value-bpm) > .001 and support > 0 and best-support < .1:
+                alternatives.append((support, value, other))
+                break
     rival = max((s for s, value, _ in ranked if abs(value-bpm) > .001), default=0.)
     return dict(source=list(key), bpm=bpm, support=best, rival=rival,
                 proposed=best >= .8 and best-rival >= .1)

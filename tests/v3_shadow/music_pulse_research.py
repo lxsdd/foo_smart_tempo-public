@@ -504,7 +504,9 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
         from v3_event_ledger import verify_pair, audit_roles
         terminal_pair = verify_pair(pair_line, expected_preview, receipt[1][3])
         # Read-only counterfactual; never fed back into the terminal composition.
-        bass = composition.bass_trial(receipt[0][0][2], frames, views[1], matrix.RATE, matrix.FRAMES)
+        alternatives = []
+        bass = composition.bass_trial(receipt[0][0][2], frames, views[1], matrix.RATE, matrix.FRAMES,
+                                      alternatives=alternatives)
         if bass and bass["proposed"] and expected_preview["bpm"] is None:
             bass['clock'] = composition.clock_provenance(receipt[0][0][2], frames, tuple(bass['source']), matrix.RATE, matrix.FRAMES, detailed=True)
             from v3_event_ledger import ledger_roles, event_profile
@@ -575,7 +577,16 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
         result["compound_cycles"] = None
         if result.get("transfer_origin") is not None:
             args = views[4],result["transfer_origin"],grid["bpm"],matrix.RATE,matrix.FRAMES
-            result["compound_cycles"] = compound_cycles(*args)
+            first = bool(int(row["pcm_sha256"][-1], 16) & 1)
+            costs, evidence = {}, {}
+            for bounded in (first, not first):
+                started = thread_time_ns()
+                evidence[bounded] = compound_cycles(*args, bounded=bounded)
+                costs[bounded] = thread_time_ns() - started
+            if evidence[False] != evidence[True]:
+                raise ValueError("bounded cycle mismatch")
+            print("V3_BOUND_COST", int(first), costs[False], costs[True])
+            result["compound_cycles"] = evidence[False]
         # Shadow only: a withheld bass measurement is not a release proposal.
         # Keep the original grid and all terminal decisions untouched.
         shadow = result["compound_cycles"]
@@ -586,7 +597,13 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
                 source = "pair_bass" if terminal_pair is not None else "withheld_bass"
                 shadow = compound_cycles(views[4], anchors[0], bass["bpm"],
                                          matrix.RATE, matrix.FRAMES)
-        result["grid_audit"] = (source, shadow)
+        rival_cycles = None
+        if alternatives and (shadow is None or shadow[0] < 2):
+            support, value, key = alternatives[0]
+            if frames[key] and value > 0:
+                rival_cycles = compound_cycles(views[4], frames[key][0], value,
+                                                matrix.RATE, matrix.FRAMES)
+        result["grid_audit"] = (source, shadow, rival_cycles)
         result["shadow_probe_state"] = (
             "no_raw" if not bass else "proposed" if bass["proposed"] else
             "low_support" if bass["support"] < .8 else "close_rival")
