@@ -554,7 +554,7 @@ def paired_clock_stress(binary, analyze_pcm, originals, render_pcm):
                         compound_seen.add((cid,phase,noise,shifted))
                         print("V3_COMPOUND_CONTROL",cid,phase,noise,shifted,k,
                               pair_disposition(probe),probe["compound_cycles"],
-                              probe["residual_trains"],probe.get("shadow_bass_guards"))
+                              probe["residual_trains"],probe.get("shadow_bass_guards"),probe["grid_audit"])
         for ratio in (1.5, 2.5):
             for phase in ((0., .125, .375, .5, .625, .875, 1.) if legacy else (0., .5)):
                 timbres = ("chirp", "burst", "decaying_chord") if legacy else ()
@@ -787,7 +787,7 @@ def run(cxx,jobs,original,stress,baseline_seconds,analyze_pcm,render_pcm=matrix.
                     for capture_row in group:
                         item = capture_row[-1]
                         ref = item.get("terminal_pair_reference",item["pair_reference"])
-                        print("V3_CYCLE_COST",item["case_id"],item.get("cycle_cost"))
+                        print("V3_GRID_AUDIT",item["case_id"],item.get("grid_audit"))
                         print("V3_COMPOUND",item["case_id"],item["role_transfer"][0],
                               ref,item["compound_cycles"],item["residual_trains"])
                         print("V3_RESIDUAL_JOIN",item["case_id"],item["role_transfer"][0],

@@ -575,17 +575,18 @@ def analyze_pcm(binary,pcm,case,*,role_context_expected=False):
         result["compound_cycles"] = None
         if result.get("transfer_origin") is not None:
             args = views[4],result["transfer_origin"],grid["bpm"],matrix.RATE,matrix.FRAMES
-            # Counterbalance warm-cache order using the input, never a label.
-            order = (False,True) if pcm[0]%2 else (True,False)
-            times, evidence = {}, {}
-            for cached in order:
-                started = thread_time_ns()
-                evidence[cached] = compound_cycles(*args,cached=cached)
-                times[cached] = thread_time_ns()-started
-            if evidence[False] != evidence[True]:
-                raise ValueError("compound phase cache parity")
-            result["compound_cycles"] = evidence[False]
-            result["cycle_cost"] = (times[False],times[True],int(order[0]))
+            result["compound_cycles"] = compound_cycles(*args)
+        # Shadow only: a withheld bass measurement is not a release proposal.
+        # Keep the original grid and all terminal decisions untouched.
+        shadow = result["compound_cycles"]
+        source = "primary" if shadow is not None else "absent"
+        if shadow is None and bass and bass.get("source") is not None and bass.get("bpm"):
+            anchors = frames.get(tuple(bass["source"]), ())
+            if anchors and bass["bpm"] > 0:
+                source = "pair_bass" if terminal_pair is not None else "withheld_bass"
+                shadow = compound_cycles(views[4], anchors[0], bass["bpm"],
+                                         matrix.RATE, matrix.FRAMES)
+        result["grid_audit"] = (source, shadow)
         result["shadow_probe_state"] = (
             "no_raw" if not bass else "proposed" if bass["proposed"] else
             "low_support" if bass["support"] < .8 else "close_rival")
